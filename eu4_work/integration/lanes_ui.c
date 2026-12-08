@@ -1,4 +1,4 @@
-/* CH6/CH7: Euclidean lanes in the native piano roll (owner's Option B).
+/* CH6/CH7: Euclidean lanes in the native piano roll (Option B).
  *
  * Each active lane is drawn once at its true length: step lines after its last
  * step are removed, and the lane's current step gets its own playhead box.
@@ -16,9 +16,15 @@
  * restores the old box cell (background and notes) before the native playhead
  * is drawn, then draws the new boxes.
  */
+#include "native_ids.h" /* exp35: BENTO_FW */
 #include "live_ui.h"
 #include "ui_native.h"
 #pragma clang section text=".pad" rodata=".padr" /* W14 HW3: K16 padding cave, see build_fx.py */
+#if BENTO_FW>=168
+int ext_ui(u32,u32,u32,u32,u32); /* exp35: lit keys of the notes held on the pads (tools/ext/port/seqview.c ops 14 / 15) */
+#else
+#define ext_ui(o,a,b,c,d) ((void)0)
+#endif
 #define PIANO_VTABLE 0x0819e7b0u
 #define NATIVE_TICK 0x081773a4u
 #define NATIVE_PAINT 0x08176d74u
@@ -49,7 +55,7 @@ static int rect(u8 *g,u32 t,u32 d,u32 row,int *r){
 static int want(u8 *g,Want *w){
  u8 *v=g-0x38;w->on=0;w->sign=0;if(W(v,0)!=PIANO_VTABLE||B(g,0x30))return 0;
  EuPad pads[16];u8 pitch[16];u32 mel=0,step=0;
- u32 unit=W(v,0x11cd10)?step_unit(v):960u; /* CH8: Snap Mode on = one step is step_unit grid ticks (owner: 3-step lane drew 4x long) */
+ u32 unit=W(v,0x11cd10)?step_unit(v):960u; /* CH8: Snap Mode on = one step is step_unit grid ticks (3-step lane drew 4x long) */
  w->melodic=0;
  if(!live_lanes(W(v,0x11cd00),W(v,0x11cd08),pads,pitch,&mel,&step))return 0;
  /* W14 HW3: melodic Euclid notes are written at Step Len ticks in either snap mode. */
@@ -58,11 +64,11 @@ static int want(u8 *g,Want *w){
  u32 seq=W(v,0x11cd00),clip=0;if(!ui_get(&seq,0x62,&clip))clip=0;
  for(u32 i=0;i<16;i++){
   w->k[i]=-1;w->s[i]=-1;w->end[i]=0;w->pitch[i]=0;w->box[i]=0;EuPad p=pads[i];
-  /* W14 HW3 (owner): a row without hits is not running: no box, tail or tint. */
+  /* W14 HW3: a row without hits is not running: no box, tail or tint. */
   if(!eu_enabled(p)||!eu_pad_valid(p)||!eu_pulses(p))continue;
   u32 r=mel?pitch[i]:i;if(B(g,0xa10))r=NFN(0x081751ec,u32(*)(void*,u32))(g,r);
   u32 n=eu_length(p);w->k[i]=(int)r;w->end[i]=(int)n;w->s[i]=step==~0u?-1:(int)(step%n);w->pitch[i]=pitch[i];w->on|=1u<<i;
-  w->box[i]=n!=clip; /* owner: own playhead only when the row runs differently from the clip */
+  w->box[i]=n!=clip; /* own playhead only when the row runs differently from the clip */
   if(!w->box[i])w->s[i]=-1;
   w->sign=w->sign*31u+r*257u+n;
  }
@@ -98,23 +104,20 @@ static int row_rect(u8 *g,u32 row,u32 unit,int *r){
  NFN(0x0817566a,void(*)(int*,void*,u32,u32,u32))(r,g,W(g,0x4f8)*W(g,0xa20),columns*W(g,0xa20),row);
  return r[2]>0&&r[3]>3;
 }
-static void melodic_feedback(Lanes *l,u8 *g,Want *w,void *ctx,u32 surface){
- if(!w->melodic)return;
- int x0=(int)W(g,0x564)-38;
- if(!l->label_ready){NFN(0x0817e7c0,void(*)(void*))(l->label);l->label_ready=1;l->font=0xffu;}
- if(l->font!=3){NFN(0x0817e810,void(*)(void*,u32))(l->label,3);l->font=3;}
- B(l->label,0x53)=0xf6;B(l->label,0x54)=BG;B(l->label,0x56)=1;B(l->label,0x51)=2;
- for(u32 i=0;i<16;i++){
-  if(w->k[i]<0)continue;int r[4];if(!row_rect(g,(u32)w->k[i],w->unit,r))continue;
-  if(i&1u)for(int s=0;s<w->end[i];s++){int c[4];if(cell(g,w->k[i],s,w->unit,c)){FILL(c,0x22u,surface);paint_notes(g,c,surface);}}
-  if(x0<0)continue;char name[8];eu_note_name(name,w->pitch[i]);
-  NFN(0x0817e85e,void(*)(void*,const char*))(l->label,name);
-  int text[4]={x0,r[1]+(r[3]-16)/2,36,16};
-  for(u32 j=0;j<4;j++)W(l->label,4+j*4)=(u32)text[j];
-  NFN(0x0817e448,void(*)(void*,void*,void*))(l->label,ctx,text);
- }
-}
+/* exp43 (space): the melodic row labels / tints in the piano roll are gone - melodic Euclid rows have their own page now
+   (eucview.c); in Seq they are plain notes. */
+#if BENTO_FW>=168
+/* exp43: what the Euclid row view draws - the rows' patterns, pitches, the running step, the selected row */
+typedef struct {EuPad pads[16];u8 pitch[16];u32 mel,step,row,owner;} EuRows;
+u32 piano_eu_row(void*);
+static int eu_rows(u8 *v,EuRows *in,u32 r){in->row=r-1u;in->owner=W(v,0x11cd08);return live_lanes(W(v,0x11cd00),in->owner,in->pads,in->pitch,&in->mel,&in->step);}
+#endif
 __attribute__((used,retain)) void lane_paint(void *grid,void *ctx){
+#if BENTO_FW>=168
+ if(ext_ui(29,(u32)grid,(u32)ctx,0,0))return; /* Berlin view shown: the extension draws the page (no native grid) */
+ {u32 r=piano_eu_row((u8*)grid-0x38);EuRows in;   /* exp43: the melodic Euclid page = four rows (tools/ext/port/eucview.c) */
+  if(r&&eu_rows((u8*)grid-0x38,&in,r)&&ext_ui(31,(u32)grid,(u32)ctx,(u32)&in,0))return;}
+#endif
  u8 *g=(u8*)grid;Want w;int have=want(g,&w);Lanes *l=have?lanes(1):lanes(0);
  u32 surface=W(ctx,4),full=B(ctx,0),partial=B(ctx,1);
  if(l&&l->grid!=(u32)g){l->grid=(u32)g;l->shown=0;}
@@ -124,6 +127,7 @@ __attribute__((used,retain)) void lane_paint(void *grid,void *ctx){
  }
  FN(NATIVE_PAINT,void(*)(void*,void*))(grid,ctx);
  {extern void rt_note_ticks(void*,void*);rt_note_ticks(grid,ctx);} /* R6.14 ratchet ticks on notes */
+ ext_ui(15,(u32)grid,(u32)ctx,0,0); /* exp35: lit keys */
  if(!l)return;
  if(!have){l->shown=0;return;}
  if(full||(w.melodic&&partial)){
@@ -138,7 +142,6 @@ __attribute__((used,retain)) void lane_paint(void *grid,void *ctx){
    }
   }
  }
- if(full)melodic_feedback(l,g,&w,ctx,surface);
  if(full||partial){
   for(u32 i=0;i<16;i++){l->k[i]=w.k[i];l->s[i]=w.s[i];if(w.k[i]>=0&&w.s[i]>=0)box(g,w.k[i],w.s[i],w.unit,surface);}
   l->sign=w.sign;l->unit=w.unit;l->shown=1;u32 t=0;for(u32 i=1;i<16;i+=2)if(w.k[i]>=0)t|=1u<<i;l->tinted=w.melodic?t:0;
@@ -146,8 +149,14 @@ __attribute__((used,retain)) void lane_paint(void *grid,void *ctx){
 }
 void pg_grid_prepare(void *grid); /* G2 Playground: notes in the track colour */
 __attribute__((used,retain)) void lane_tick(void *grid,void *flags){
- pg_grid_prepare(grid);
- u8 *g=(u8*)grid;Want w;int have=want(g,&w);Lanes *l=lanes(have);
+ pg_grid_prepare(grid);ext_ui(14,(u32)grid,0,0,0);
+ u8 *g=(u8*)grid;
+#if BENTO_FW>=168
+ {u32 r=piano_eu_row(g-0x38);EuRows in;Lanes *l;   /* exp43: the row view repaints when the step, the row or its pattern changes (no static: the UI has no .bss) */
+  if(r&&eu_rows(g-0x38,&in,r)&&(l=lanes(1))!=0){u32 h=in.step*8u+r+in.pads[r-1u].pattern;if(h!=l->sign){l->sign=h;l->shown=0;B(g,0x4f0)=1;}
+   FN(NATIVE_TICK,void(*)(void*,void*))(grid,flags);return;}}
+#endif
+ Want w;int have=want(g,&w);Lanes *l=lanes(have);
  if(have&&l){
   if(l->grid!=(u32)g||!l->shown||l->sign!=w.sign)B(g,0x4f0)=1; /* lanes appeared or changed: full repaint */
   else for(u32 i=0;i<16;i++)if(w.k[i]!=l->k[i]||w.s[i]!=l->s[i]){B(g,0x4f1)=1;break;}

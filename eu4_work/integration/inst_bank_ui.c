@@ -18,7 +18,7 @@ typedef struct {
  u32 ready_mask;
  /* R5: one cached native label per pad for the number and the mute mark.
     A single shared label was re-rasterised for every tile on every full
-    repaint (~3.7x the native cost, owner: stuttering pad view). */
+    repaint (~3.7x the native cost, : stuttering pad view). */
  u8 label[32][0x80];
 } Bank;
 void **inst_bank_state_slot(void);
@@ -99,7 +99,7 @@ static __attribute__((section(".bankdraw"))) int draw(void *tile,void *ctx){
   fill(ctx,x,y,width,h,ground);
   fill(ctx,x+width-1,y,1,h,0xf3);
   fill(ctx,x,y,width,1,0xf3);
-  if(loaded)fill(ctx,x+14,y+h-1,w-28,1,next.colour);
+  /* exp22 (23 Nov): no line on each pad any more; the active row's two lines carry the track colour (bank_lines) */
   char number[3]={(char)('0'+(pad+1)/10),(char)('0'+(pad+1)%10),0};
   text(s,pad,paint,x+10,y+h-32,40,number,loaded?next.colour:0x62,ground);
   if(muted&&loaded)text(s,16+pad,paint,x+w-32,y+h-32,24,"M",0xf6,ground);
@@ -115,6 +115,7 @@ static __attribute__((section(".bankdraw"))) int draw(void *tile,void *ctx){
   void *status=(u8*)tile+0x2e8;
   if(B(status,0x54)!=ground){B(status,0x54)=(u8)ground;B(status,0x5c)=1;}
   s->tiles[pad]=next;s->valid|=1u<<pad;
+  if(!pad){extern void pg_header_names(void*);pg_header_names(v);} /* exp22: header names grey */
  }
  /* Native completion leaves the previous bar pixels; erase once when the
   * native position goes from playing to idle. */
@@ -123,9 +124,27 @@ static __attribute__((section(".bankdraw"))) int draw(void *tile,void *ctx){
   fill(ctx,(int)W(bar,4),(int)W(bar,8),(int)W(bar,12),(int)W(bar,16),next.flags&1u?0xa3u:0xf1u);
  s->progress[pad]=pos;
  for(u32 i=0;i<4;i++)child(tile,offsets[i],redraw?paint:ctx);
+#if BENTO_FW>=168
+ {extern void bank_lines(void*,void*,int,int);bank_lines(ctx,v,x,w);}
+#endif
  return 1;
 }
-void *inst_bank_view(void){void **slot=inst_bank_state_slot();Bank *s=slot?*slot:0;void *v=s&&s->magic==MAGIC?(void*)s->view:0;return v&&W(v,0)==BANK_VT&&B((void*)0x30024b00u,0x12c)==7?v:0;} /* run 18: footer label / Load (page 07 only) */
+#if BENTO_FW>=168
+/* Run 21: the bank's row frame (two native boxes, view +40D0 / +4110 on 1.6.8: the row of pads the
+   encoders reach) becomes thin white lines above and below, open sides. A shown box is kept hidden with our flag
+   value 3 (the native row switch shows/hides them with 0/1) and every tile draws its part of the two lines.
+   (Main UI text, not the full .bankdraw cave.) */
+__attribute__((noinline)) void bank_lines(void *ctx,void *v,int x,int w){
+ u32 ink=NFN(0x08140ebc,u32(*)(u32))(H(v,0x6b4c)); /* exp22: the row lines in the track colour, as the page's other marks */
+ for(u32 k=0;k<2;k++){u8 *b=(u8*)v+(k?0x4110u:0x40d0u);int bx=(int)W(b,4),by=(int)W(b,8),bw=(int)W(b,12),bh=(int)W(b,16);
+  if((u32)bx>12u||bw<1000||bw>1280||bh<100||bh>260)continue;
+  if(!B(b,0x30))B(b,0x30)=3;if(B(b,0x30)!=3)continue;
+  int l=x>bx?x:bx,r=x+w<bx+bw?x+w:bx+bw;if(r>l){int a[4]={l,by,r-l,1},c[4]={l,by+bh-1,r-l,1};
+   NFN(0x08166ef6,void(*)(void*,u32,void*))(a,ink,(void*)W(ctx,4));NFN(0x08166ef6,void(*)(void*,u32,void*))(c,ink,(void*)W(ctx,4));}}
+}
+#endif
+void *inst_bank_view_any(void){void **slot=inst_bank_state_slot();Bank *s=slot?*slot:0;void *v=s&&s->magic==MAGIC?(void*)s->view:0;return v&&W(v,0)==BANK_VT?v:0;} /* run 21: also off page 07 (Pad/WAV footer label) */
+void *inst_bank_view(void){void *v=inst_bank_view_any();return v&&B((void*)0x30024b00u,0x12c)==7?v:0;} /* run 18: footer label / Load (page 07 only) */
 __attribute__((used,retain,section(".bankentry"))) void inst_bank_paint(void *tile,void *ctx){
  if(!draw(tile,ctx))NFN(0x0816faec,void(*)(void*,void*))(tile,ctx);
 }

@@ -56,6 +56,7 @@ class SquareNoise
     inline float ProcessIncrements(const uint32_t *increment)
     {
         uint32_t noise = 0;
+#pragma clang loop unroll(full) /* drum-eco: no loop overhead per oscillator */
         for(int i = 0; i < 6; ++i)
         {
             phase_[i] += increment[i];
@@ -212,7 +213,7 @@ class HiHat
         MetallicNoiseSource::Increments(2.0f * f0_, c.increment);
         return c;
     }
-    float ProcessPrepared(const BlockCoefficients &c, bool trigger=false)
+    float ProcessPrepared(const BlockCoefficients &c, bool trigger=false) // drum-eco: inlined once, in kick.cpp hat_raw
     {
         const float envelope_decay=c.envelope_decay,cut_decay=c.cut_decay;
         if(trigger || trig_)

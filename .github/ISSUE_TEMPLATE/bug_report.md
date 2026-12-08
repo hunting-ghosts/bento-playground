@@ -14,8 +14,8 @@ anything.
 -->
 
 **Firmware name**
-<!-- Press PROJ until you reach Settings. The name is on the left of the
-Settings page, for example "P168 exp8b". -->
+<!-- Press PROJ until you reach Settings. The name is at the bottom left
+of the Settings page. -->
 
 **What I did**
 <!-- Steps, one per line, starting from a page we can find

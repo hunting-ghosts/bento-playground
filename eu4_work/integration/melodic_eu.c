@@ -27,7 +27,7 @@ int bars_event(void*,void*);
 #define KEYS 0x11bcc0u
 #define VALUES 0x11bcd0u
 #define HANDLES 0x11bca0u
-typedef struct {u32 magic,view,mode,row,assigned,select,select_drag;Euclid e;char note[8],gate[8];u32 held,snap_n,snap[128];} PianoEu;
+typedef struct {u32 magic,view,mode,row,assigned,select,select_drag;Euclid e;char note[8],gate[8];u32 held,snap_n,snap[128],keep_owner,keep_row;} PianoEu;   /* exp43: keep_owner / keep_row = the row a track's Euclid page was left on */
 void **piano_eu_slot(void);
 u32 *eu_shared_scratch(void);
 const char *eu_drum_title(u32);
@@ -54,16 +54,17 @@ static int piano_notes_ok(PianoEu *s){
  return seq&&owner&&len&&len<=256&&owner==current_owner()&&(type==14||eu_pitched_type(type));
 }
 static int piano_ok(PianoEu *s){return piano_notes_ok(s)&&eu_pitched_type(owner_type(W((void*)s->view,0x11cd08)));}
-void eu_note_name(char *d,u32 pitch){const char *n=pitch_names[pitch%12];while(*n)*d++=*n++;int o=(int)pitch/12-1; /* Bento naming: C3 = MIDI 48 (owner) */if(o<0){*d++='-';o=-o;}*d++=(char)('0'+o);*d=0;}
+void eu_note_name(char *d,u32 pitch){const char *n=pitch_names[pitch%12];while(*n)*d++=*n++;int o=(int)pitch/12-1; /* Bento naming: C3 = MIDI 48 */if(o<0){*d++='-';o=-o;}*d++=(char)('0'+o);*d=0;}
 static void gate_name(char *d,u32 q){u32 w=q/4,f=q%4;if(w>=10)*d++=(char)('0'+w/10);*d++=(char)('0'+w%10);if(f){*d++='.';*d++=f==2?'5':f==1?'2':'7';*d++=f==2?0:'5';}*d=0;}
 /* Rebuild the Euclid view of the current row from the record. */
 static void capture(PianoEu *s){
  void *v=(void*)s->view;Euclid *e=&s->e;u32 seq=W(v,0x11cd00),owner=W(v,0x11cd08),len=W(v,0x11cd18);
- if(!e->valid||e->seq!=seq||e->owner!=owner){for(u32 i=0;i<sizeof(*e)/4;i++)((u32*)e)[i]=0;s->row=0;}
+ if(!e->valid||e->seq!=seq||e->owner!=owner){for(u32 i=0;i<sizeof(*e)/4;i++)((u32*)e)[i]=0;s->row=s->keep_owner==owner&&s->keep_row<4u?s->keep_row:0;}   /* exp43: back on the Euclid page = the row it was left on */
+ s->keep_owner=owner;s->keep_row=s->row;
  e->seq=seq;e->owner=owner;e->steps=len;e->pad=s->row;e->valid=1;e->velocity=100;e->scratch=*eu_shared_scratch();
  u32 pitch=0;s->assigned=live_row_pitch(e,s->row,&pitch);
  EuPad p=live_value(e);u32 gate=eu_gate(p)?eu_gate(p):4;
- e->preview=EU_MEL|(gate<<8)|(s->assigned?pitch:48u); /* owner: default C3 (Bento naming) = MIDI 48 */
+ e->preview=EU_MEL|(gate<<8)|(s->assigned?pitch:48u); /* default C3 (Bento naming) = MIDI 48 */
  u32 grid=W(v,0x11cd14);if(!W(v,0x11cd10)&&grid<15)e->preview|=(grid+1u)<<20; /* P17: absolute-tick clip, see eu_unit */
  {extern int live_mel_unit(Euclid*);if(s->assigned)live_mel_unit(e);}
 }
@@ -73,7 +74,7 @@ static int registry(PianoEu *s){
  for(u32 i=0;i<8;i++){void *d=(void*)(r+pe_keys[i]*32);u32 t=W(d,4);
   if(!H(d,0))continue;if(i==1?t==(u32)note_title:i==5?t==(u32)gate_title:t==(u32)eu_drum_title(i==0?0:i<5?i-1:i-2))continue;return 0;}
  EuPad p=live_value(&s->e);u32 len=eu_length(p);
- int lo[8]={1,0,1,0,0,1,0,0},hi[8]={4,128,256,(int)len,(int)len-1,64,9,100};
+ int lo[8]={1,0,1,0,0,1,0,0},hi[8]={4,128,32,(int)len,(int)len-1,64,9,100}; /* exp43: a melodic row is at most 32 steps (two lines of the row view) */
  for(u32 i=0;i<8;i++){void *d=(void*)(r+pe_keys[i]*32);for(u32 j=0;j<32;j++)B(d,j)=0;H(d,0)=pe_keys[i];B(d,2)=i==6?7:2;
   if(i==6){W(d,8)=(u32)eu_vel_names();W(d,12)=10;}
   W(d,4)=i==1?(u32)note_title:i==5?(u32)gate_title:(u32)eu_drum_title(i==0?0:i<5?i-1:i-2);W(d,16)=(u32)lo[i];W(d,20)=(u32)hi[i];}
@@ -99,7 +100,7 @@ static void generate(PianoEu *s,u32 key,int value){
 void piano_eu_header(void *v){
  PianoEu *s=state(0);if(!s||!s->mode||s->view!=(u32)v||!piano_ok(s))return;
  capture(s);if(!registry(s))return;
- EuPad p=live_value(&s->e);u32 gate=(s->e.preview>>8)&127u,pitch=eu_mel_pitch(&s->e),on=!s->assigned||eu_enabled(p)||!eu_pulses(p); /* unassigned rows show C3; P22 (owner): a row without hits shows its note, Off only when switched off */
+ EuPad p=live_value(&s->e);u32 gate=(s->e.preview>>8)&127u,pitch=eu_mel_pitch(&s->e),on=!s->assigned||eu_enabled(p)||!eu_pulses(p); /* unassigned rows show C3; P22: a row without hits shows its note, Off only when switched off */
  eu_note_name(s->note,pitch);gate_name(s->gate,gate);
  u32 values[8]={s->row+1,on?pitch+1:0,eu_length(p),eu_pulses(p),eu_rotation(p),gate,eu_mode(p),eu_depth(p)};
  void *bar=(u8*)v+BAR;
@@ -115,11 +116,12 @@ void piano_eu_header(void *v){
 }
 extern void eu_velocity_glyph(void*,void*,u32);
 __attribute__((used,retain)) void melodic_eu_glyph_paint(void *v,void *paint){
+ {extern void melodic_hs_paint(void*,void*);melodic_hs_paint(v,paint);} /* exp30: note marks and ratchet picture */
  PianoEu *s=state(0);if(!s||!s->mode||s->view!=(u32)v||!piano_ok(s)||H(v,KEYS+6*2)!=pe_keys[6])return;
  eu_velocity_glyph((u8*)v+BAR+0x38+6*0x468,paint,eu_mode(live_value(&s->e)));
 }
 static void rebuild(void *v){NFN(0x081599bc,void(*)(void*))(v);}
-/* P9 (owner): rows are real clip notes from the start, as on one-shots (EU6
+/* P9: rows are real clip notes from the start, as on one-shots (EU6
    model, CH3): each row writes native notes at its pitch, the piano roll can
    select and edit them, and Length/Hits/Rotate regenerate the row. A new row
    starts on C3 (MIDI 48, Bento naming) until a Note is chosen. */
@@ -147,8 +149,8 @@ int piano_eu_event(void *v,void *event){
   s=state(1);if(!s)return 0;s->view=(u32)v;if(!piano_ok(s))return 0;
   s->mode=!s->mode;if(s->mode){capture(s);live_begin(&s->e);done(s);}rebuild(v);return 1;
  }
- if(s&&s->mode&&s->view==(u32)v&&(code==0x49||code==0x4a||code==0x4b)){s->mode=0;rebuild(v);return 0;} /* native tab: leave Euclid */
- if(!s||!s->mode||s->view!=(u32)v||code!=0xcf||!piano_ok(s))return 0;
+ if(s&&s->mode&&s->view==(u32)v&&(code==NEV(0x49)||code==NEV(0x4a)||code==NEV(0x4b))){s->mode=0;rebuild(v);return 0;} /* native tab: leave Euclid */
+ if(!s||!s->mode||s->view!=(u32)v||code!=NEV(0xcf)||!piano_ok(s))return 0;
  u32 key=W(event,8),i=8;for(u32 j=0;j<8;j++)if(pe_keys[j]==key)i=j;if(i==8)return 0;
  capture(s);edit(s,i,(int)W(event,12));done(s);rebuild(v);return 1;
 }
@@ -161,17 +163,17 @@ void piano_after_header(void *v){
  if(s)s->view=(u32)v;else if(B(MODEL,0x12c)==PIANO_PAGE&&!B(v,0x125dae)&&(owner_type(current_owner())==14||eu_pitched_type(owner_type(current_owner())))){s=state(1);if(s)s->view=(u32)v;}
  if(chord_view_visible()){if(s)s->mode=0;chord_live_header(v);return;}
  piano_eu_header(v);
- if(!s||!s->mode){bars_header(v);melodic_locks_header(v);} /* CH8 */
+ if(!s||!s->mode){bars_header(v);melodic_locks_header(v);extern void seq_merged_header(void*);seq_merged_header(v);} /* CH8; exp30 merged Seq view */
 }
 int seq_nav_event(void*,void*);
 static int piano_select_merge(void*,void*);
 int piano_event(void *v,void *event){
- piano_select_merge(v,event);if(seq_nav_event(v,event))return 1;if(H(event,0)==PE_ACTION&&chord_live_active())chord_open_from_seq();if(chord_live_event(v,event))return 1;if(!chord_view_visible()&&!(state(0)&&state(0)->mode)&&melodic_locks_event(v,event))return 1;if(bars_event(v,event))return 1;if(piano_eu_event(v,event))return 1;return chord_piano_event(v,event);}
+ piano_select_merge(v,event);if(seq_nav_event(v,event))return 1;if(H(event,0)==PE_ACTION&&chord_live_active())chord_open_from_seq();if(chord_live_event(v,event))return 1;if(!chord_view_visible()&&!(state(0)&&state(0)->mode)&&melodic_locks_event(v,event))return 1;{extern int seq_merged_event(void*,void*);if(seq_merged_event(v,event))return 1;}if(bars_event(v,event))return 1;if(piano_eu_event(v,event))return 1;return chord_piano_event(v,event);}
 void piano_eu_nav(u32 page){PianoEu *s=state(0);if(s&&page!=PIANO_PAGE){s->mode=0;s->select=s->select_drag=0;s->view=0;}}
 /* Header: an "Euclidean" tab in the free slot 0, left of Event / Sequence /
    Automation, as on one-shot tracks (P9; hidden since CH8). Hidden while live
    chord mode owns the piano roll.
-   P11 (owner: the tab can't be seen on the device; "also give me Euclidean via
+   P11 (the tab can't be seen on the device; "also give me Euclidean via
    the burger menu"): on a pitched piano roll the burger menu F9's Select cell
    (EU10, a one-shot feature) becomes Euclidean; elsewhere it stays Select. */
 extern const char select_label[];
@@ -187,11 +189,16 @@ int piano_eu_toolbar(void *m,void *out){
  PianoEu *s=state(0);if(B(m,0x12c)!=PIANO_PAGE)return 0;u32 type=owner_type(current_owner());
  if(type!=14&&!eu_pitched_type(type))return 0;
  extern int nav_footer(void*,int,unsigned,unsigned,int,const char*);extern unsigned nav_view(void);
+#if BENTO_FW>=168
+ /* Berlin (30 Nov): with the extension the melodic footer is Steps | Seq | Chord | Euclid | Berlin in slots 0-4 and
+    Select (Pads / Seq in the Berlin view) in slot 5, built by tools/ext/port/berlin_view.c (op 20: 2 | changed) */
+ if(type!=14){extern int ext_ui(u32,u32,u32,u32,u32);int e=ext_ui(20,(u32)out,nav_view(),s&&s->select,0);if(e)return e&1;}
+#endif
  return nav_footer(out,type==14,nav_view(),PIANO_PAGE,s&&s->select,"Select");
 }
 __attribute__((section(".pad3"))) int piano_select_none(void *v){NFN(0x08174bac,void(*)(void*,u32))((u8*)v+0x38,0);rebuild(v);return 1;} /* R6 burger Select None */
 int piano_selecting(void *v){PianoEu *s=state(0);return s&&s->view==(u32)v&&piano_notes_ok(s)&&s->select;}
-int piano_select_toggle(void *v){PianoEu *s=state(1);if(!s)return 0;s->view=(u32)v;if(!piano_notes_ok(s))return 0;s->select=!s->select;B((u8*)v+0x38,0xa50)=s->select?1:0; /* P18: own state; on = native box mode (owner: rectangle works, no note writing), off = native editing. */B((u8*)v+0x38,0x4f0)=1;s->select_drag=0;rebuild(v);return 1;}
+int piano_select_toggle(void *v){PianoEu *s=state(1);if(!s)return 0;s->view=(u32)v;if(!piano_notes_ok(s))return 0;s->select=!s->select;B((u8*)v+0x38,0xa50)=s->select?1:0; /* P18: own state; on = native box mode (rectangle works, no note writing), off = native editing. */B((u8*)v+0x38,0x4f0)=1;s->select_drag=0;rebuild(v);return 1;}
 void piano_mode_set(void *v,int mode){PianoEu *s=state(1);if(!s)return;s->view=(u32)v;if(!piano_ok(s))return;s->mode=mode;if(mode){capture(s);live_begin(&s->e);done(s);}rebuild(v);}
 
 __attribute__((section(".banktext"))) int piano_eu_pads_select(void){
@@ -201,11 +208,11 @@ __attribute__((section(".banktext"))) int piano_eu_pads_select(void){
 void *piano_current_view(void){PianoEu *s=state(0);return s&&piano_notes_ok(s)?(void*)s->view:0;}
 
 /* P17 piano hardware events (vtable slot 13 entry 0815B548), before native.
- * 1. Owner on P16: "the Row encoder is actually choosing a step". Native AD
+ * 1. on P16: Native AD
  *    (encoder turn) sends encoder 1 in the Step tab to the grid cursor
  *    (081763F2) instead of the encoder bar. While the Euclid view owns the
  *    encoders, encoder 1 goes to the bar like encoders 2..8 (0817037C).
- * 2. Owner: Left/Right should go to the previous/next note in every view, not
+ * 2.: Left/Right should go to the previous/next note in every view, not
  *    the previous/next sequence (native AE -> 0815B3EC). The note after (or
  *    before) the first selected one, in time then pitch order, becomes the
  *    only selected note (native selection 08174BAC/08174C4E). Live chord mode
@@ -228,11 +235,12 @@ static int piano_step_note(void *v,int dir){
   int after=!has||(dir>0?note_key_less(cur,e):note_key_less(e,cur));if(!after)continue;
   if(!found||(dir>0?note_key_less(e,best):note_key_less(best,e))){for(u32 k=0;k<6;k++)best[k]=e[k];found=1;}}
  if(!found)return 1; /* at the first/last note: stay */
- /* W14 HW3 (owner: the label changed but encoders still moved the old event):
+ /* W14 HW3 (the label changed but encoders still moved the old event):
     notify like a touch so the grid posts E6 and the view retargets its edits. */
  NFN(0x08174bac,void(*)(void*,u32))(g,0);NFN(0x08174c4e,void(*)(void*,u32,u32))(g,best[3],1);rebuild(v);return 1;
 }
-/* W14 HW3 (owner): burger Select All = every note of the clip (all rows), native grid selection. */
+__attribute__((used,retain,noinline)) int piano_note_step(void *v,int dir){return piano_step_note(v,dir);} /* exp30: the merged Seq view's Event encoder */
+/* W14 HW3: burger Select All = every note of the clip (all rows), native grid selection. */
 int piano_select_all(void *v){
  void *node=0,*root=(void*)W(MODEL,0);u32 seq=W(v,0x11cd00);if(!root)return 1;
  if(!seq||!NFN(0x0812dfe8,int(*)(void*,u32,void*))(root,seq,&node)||!node){seq=W(MODEL,0x144);node=0;
@@ -244,39 +252,52 @@ int piano_select_all(void *v){
  rebuild(v);return 1;
 }
 __attribute__((used,retain)) int piano_hw(void *v,void *e){
- /* P21 (owner on P20: a pad in Euclid inserted a chord): in the Euclid view a
+#if BENTO_FW>=168
+ {extern int ext_ui(u32,u32,u32,u32,u32);if(ext_ui(26,(u32)v,(u32)e,0,0))return 1;} /* Berlin view, Seq mode: pads = stages */
+#endif
+ /* P21 (on P20: a pad in Euclid inserted a chord): in the Euclid view a
     pad press sets the selected row's Note to that pad's pitch (published by M7). */
  {PianoEu *s=state(0);u32 c=H(e,0);
-  if((c==0xb0||c==0xb1)&&s&&s->mode&&s->view==(u32)v&&piano_ok(s)&&!chord_view_visible()){
-   if(c==0xb0){extern int chord_pad_pitch(unsigned);int pitch=chord_pad_pitch(W(e,8));
-    if(pitch>=0){u32 ev[5]={0xcf,0,NKEY(0x18d),(u32)pitch+1u,0};piano_eu_event(v,ev);rebuild(v);}}
+  if((c==NEV(0xb0)||c==NEV(0xb1))&&s&&s->mode&&s->view==(u32)v&&piano_ok(s)&&!chord_view_visible()){ /* p171 s16: raw view pad events -> NEV (1.7.1 +2) */
+   if(c==NEV(0xb0)){extern int chord_pad_pitch(unsigned);int pitch=chord_pad_pitch(W(e,8));
+    if(pitch>=0){u32 ev[5]={NEV(0xcf),0,NKEY(0x18d),(u32)pitch+1u,0};piano_eu_event(v,ev);rebuild(v);}}
    return 1;}}
  if(chord_live_hw(v,e))return 1;
  u32 code=H(e,0);PianoEu *s=state(0);
- if(code==0xad&&W(e,8)==0&&s&&s->mode&&s->view==(u32)v&&piano_ok(s)&&!chord_view_visible()){ /* P18: any native tab (P17 required Step; hardware was on Seq) */
+ if(code==NEV(0xad)&&W(e,8)==0&&s&&s->mode&&s->view==(u32)v&&piano_ok(s)&&!chord_view_visible()){ /* P18: any native tab (P17 required Step; hardware was on Seq) */
   NFN(0x0817037c,void(*)(void*,u32,u32))((u8*)v+0x55f0,0,W(e,12));return 1;
  }
- if(code==0xae&&(W(e,8)==0||W(e,8)==9)&&!W((void*)0x24048d60u,8)&&B(MODEL,0x12c)==PIANO_PAGE)
+ /* exp22 (23 Nov): in the
+    Chord view too, encoder 1 goes to the encoder bar (Chord type) and not to the native grid cursor. */
+ if(code==NEV(0xad)&&W(e,8)==0&&chord_view_visible()&&B(MODEL,0x12c)==PIANO_PAGE){
+  NFN(0x0817037c,void(*)(void*,u32,u32))((u8*)v+0x55f0,0,W(e,12));return 1;
+ }
+ if(code==NEV(0xae)&&(W(e,8)==0||W(e,8)==9)&&!W((void*)0x24048d60u,8)&&B(MODEL,0x12c)==PIANO_PAGE)
   return piano_step_note(v,W(e,8)?1:-1);
  return 0;
 }
 
-/* P17 (owner on P16: "the selection rectangle always opens from the lower
- * middle, no matter where I tap"). The native piano grid's drag on empty space
+/* P17 (on P16).
+    The native piano grid's drag on empty space
  * (mode 5, 081762B0) spans the rectangle from the anchor at grid +A48, but the
  * native touch-down (08174998) stores that anchor only while box-select (+A50)
  * is on; otherwise a stale anchor is used. Store the first finger first. */
-/* P17 (owner: "the behaviour I want from Select is to select multiple notes at
+/* P17 ("the behaviour I want from Select is to select multiple notes at
  * once by pointing at them"). While Select is on, each touch adds what it
  * touches to the selection kept from before the touch; touching one note that
  * was already selected takes it out again. The native box (+A50) does the hit
  * test; the selection before the first finger is snapshotted here. */
 static int sel_has(PianoEu *s,u32 id){for(u32 i=0;i<s->snap_n;i++)if(s->snap[i]==id)return 1;return 0;}
+static int eu_rows_touch(void*,void*); /* exp43 */
 __attribute__((used,retain)) void grid_touch_down(void *g,void *point,u32 id){
+#if BENTO_FW>=168
+ {extern int ext_ui(u32,u32,u32,u32,u32);if(ext_ui(27,(u32)g,(u32)point,0,0))return;} /* Berlin view: its taps */
+#endif
+ if(eu_rows_touch(g,point))return; /* exp43 */
  if(g&&point&&!W(g,0x9bc)){
   W(g,0xa48)=W(point,0);W(g,0xa4c)=W(point,4);
   PianoEu *s=state(0);
-  if(s&&piano_selecting((u8*)g-0x38)){B(g,0xa50)=1; /* P19 (owner on P18: with Select lit, touches still deleted notes): box mode is forced at every touch */
+  if(s&&piano_selecting((u8*)g-0x38)){B(g,0xa50)=1; /* P19 (on P18: with Select lit, touches still deleted notes): box mode is forced at every touch */
    u32 n=W(g,0x1254),x=0;if(n>128)n=128;s->snap_n=0;
    for(u32 i=0;i<n;i++){x=0;NFN(0x08174d70,int(*)(void*,u32,u32*))(g,i,&x);if(x)s->snap[s->snap_n++]=x;}s->held=1;}
  }
@@ -294,14 +315,18 @@ static void select_merge_now(void *v,PianoEu *s){
  for(u32 i=0;i<k;i++)if(now[i]!=drop&&!sel_has(s,now[i]))NFN(0x08174c4e,void(*)(void*,u32,u32))(g,now[i],0);
  s->snap_n=0;rebuild(v);
 }
-/* P21 (owner on P20: with Select lit, touching a note still deleted it). A tap
+/* P21 (on P20: with Select lit, touching a note still deleted it). A tap
  * (native mode 9C0 = 1, no drag) ends in the native note toggle (08176A28 ->
  * 08175200: delete or create). With Select lit the tap is turned into a tiny
  * rectangle (mode 5, rect +A34 around the touch) so the native up selects the
  * note under the finger instead; then the selection merges. */
 __attribute__((used,retain)) void grid_touch_up(void *g,void *point,u32 id){
+ if(eu_rows_touch(g,0))return; /* exp43: the Euclid row view */
+#if BENTO_FW>=168
+ {extern int ext_ui(u32,u32,u32,u32,u32);if(ext_ui(28,(u32)g,(u32)point,0,0))return;}
+#endif
  void *v=(u8*)g-0x38;PianoEu *s=state(0);int sel=s&&s->held&&W(g,0x9bc)==1&&piano_selecting(v);
- /* P24 (owner 6c): in chord mode a tap never creates or deletes a note. On a
+ /* P24 (6c): in chord mode a tap never creates or deletes a note. On a
     note it selects (tiny native rect, as Select does): the E6 event then picks
     that chord. On empty space it moves the chord cursor there. */
  {extern int chord_view_visible(void);extern int chord_live_tap(void*,int);
@@ -331,7 +356,7 @@ __attribute__((used,retain)) void grid_touch_up(void *g,void *point,u32 id){
  select_merge_now(v,s); /* a drag: the native rectangle replaced the selection; add the earlier one */
 }
 static int piano_select_merge(void *v,void *event){
- PianoEu *s=state(0);if(H(event,0)!=0xe6||!s||!s->held||!piano_selecting(v))return 0;s->held=0;
+ PianoEu *s=state(0);if(H(event,0)!=EV171(0xe6)||!s||!s->held||!piano_selecting(v))return 0;s->held=0;
  void *g=(u8*)v+0x38;u32 n=W(g,0x1254),x=0,now[128],k=0;if(n>128)n=128;
  for(u32 i=0;i<n;i++){x=0;NFN(0x08174d70,int(*)(void*,u32,u32*))(g,i,&x);if(x)now[k++]=x;}
  u32 drop=k==1&&sel_has(s,now[0])?now[0]:0;
@@ -341,14 +366,33 @@ static int piano_select_merge(void *v,void *event){
  s->snap_n=0;rebuild(v);return 0; /* the event continues to the native/locks handlers */
 }
 
-/* P18 (owner on P17: with Select off the rectangle still opened at the lower
+/* P18 (on P17: with Select off the rectangle still opened at the lower
  * middle). Before the native drag turns into the rectangle (9C0 becomes 5),
  * take the anchor from the native first-touch point (+9C4), however the touch
  * started. */
 __attribute__((used,retain)) void grid_touch_move(void *g,void *point,u32 id){
+ if(eu_rows_touch(g,0))return; /* exp43 */
  if(g&&B(g,0x9c0)!=5&&W(g,0x9bc)==1){W(g,0xa48)=W(g,0x9c4);W(g,0xa4c)=W(g,0x9c8);}
  NFN(0x08175f39,void(*)(void*,void*,u32))(g,point,id);
 }
 
 /* P20: Chord or Euclid is the visible melodic view (native tab lights must stay off). */
+/* exp43 (2 Dec): the Euclid page draws its four rows
+   (tools/ext/port/eucview.c, ext ops 31 paint / 32 touch); the selected row + 1 while the page shows, else 0. */
+__attribute__((used,retain)) u32 piano_eu_row(void *v){PianoEu *s=state(0);return s&&s->mode&&s->view==(u32)v&&piano_ok(s)?s->row+1u:0;}
+#if BENTO_FW==171
+__attribute__((used,retain)) /* p171 s16: called by name from the extension (drummer_view.c Up/Down); 1.6.8 called 081C85A4 */
+#else
+static __attribute__((unused))
+#endif
+void piano_eu_pick(void *v,u32 row){PianoEu *s=state(0);if(!s||row>3u||s->row==row)return;s->row=row;rebuild(v);}
+/* the touches of the row view: a tap on a row selects it; nothing reaches the native grid (no note edits). 0 = native */
+static int eu_rows_touch(void *g,void *point){
+#if BENTO_FW>=168
+ extern int ext_ui(u32,u32,u32,u32,u32);void *v=(u8*)g-0x38;if(!piano_eu_row(v))return 0;
+ int r=ext_ui(32,(u32)g,(u32)point,0,0);if(r>0)piano_eu_pick(v,(u32)r-1u);return r!=0;
+#else
+ (void)g;(void)point;return 0;
+#endif
+}
 int piano_custom_view(void){PianoEu *s=state(0);if(B(MODEL,0x12c)!=PIANO_PAGE)return 0;return chord_view_visible()||(s&&s->mode&&piano_ok(s));}

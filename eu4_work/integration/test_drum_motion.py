@@ -131,7 +131,7 @@ class Tests(unittest.TestCase):
                     self.assertIsNone(p.effective(key=key))
 
     def test_retired_melodic_syncussion_page_offers_no_drum_synth_targets(self):
-        # Run 14 (owner, 13 Nov): melodic Syncussion is retired; its Multisample page is the native one, so none
+        # Run 14 (13 Nov): melodic Syncussion is retired; its Multisample page is the native one, so none
         # of the drum synth controls (and no motion route for them) exists there any more.
         p = DrumPage(15, melodic=True)
         for key in (KEYS[0], KEYS[1], KEYS[7]):
@@ -226,7 +226,7 @@ class Tests(unittest.TestCase):
             p.call(UU["device_header_prepare"], OUT)
             ids = [struct.unpack("<H", p.u.mem_read(OUT + N.HDR(0x74) + i * 48 + 44, 2))[0]
                    for i in range(6)]
-            # R6.3 (owner): no Pads/Steps footer button any more (Left+Right).
+            # R6.3: no Pads/Steps footer button any more (Left+Right).
             self.assertNotIn(0x107e, ids)
             self.assertIn(0x1076, ids)
             m = ids.index(0x1076)

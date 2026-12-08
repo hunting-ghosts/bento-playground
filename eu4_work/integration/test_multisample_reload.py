@@ -3,7 +3,7 @@
 P168 exp4: the former post-load workaround (a second rebuild of every Multisample/Wavetable track from the
 completion event 3F) is gone. Native load completion 0813EF04 already rebuilds every track in
 SessionMgr::FinalizeBankLoading (0813E618 -> 0813CCB8) before 3F is posted; since run 5 the workaround
-really ran and the owner's exp3 Multisamples were silent and Wavetables lost their wave (hardware). The
+really ran and the maintainer's exp3 Multisamples were silent and Wavetables lost their wave (hardware). The
 expectations below changed from "rebuilt once more after 3F" to the stock behaviour, "not rebuilt after 3F"
 (oracle: test_project_roundtrip, stock image round trip). The explicit rebuild after inserting a melodic
 carrier (a user action, not a load) is unchanged.
@@ -54,7 +54,7 @@ class Reload(TracksMenu):
         super().native(u, a, n, d)
 
     def press(self, code):
-        # R6.4: the Tracks-menu action is retired (owner); existing melodic
+        # R6.4: the Tracks-menu action is retired; existing melodic
         # carrier tracks still reload. Build the same track through the native
         # calls the action used: native type-3 creation in the first empty slot,
         # select it, assign the melodic carrier.
@@ -83,7 +83,7 @@ class Reload(TracksMenu):
 
 class Tests(unittest.TestCase):
     def test_ordinary_melodic_zone_reopens_through_real_native_reconstruction(self):
-        # Run 15: the melodic Syncussion insert was retired in run 14 (owner); the reconstruction oracle now
+        # Run 15: the melodic Syncussion insert was retired in run 14; the reconstruction oracle now
         # runs on an ordinary Multisample zone. Native type-3 creation, native zone insert, native rebuild.
         p = Reload()
         p.call(0x0813de80, MODEL, 3, 2)
@@ -175,8 +175,8 @@ class Tests(unittest.TestCase):
         self.assertEqual(p.reloads, [])  # exp4: no rebuild after 3F either
 
     def test_wavetable_tracks_are_not_rebuilt_again_after_project_load(self):
-        # R5 (owner: wavetables sometimes missing after a cold project load) added a rebuild here;
-        # exp3 (owner, hardware) showed that a second rebuild loses the wave.
+        # R5 (wavetables sometimes missing after a cold project load) added a rebuild here;
+        # exp3 (hardware) showed that a second rebuild loses the wave.
         p = Reload()
         p.call(0x0812d8d4, p.tree, 18, EV+104)
         obj = p.r(EV+104)

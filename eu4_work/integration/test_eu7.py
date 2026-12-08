@@ -18,7 +18,7 @@ class Tests(unittest.TestCase):
   p.call(0x0815d1ec,p.seqview,1);p.call(0x0815d23c,p.seqview,1)
   self.assertEqual(p.events(),before);self.assertEqual(self.selected(p,1),0)
  def test_r610_select_reads_deselect_and_clears_a_held_step(self):
-  # R6.10 (owner): with a step selected the Select button is Deselect and only clears it.
+  # R6.10: with a step selected the Select button is Deselect and only clears it.
   p=Edit(notes=[]);p.generated();p.call(0x0815d1ec,p.seqview,2) # a held/opened step
   self.assertTrue(any(p.r(p.seqview+0x11420+i*4) for i in range(32)))
   self.assertEqual(p.call(UU['steps_selected'],p.seqview),1)
@@ -68,7 +68,7 @@ class Tests(unittest.TestCase):
   self.assertEqual([p.r(d+4+i*20) for i in range(5)],[N.NUI(0x1032),N.NUI(0x1041),N.NUI(0x1042),N.NUI(0x102c),0x1051])
   self.assertEqual(p.text(p.r(d+88)),"Select")
   event=0x2002e000;p.w(event,0x1051);self.assertEqual(p.call(0x0815d600,p.seqview,event),0)
-  self.assertEqual(p.text(p.r(d+88)),"Select ON")
+  self.assertEqual(p.text(p.r(d+88)),"Select")
  def test_touch_select_uses_native_hitboxes_without_editing_notes(self):
   p=Edit(notes=[]);p.generated();self.event(p);before=p.events()
   for i in range(7):p.u.mem_write(p.seqview+0x38+i*0x704,struct.pack('<4I',i*100,319,95,80))

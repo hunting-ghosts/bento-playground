@@ -49,8 +49,8 @@ K16_SHA='5e72971b31388201454a71b0be7cc61ad40915bda3a75e635d104dd89346a03d'
 # Native adapters and compiled-code fixtures call these across ELF boundaries.
 # LTO must retain their external identity, even when all C callers are inlined.
 UI_EXPORTS="""fx_value_text fx_value_fmt bb_boot bb_card tr_tick tr_block tr_get tr_set tr_lights chord_pad_pitch chord_project_scale arp_diag arp_publish bars_bind bars_count bars_event bars_header bars_index bars_names bars_registry bars_set bars_text bars_title browser_list_hook browser_list_add browser_request
-chord_bank chord_capture chord_clear_current chord_diatonic chord_event chord_get chord_header chord_keys_snapshot chord_live_active chord_live_event chord_live_header chord_live_hw chord_live_owner chord_live_tap  chord_mail_serial chord_nav chord_open_from_seq chord_piano_event chord_pub_serial chord_state_slot chord_toolbar chord_track_tick chord_view_set chord_view_visible
-drum_cache_slot bb_watchdog card_poll card_idle_wait drum_copy_capture drum_copy_forget drum_eu_view drum_tab_mismatch  eu_drum_title eu_gate_notes eu_note_name eu_repitch  eu_shared_scratch eu_vel_names eu_velocity eu_view_capture
+chord_bank new_clip_create perf_session chord_capture chord_clear_current chord_diatonic chord_event chord_get chord_header chord_keys_snapshot chord_live_active chord_live_event chord_live_header chord_live_hw chord_live_owner chord_live_tap  chord_mail_serial chord_nav chord_open_from_seq chord_piano_event chord_pub_serial chord_state_slot chord_toolbar chord_track_tick chord_view_set chord_view_visible
+drum_cache_slot bb_watchdog card_poll card_idle_wait file_tick ltdc_error paint_gate drum_copy_capture drum_copy_forget drum_eu_view drum_tab_mismatch  eu_drum_title eu_gate_notes eu_note_name eu_repitch  eu_shared_scratch eu_vel_names eu_velocity eu_view_capture
 fx_event fx_finish fx_get fx_header fx_load fx_nav fx_save fx_screen_active fx_screen_bar fx_screen_hit fx_screen_select fx_screen_snapshot fx_screen_meter_snapshot fx_toolbar
 header_action header_action_lit header_fixed_action header_fixed_tab header_remove_undo header_sync  inst_bank_state_slot lane_state_slot
 kit_seq_after kit_seq_bind kit_seq_dispatch kit_seq_event kit_seq_header_reset kit_seq_holding kit_seq_increment kit_seq_lights kit_seq_nav kit_seq_periodic kit_seq_point kit_seq_signature kit_seq_state_slot kit_seq_toolbar kit_seq_touch kit_seq_touch_context kit_seq_value kit_seq_value_hit kick_base_value locks_direct_edit locks_direct_kind locks_direct_scratch locks_direct_value
@@ -59,10 +59,10 @@ live_assign_pitch live_begin live_cycle live_cycle_restore live_cycle_snapshot l
 macro_armed macro_binding_tap macro_disarm macro_existing_slot macro_increment macro_load macro_model_event macro_overlay macro_periodic macro_preservation_fault macro_project_reset macro_readout macro_save macro_save_blocked macro_save_request macro_select macro_snapshot macro_state_slot macro_title macro_touch macro_view_set
 mel_audio_prepare melodic_lock_pack melodic_lock_registry melodic_lock_state_slot melodic_locks_choose melodic_locks_event melodic_locks_header melodic_locks_menu melodic_locks_proj melodic_locks_touch melodic_locks_touch_context melodic_register_tracks mod_state_slot native_fx_event native_fx_page native_fx_view_slot
 perf_bar_down perf_bar_kind perf_bar_up perf_chord_share perf_chord_shared perf_dispatch perf_display_state perf_event perf_get perf_header perf_load perf_macro_focus perf_macro_targets perf_macro_view perf_nav perf_navigation perf_notes_name perf_pad perf_page_active perf_point_hit perf_readout perf_save perf_state_slot perf_tick
-pg_fx_touch_down pg_fx_touch_up pg_grid_prepare pg_launch_toolbar pg_mixer_bar_drag pg_mixer_compressor pg_mixer_toolbar pg_perform_tick pg_tracks_nav
+pg_fx_touch_down pg_fx_touch_up pg_grid_prepare pg_launch_toolbar pg_mixer_bar_drag pg_mixer_compressor pg_mixer_toolbar pg_perform_tick pg_tracks_nav pg_header_apply
 piano_after_header piano_current_view piano_custom_view piano_eu_event piano_eu_header piano_eu_nav piano_eu_slot piano_eu_toolbar piano_event piano_mode_set piano_one_shot piano_select_all piano_select_toggle piano_selecting
 play_mute_bank play_mute_dispatch playground_existing_slot playground_state_slot seq_auto_arm seq_auto_take seq_eu_active seq_eu_encoder seq_eu_grid seq_eu_header seq_eu_leave seq_eu_mode seq_eu_tab seq_eu_tick seq_follow seq_location seq_nav_event seq_nav_global seq_nav_menus  step_current_view step_unit
-workflow_lock_tap workflow_nav workflow_periodic workflow_state_slot""".split()
+workflow_lock_tap workflow_nav workflow_periodic workflow_state_slot drum_count drum_family drum_ink_state drum_panel_cancel_touch drum_tune_hz oneshot_footer pg_drum_header ui_zero __aeabi_uldivmod ui_get ui_commit ui_slot ui_slot_set""".split()
 # Run 13 (space, P168 exp8): more K16 append padding for the pad filler, location only (no code change).
 # Zero runs between the K16 wrapper stubs (UI startup/selection 081B5200..081B5400, kick_install wrappers
 # 081BA000..081BA200, kick_ui wrappers 081BB000..081BB400): zero in stock and K16, a 16-byte zero guard at
@@ -116,10 +116,15 @@ import native_ids as _ids
 # P168 exp8 (run 13): XY per-track send, 1.6.8 only. Its native addresses live in port/xy_168.py and port/xy_ui.c,
 # which the port translation leaves alone (files in a directory named "port"); 1.6.1 compiles an empty unit.
 XY=None
-if _ids.BENTO_FW==168:
+if _ids.BENTO_FW>=168:
  sys.path.insert(0,str(R/'port'));import xy_168 as XY;import fxv_168 as FXV;sys.path.pop(0) # FXV: FX button views (port/fxv_168.py)
  UI_EXPORTS+=['xy_bar','xy_receive','xy_state','xy_tick','xy_toggle_track']+FXV.EXPORTS
-JUMP_TABLES=['-mllvm','-min-jump-table-entries=3'] if _ids.BENTO_FW==168 else []
+ sys.path.insert(0,str(R/'port'));import ext_168 as EXT;sys.path.pop(0);UI_EXPORTS+=EXT.EXPORTS # SD-card extension loader (port/ext_168.py)
+ if os.environ.get('BENTO_CHORD_OVL')=='1':UI_EXPORTS+=['bars_turn'] # p171 session 9: called by the chord editor in ext.bin (chordedit.c)
+ # exp54: the last thirteen UI_EXPORTS names (drum_count .. ui_slot_set) are called by the SD-card extension's page overlays
+ # (tools/ext/port/trackfx.c, drumsyn.c); --just-symbols sees only global symbols
+ sys.path.insert(0,str(R/'port'));import m7x_168 as M7X;sys.path.pop(0) # exp36 Part B: audio-core patches (port/m7x_168.py, docs/m7ext/DESIGN.md)
+JUMP_TABLES=['-mllvm','-min-jump-table-entries=3'] if _ids.BENTO_FW>=168 else []
 def _relink_with_outliner(result,out):
  """Space (1.6.8 port): with -flto the code is generated inside the linker, where
  zig cc does not forward -mllvm, so the machine outliner never ran (1 outlined
@@ -127,7 +132,7 @@ def _relink_with_outliner(result,out):
  the outliner enabled. Fails closed unless exactly one link command targets out.
  -align-loops=1: the LTO code generator padded loop heads to 4 bytes (about 430
  two-byte NOPs, 0.9 KB of the UI text); padding only, no instruction changes.
- JUMP_TABLES (1.6.8 only, P168 exp6: room for the owner's PROJ footer fixes): -min-jump-table-entries=3 lets
+ JUMP_TABLES (1.6.8 only, P168 exp6: room for the PROJ footer fixes): -min-jump-table-entries=3 lets
  a switch with three cases use a table branch instead of a compare chain (LLVM default 4); same results,
  about 40 B smaller. Not on 1.6.1: there it grows code in the fixed .kitcontext cave past its bound.
  --icf=safe (P168 exp7 shrink): lld folds functions/read-only sections with identical bytes and relocations
@@ -164,6 +169,74 @@ def _elf_layout(path):
    a,v,z,info,_,idx=struct.unpack_from('<IIIBBH',b,x[4]+i)
    if info&15==2 and z:fns.append((tab[a:].split(b'\0')[0].decode(),v&~1,z))
  return secs,fns
+# drum-eco (18 Nov): the Kick code shrank (1.6.8 ends 080DA4C0 + marker); the stock-zero tail of its reservation
+# 080DA510..080DA630 is an M4 bank-1 pad (kick_build bounds the Kick below 080DA510; 16-byte guard before 080DA640).
+UI_BANK1+=[(0x080da520,0x080da630)];BANK1_RUNS+=[(0x080da510,0x080da630)]
+# exp13 (18 Nov: e12ab on hardware printed tail=3cc71ed1 = written by the update and executed by the M4): the
+# zero tail of the disk-mode program sector 080E0000..080FFFFF (program ends 080F89C4 / 1.6.8 080F89D0; stock zero
+# from there to 08100000 in both versions). M4 pad 080F8A00..08100000; run from 080F89E0 (guard >= 16 B after the
+# program). Nothing else in that sector may change (checked at the end of candidate()).
+UI_BANK1+=[(0x080f8a00,0x08100000)];BANK1_RUNS+=[(0x080f89e0,0x08100000)];TAIL=(0x080f89e0,0x08100000)
+UI_LD=R/'ui.ld';K15_WRAP=0x081bc660 # K15 encoder wrapper of the K16 kick_ui (kick_ui_build speed_at)
+# Port 1.7.1 (package 4, tools/port171/build171.py --stage ui; docs/port-1.7.1/PORT_PLAN.md): BENTO_P171=1 builds the
+# M4 part only, on the build171 k16-stage image. In 1.7.1 the 1.6.x bank-1 caves hold stock M7 code and all of our M7
+# code is the m7core (tools/port171/m7core, stage 1): every write below 08100000 outside our new M4 pads is DROPPED here
+# and listed (build171 checks each against the m7core sites); M7-only image checks are skipped. The bank-1 sections keep
+# their names and 1.6.x sizes, laid one after another in the 1.7.1 bank-1 run; the rest of bank 1, the disk tail and
+# the dead plugin pieces (LAYOUT_LEFT.json of the k16 stage) are pads for the pad filler. Without BENTO_P171 nothing
+# changes (1.6.x builds byte-identical).
+P171=os.environ.get('BENTO_P171')=='1';P171_DROPPED=[];P171_PIECES=[];P171_M4=[]
+if P171:
+ UI=UI_STUB+0x800   # p171 s17: the five T2 note helpers (about 280 B) join the UI stub adapters (+0x660 had 30 B left)
+ import re
+ K16_SHA=os.environ['BENTO_P171_BASE_SHA']
+ _rg={r['name']:(int(r['lo'],16),int(r['hi'],16)) for r in json.loads(Path(os.environ['BENTO_P171_LAYOUT']).read_text())['regions']}
+ _old={'bank1a':0x080d5960,'bank1b':0x080dbcd0,'bank1c':0x080d0510,'bank1d':0x080d1180,'bank1g':0x080d1f20,'bank1e':0x080d2140,'bank1f':0x080d3190,'bank1n':0x080da520}
+ _oldb1=dict(UI_BANK1);_new={};_a,_b1hi=_rg['bank1']
+ UI_BANK1=[];BANK1_RUNS=[]
+ for _n,_o in _old.items():
+  _z=_oldb1[_o]-_o;_new[_n]=_a;UI_BANK1.append((_a,_a+_z));BANK1_RUNS.append((_a-0x10,_a+_z));_a+=_z+0x10
+ _new['pgb1']=_a;UI_BANK1.append((_a,_b1hi));BANK1_RUNS.append((_a-0x10,_b1hi))
+ _t=_rg['tail'];_new['bank1t']=_t[0];UI_BANK1.append(_t);BANK1_RUNS.append((_t[0]-0x10,_t[1]));TAIL=(_t[0]-0x10,_t[1])
+ for _k,(_lo,_hi) in sorted(_rg.items()):
+  if _k.startswith('plugin_'):_new['pgp_'+_k[7:]]=_lo;P171_PIECES.append((_lo,_hi))
+ P171_M4=[(_lo-0x10,_hi) for _lo,_hi in UI_BANK1]
+ _ld=(R/'ui.ld').read_text()
+ for _n,_o in list(_old.items())+[('bank1t',0x080f8a00)]:
+  _ld,_c=re.subn(r'\. = 0x%08x; \.%s :'%(_o,_n),'. = 0x%08x; .%s :'%(_new[_n],_n),_ld);assert _c==1,_n
+ _extra=''.join(' . = 0x%08x; .%s : { *(.%s) }\n'%(_new[_n],_n,_n) for _n in _new if _n.startswith('pg') and _new[_n]>=0x080d0000)
+ _ld=_ld.replace(' . = 0x081bdf20; .text :',_extra+' . = 0x081bdf20; .text :',1);assert _extra in _ld
+ # session 10: pieces below the bank-1 sections (reclaimed M7 plugin loader, deadall171) go first, lowest address
+ # first (lld cannot place a section below the first one of the load segment: negative file offset)
+ _low=''.join(' . = 0x%08x; .%s : { *(.%s) }\n'%(_new[_n],_n,_n) for _n in sorted((n for n in _new if n.startswith('pg') and _new[n]<0x080d0000),key=_new.get))
+ if _low:_ld=_ld.replace('SECTIONS {\n','SECTIONS {\n'+_low,1);assert _low in _ld
+ UI_LD=R/'ui171.ld';UI_LD.write_text(_ld)
+ # The retired K16 step-lock UI bodies (UI_RETIRED) were measured on the 1.6.1 K16 layout; the translated K16
+ # step_lock_ui.c compiles to other function sizes, so in 1.7.1 the gaps between its forwarding entries are derived
+ # from this compile (entries keep 4 bytes; only gaps >= 64 B; the fixed .proj/.clear/.padclear/.leds bodies stay).
+ sys.path.insert(0,str(R.parents[1]/'k16_work/bento_controls'));import step_locks as _sl;sys.path.pop(0)
+ _p,_s=_sl.compile_one('step_lock_ui','cortex_m4',False);_lo=_p[0][0];_hi=_p[1][0]
+ _e=sorted(v for n,v in _s.items() if n in ('locks_header_before','locks_header_after','locks_encoder','locks_proj','locks_save','locks_load','locks_clear','locks_pad_clear','seq_lights_clean','locks_grid','locks_pack','locks_slot') and _lo<=v<_hi)
+ assert _e[0]==_lo,'step_lock_ui entry layout'
+ _r=[((x+4+3)&~3,y) for x,y in zip(_e,_e[1:]+[_hi]) if y-((x+4+3)&~3)>=64]
+ _o=[(a,b) for a,b in UI_RETIRED if _lo<=a<_hi]
+ UI_RETIRED=[(a,b) for a,b in UI_RETIRED if not _lo<=a<_hi]+_r
+ # the translated K16 kick_ui.c is smaller too: its K15 wrapper (end of the kick_ui payload) and with it the end of the
+ # retired kick body move; read the wrapper from the k16-stage image (b.w at the native K15 site)
+ _bi=Path(os.environ['BENTO_P171_BASE']).read_bytes();_h1,_h2=struct.unpack_from('<HH',_bi,0x08171e44-BASE)
+ assert _h1>>11==0x1e and _h2&0xd000==0x9000,'K15 site'
+ _S=(_h1>>10)&1;_d=(_S<<24)|((1-(((_h2>>13)&1)^_S))<<23)|((1-(((_h2>>11)&1)^_S))<<22)|((_h1&0x3ff)<<12)|((_h2&0x7ff)<<1)
+ _w=0x08171e44+4+_d-(_S<<25);assert K15_WRAP-0x40<=_w<=K15_WRAP,hex(_w)
+ UI_RETIRED=[(a,_w if b==K15_WRAP else b) for a,b in UI_RETIRED];K15_WRAP=_w
+ # their fixed ui.ld sections move with them (each old body -> the new gap it overlaps most); new gaps become pads
+ _used=set()
+ for a,b in _o:
+  n=max(_r,key=lambda x:min(b,x[1])-max(a,x[0]));assert min(b,n[1])-max(a,n[0])>0 and n not in _used,('retired body',hex(a));_used.add(n)
+  _ld,_c=re.subn(r'\. = 0x%08x; '%a,'. = 0x%08x; '%n[0],_ld);assert _c==1,hex(a)
+ _extra=''.join(' . = 0x%08x; .pgr%d : { *(.pgr%d) }\n'%(a,i,i) for i,(a,b) in enumerate(x for x in _r if x not in _used))
+ _ld=_ld.replace(' . = 0x081bdf20; .text :',_extra+' . = 0x081bdf20; .text :',1)
+ _ld=_ld.replace(' . = 0x081bdf20; .text :',' . = 0x%08x; .text :'%UI,1);assert ' . = 0x%08x; .text :'%UI in _ld   # s17: UI = UI_STUB+0x800
+ UI_LD.write_text(_ld)
 def _fill_pads(out,link_ui):
  """Space (1.6.8 port): move whole functions from the main .text into the
  free tails of the fixed bank-2 pad sections (first fit, largest first), then
@@ -171,7 +244,7 @@ def _fill_pads(out,link_ui):
  to be inside its pad, every pad against its fixed bound; on overflow the
  last choice for that pad is dropped and the link repeated."""
  import re,tempfile
- bounds=dict(UI_PADS+UI_RETIRED+(UI_BANK1 if os.environ.get('BENTO_M4_MPU_WIDE')=='1' else []));text=(R/'ui.ld').read_text()
+ bounds=dict(UI_PADS+UI_RETIRED+(UI_BANK1 if os.environ.get('BENTO_M4_MPU_WIDE')=='1' else [])+P171_PIECES);text=UI_LD.read_text()
  secs,fns=_elf_layout(out);main=main0=secs['.text']
  # all fixed sections from ui.ld (empty ones are absent from the first link)
  declared={m[2]:int(m[1],16) for m in re.finditer(r'\. = (0x[0-9a-f]+); (\.[A-Za-z0-9_]+) :',text)}
@@ -221,7 +294,9 @@ def _fill_pads(out,link_ui):
    if not added:break
    continue
   for k,n in stuck:plan[k].remove(n);refused.add((k,n))
-  for k in over:plan[k].pop()
+  for k in over:
+   if not plan[k]:raise SystemExit('fixed contents of %s outgrew its pad: %d of %d B'%(k,secs[k][1],bounds[secs[k][0]]-secs[k][0]))
+   plan[k].pop()
  else:raise SystemExit('pad filler did not converge')
  where={n:a for n,a,z in fns}
  for k,names in plan.items():
@@ -240,22 +315,22 @@ def compile_ui(output=None,script=None):
           'header_actions.c','melodic_eu.c','lanes_ui.c','bars_ui.c','kick_ui.c',
           'perf_ui.c','synth_draw.c','mod_ui.c','macro_ui.c','melodic_lock_ui.c',
           'seq_nav_ui.c','playground_ui.c','workflow_ui.c','kit_seq_ui.c','inst_bank_ui.c',
-          '../drums/drum_models.c','browser_filter_ui.c','ratchet_ui.c','blackbox_ui.c','ui_rt.c','port/xy_ui.c','port/fxv_ui.c']
+          '../drums/drum_models.c','browser_filter_ui.c','ratchet_ui.c','blackbox_ui.c','ui_rt.c','port/xy_ui.c','port/fxv_ui.c','port/diag_ui.c','port/ext_ui.c']
  out=Path(output) if output else R/'ui.elf'
  def link_ui(ld):
-  r=subprocess.run([sys.executable,'-m','ziglang','cc',*ui_extra,'-DBENTO_STOCK_INST=1','-DBENTO_MINIMAL_BANK=1','-DBENTO_UI_SHARED_WEAK=1',*(['-DBENTO_DRUM_DIAG=1'] if os.environ.get('BENTO_DRUM_DIAG')=='1' else []),*([] if _ids.CHORD_EDITOR else ['-DBENTO_NO_CHORD_EDITOR=1']),
+  r=subprocess.run([sys.executable,'-m','ziglang','cc',*ui_extra,'-DBENTO_STOCK_INST=1','-DBENTO_MINIMAL_BANK=1','-DBENTO_UI_SHARED_WEAK=1',*(['-DBENTO_DRUM_DIAG=1'] if os.environ.get('BENTO_DRUM_DIAG')=='1' else []),*([] if _ids.CHORD_EDITOR else ['-DBENTO_NO_CHORD_EDITOR=1']),*(['-DBENTO_CHORD_OVL=1'] if os.environ.get('BENTO_CHORD_OVL')=='1' else []),
    '-target','thumb-freestanding-eabi','-mcpu=cortex_m4','-mfloat-abi=soft','-Oz',
    '-mllvm','-enable-machine-outliner=always','-g','-ffreestanding','-fno-builtin',
    '-fno-stack-protector','-nostdlib','-Wl,--entry=fx_dispatch',
    '-DBENTO_NATIVE_SYMBOLS=1','-Wl,--script='+_native_symbol_script(ld),*[str(R/n) for n in sources],
-   *[str(R.parents[1]/'chord_work'/n) for n in (['chords.c','native_insert.c','device.c'] if _ids.CHORD_EDITOR else ['chords.c','device.c'])],
+   *[str(R.parents[1]/'chord_work'/n) for n in (['chords.c','native_insert.c','device.c'] if _ids.CHORD_EDITOR and os.environ.get('BENTO_CHORD_OVL')!='1' else ['chords.c','device.c'])],
    '-o',str(out)],check=False,**({'env':dict(os.environ,ZIG_VERBOSE_LINK='1'),'stderr':subprocess.PIPE,'text':True} if ui_extra else {}))
   if r.returncode:
    # compiler/linker messages were captured for the link command (the command line itself is omitted)
    if ui_extra:sys.stderr.write('\n'.join(l for l in r.stderr.splitlines() if not l.startswith('ld.lld '))+'\n')
    raise subprocess.CalledProcessError(r.returncode,r.args,stderr=r.stderr if ui_extra else None)
   if ui_extra:_relink_with_outliner(r,out)
- link_ui(script or R/'ui.ld')
+ link_ui(script or UI_LD)
  if ui_extra and script is None:_fill_pads(out,link_ui)
  chunks,symbols=elf(out)
  if ui_extra:assert all(n in symbols for n in UI_EXPORTS),'Missing external UI API after LTO'
@@ -293,10 +368,13 @@ def compile():
  subprocess.run([*mel_cmd,'-Wl,--entry=mel_send_begin','-Wl,--script='+str(R/'melodic_send_audio.ld'),str(R/'melodic_send_audio.cpp'),'-o',str(R/'melodic_send_audio.elf')],check=True)
  sc,ss=elf(R/'melodic_send_audio.elf');assert len(sc)==1 and sc[0][0]==0x080dac00 and len(sc[0][1])<=0xe00,(len(sc[0][1]),'send helper bounds')
  SEND_CODE,SEND_SYMS=sc[0][1],ss
- # P28 arpeggiator (M7) in the stock-zero cave 080D2500..080D3000 (no other owner).
+ # P28 arpeggiator (M7) in the stock-zero cave 080D2500..080D3000 (no other).
  arp_extra=['-DBENTO_SYNCUSSION=1'] if os.environ.get('BENTO_SYNCUSSION')=='1' else []
  subprocess.run([*mel_cmd,*arp_extra,'-Wl,--entry=arp_block','-Wl,--script='+str(R/'arp_audio.ld'),str(R/'arp_audio.cpp'),'-o',str(R/'arp_audio.elf')],check=True)
- xc,xs=elf(R/'arp_audio.elf');assert len(xc)==1 and xc[0][0]==0x080d2500 and len(xc[0][1])<=0xb00,(len(xc[0][1]) if xc else 0,'arp bounds')
+ xc,xs=elf(R/'arp_audio.elf')
+ # p171 arphold: on 1.7.1 (P171) the arp runs from m7core.bin and every write of this cave is dropped (build171 CAVE_CODE
+ # 'P28 arpeggiator'), so the 1.6.x cave bound does not apply there; Hold (BENTO_FW 171 only) makes the code longer.
+ assert len(xc)==1 and xc[0][0]==0x080d2500 and (len(xc[0][1])<=0xb00 or P171),(len(xc[0][1]) if xc else 0,'arp bounds')
  ARP_CODE,ARP_SYMS=xc[0][1],xs
  # R6.6 transpose (M7) in the checked zero cave 080D08B0..080D1000.
  subprocess.run([*mel_cmd,'-Wl,--entry=tr_note_pitch','-Wl,--script='+str(R/'seqfx_audio.ld'),str(R/'seqfx_audio.cpp'),'-o',str(R/'seqfx_audio.elf')],check=True)
@@ -306,7 +384,7 @@ def compile():
  (R/'arp_api.h').write_text('/* Generated P28 arp APIs. */\n'+''.join('#define '+n.upper()+' '+hex(xs[n])+'u\n' for n in ['arp_press','arp_release','arp_clock','arp_block']))
  (R/'melodic_lock_api.h').write_text('/* Generated exact melodic lock APIs. */\n'+''.join('#define '+n.upper()+' '+hex(ms[n])+'u\n' for n in ['mel_pending','mel_pending_clear']))
  # R6.13 ratchet playback (M7) in the checked stock-zero cave 080CF4C0..080CFFF0
- # (the retired motion layer's gap; no current owner).
+ # (the retired motion layer's gap; no current).
  subprocess.run([*mel_cmd,*(['-ffunction-sections'] if RT_FUNCTION_SECTIONS else []),'-Wl,--entry=rt_block','-Wl,--script='+str(R/'ratchet_audio.ld'),str(R/'ratchet_audio.cpp'),'-o',str(R/'ratchet_audio.elf')],check=True)
  rc,rs=elf(R/'ratchet_audio.elf');rc=dict(rc)
  assert set(rc)<=set(lo for lo,hi in RT_SLOTS)|{RT2_CAVE[0]} and RT2_CAVE[0] in rc and RT_SLOTS[0][0] in rc,([(hex(a),len(d)) for a,d in rc.items()],'ratchet sections')
@@ -314,9 +392,10 @@ def compile():
  RT_CODE=[(lo,rc[lo]) for lo,hi in RT_SLOTS if lo in rc];RT_SYMS=rs;RT2_CODE=rc[RT2_CAVE[0]]
  (R/'ratchet_api.h').write_text('/* Generated R6.16 ratchet APIs. */\n'+''.join('#define '+n.upper()+' '+hex(rs[n])+'u\n' for n in ['rt_live','rt_voice','rt_cond']))
  sources=[R/'fx_audio.cpp',R/'live_audio.cpp',t/'track_fx.cpp',v/'Source/Dynamics/compressor.cpp',v/'Source/Filters/biquad.cpp',t/'arm_support/math_runtime.cpp']
+ if _ids.BENTO_FW>=168:sources.append(R/'port'/'m7x_audio.cpp') # exp36 Part B: resident M7 extension loader, hook table, audio buffer
  # Run 17 (1.6.8): the Track FX saturator (TF_SATURATOR) and no host-only record API in the M7 image (TF_NO_RECORD,
  # about 1 KB of the TF2 cave: tf_save/tf_load/tf_get_settings/tf_record_bytes were never called by the firmware).
- sat=['-DTF_SATURATOR=1','-DTF_NO_RECORD=1'] if _ids.BENTO_FW==168 else []
+ sat=['-DTF_SATURATOR=1','-DTF_NO_RECORD=1','-DTF_LEAN=1'] if _ids.BENTO_FW>=168 else ['-DTF_NO_RECORD=1'] # exp36: TF_LEAN (tf_defaults not kept out of line) # perf1: 1.6.1 (port source build) needs the room too
  subprocess.run([*common,*sat,'-Wl,--entry=fx_audio','-Wl,--script='+str(R/'audio.ld'),*map(str,sources),'-o',str(R/'audio.elf')],check=True)
  # Outline repeated M4 instruction sequences; keep every native patch entry
  # and the existing application/padding bounds (no LTO internalization).
@@ -324,7 +403,7 @@ def compile():
  ac,aa=elf(R/'audio.elf')
  # W21 adds .pad3 in the overlay's verified zero fill after clean.c and before
  # its fixed 081BD800 trampolines. No executable/RAM/MPU bounds are enlarged.
- global UI_PAD;starts=dict(UI_PADS+UI_RETIRED+UI_BANK1);UI_PAD=[c for c in uc if c[0] in starts];uc=[c for c in uc if c[0] not in starts]
+ global UI_PAD;starts=dict(UI_PADS+UI_RETIRED+UI_BANK1+P171_PIECES);UI_PAD=[c for c in uc if c[0] in starts];uc=[c for c in uc if c[0] not in starts]
  assert all(len(c)<=starts[a]-a for a,c in UI_PAD)
  assert len(ac)==len(uc)==1 and ac[0][0]==AUDIO and uc[0][0]==UI
  # CH7: UI remains below 081E0000. The K16 image ends at UI_STUB; the M4
@@ -341,13 +420,19 @@ def build(base):
   if hit:raise ValueError('Patch overlap %08X..%08X (%s) with %08X..%08X (%s)'%(a,a+len(b),why[:50],hit[0]['address'],hit[0]['address']+hit[0]['size'],hit[0]['reason'][:50]))
   old=bytes(image[off:off+len(b)]);assert off<=len(image)
   image[off:off+len(b)]=b;writes.append(dict(address=a,size=len(b),original_hex=old.hex(),replacement_hex=b.hex(),reason=why))
+ if P171:
+  _put=put
+  def put(a,b,why):
+   if a<0x08100000 and not (why.startswith('Bank-1 M4:') and any(lo<=a and a+len(b)<=hi for lo,hi in P171_M4)) and not (why.startswith('M4 UI code in dead plugin code') and any(lo<=a and a+len(b)<=hi for lo,hi in P171_PIECES)) and not why.startswith('exp30 Snare tearing'):   # session 10: reclaimed M7 plugin loader pieces (deadall171) hold M4 code too   # exp30: guarded native M7 MPU region-9 stores, valid on 1.7.1 (ext_168 guards)   # 1.6.x M7 caves overlap our 1.7.1 bank-1 pads
+    P171_DROPPED.append(dict(address=a,size=len(b),reason=why,replacement_hex=bytes(b).hex()));return
+   _put(a,b,why)
  import importlib.util
  kit_spec=importlib.util.spec_from_file_location('kit_seq_input',R/'kit_seq_input.py')
  kit_input=importlib.util.module_from_spec(kit_spec);kit_spec.loader.exec_module(kit_input)
- for address,data,expected,why in kit_input.writes_for(base):
+ for address,data,expected,why in ([] if P171 else kit_input.writes_for(base)):   # P171: in the m7core pad-input adapter
   assert base[address-BASE:address-BASE+len(expected)]==expected
   put(address,data,why)
- # exp6 (owner, exp5 photo: the Projects view showed "P168 exp5-cont-15"): the native version text is
+ # exp6 (exp5 photo: the Projects view showed "P168 exp5-cont-15"): the native version text is
  # snprintf(buf,64,"%s-cont-%d",version,controller version). Its one format pointer now points at the "%s"
  # that ends the native string "SF2: failed to open %s", so only the version (our label) is shown. Found by
  # content in either version; one guarded, reversible literal word; the controller version argument is ignored.
@@ -362,7 +447,9 @@ def build(base):
  spec=importlib.util.spec_from_file_location('eu4_kick',R.parent/'drums/kick_build.py')
  dk=importlib.util.module_from_spec(spec);spec.loader.exec_module(dk)
  dk.RT_VOICE=RT_SYMS['rt_voice'] # R6.16c mono roll: safe hook (no-op unless a valid request of an armed ratchet is pending)
- for address,data,expected,why in dk.writes_for(base,0):
+ _m7v=bytearray(base)
+ if P171:_m7v[0x080E0000-0x11000-BASE:0x080E0000-BASE]=bytes(0x11000)   # the 1.6.x caves read as zero: that M7 code is dropped (m7core)
+ for address,data,expected,why in dk.writes_for(bytes(_m7v),0):
   put(address,data,'EU10 same synth formulas, block constants and LTO: '+why)
  integer_prefix='push.w {r0-r12,lr}; mrs r0,APSR; push {r0,r1}; '
  integer_restore='pop {r0,r1}; msr APSR_nzcvq,r0; pop.w {r0-r12,lr}; '
@@ -373,15 +460,20 @@ def build(base):
   while len(aw)%4:aw.append(0)
   a=0x080dc000+len(aw);aw.extend(asm(s,a));return a
  a=ab(prefix+'mov r0,r9; mov r1,r4; mov r2,r10; mov r3,r5; bl '+hex(aa['fx_audio'])+'; '+restore+'vldr s15,[r5]; b.w 0x080a0514')
- assert base[0x080a0510-BASE:0x080a0514-BASE]==bytes.fromhex('d5ed007a')
+ if not P171:assert base[0x080a0510-BASE:0x080a0514-BASE]==bytes.fromhex('d5ed007a')
  put(0x080a0510,asm('b.w '+hex(a),0x080a0510),'TF2 per-track scratch after native Level, before pan and sends')
  # Instruments consume their native queues before the mixer; all queues are
  # cleared at block end. Schedule held-pad notes before the graph, not in FX.
- a=ab(prefix+'add.w r0,r8,#8; ldrb r1,[r0,#0x38]; cbz r1,arp_free; bl '+hex(ARP_SYMS['arp_clock'])+'; arp_free: ldr r0,[r5,#0x34]; movs r1,#0; bl '+hex(ARP_SYMS['arp_block'])+'; '+restore+'b.w 0x080654a0')
- assert base[0x08057d26-BASE:0x08057d2a-BASE]==asm('bl 0x080654a0',0x08057d26)
- put(0x08057d26,asm('bl '+hex(a),0x08057d26),'Arp once per audio block before native graph consumers; chain unchanged graph traversal')
+ a=ab(prefix+'add.w r0,r8,#8; ldrb r1,[r0,#0x38]; cbz r1,arp_free; bl '+hex(ARP_SYMS['arp_clock'])+'; arp_free: ldr r0,[r5,#0x34]; movs r1,#0; bl '+hex(ARP_SYMS['arp_block'])+'; '+restore+'b.w 0x080654a0') # exp21: straight to the native graph traversal again (as up to exp11); the CPU Log node profiler (prof_graph) is out of the audio loop
+ if not P171:assert base[0x08057d26-BASE:0x08057d2a-BASE]==asm('bl 0x080654a0',0x08057d26)
+ put(0x08057d26,asm('bl '+hex(a),0x08057d26),'Arp once per audio block before native graph consumers; then the graph traversal through the perf1 profiler (native traversal unless the CPU Log is on)')
+ # exp12 (17 Nov): the whole audio block (native 0808C840: messages, the
+ # render with the graph, the output stage) timed by DWT CYCCNT around its one call. lr and the start time live in
+ # 240419E0.. (the end of the meta area, M7 only) so sp is untouched (stack arguments): live_audio.cpp block_timer.
+ if not P171:assert base[0x0808e15e-BASE:0x0808e15e+4-BASE]==asm('bl 0x0808c840',0x0808e15e)
+ # exp21 (23 Nov:the Snare tears the screen since exp10): no CPU Log code in the audio loop any more; the call stays native.
  # Startup initialization remains separate for both core owners.
- a=ab(integer_prefix+'ldr r0,=0x24040000; movs r1,#0; movw r2,#1296; zero: str r1,[r0],#4; subs r2,#1; bne zero; ldr r0,=0x240416c0; movw r2,#208; meta: str r1,[r0],#4; subs r2,#1; bne meta; dsb; '+(XY.BOOT if XY else '')+integer_restore+'b.w 0x080d0800')
+ a=ab(integer_prefix+'ldr r0,=0x24040000; movs r1,#0; movw r2,#1296; zero: str r1,[r0],#4; subs r2,#1; bne zero; ldr r0,=0x240416c0; movw r2,#208; meta: str r1,[r0],#4; subs r2,#1; bne meta; dsb; '+(XY.BOOT if XY else '')+(M7X.boot(aa) if XY else '')+integer_restore+'b.w 0x080d0800')
  put(0x080404b6,asm('b.w '+hex(a),0x080404b6),'Initialize new M7-owned FX memory, then original K16 startup')
  a=ab(prefix+'sub sp,#8; ldr r0,[sp,#136]; str r0,[sp]; ldr r0,[sp,#80]; ldr r1,[sp,#84]; ldr r2,[sp,#88]; ldr r3,[sp,#92]; bl '+hex(aa['live_render'])+'; add sp,#8; '+restore+'push.w {r4-r11,lr}; b.w 0x08060824')
  put(0x08060820,asm('b.w '+hex(a),0x08060820),'EU10 native timed-note renderer entry')
@@ -396,10 +488,10 @@ def build(base):
  put(0x08060b9a,asm('b.w '+hex(a),0x08060b9a),'EU10 conditional lock payload on accepted native hits; R6.13 ratchet arming')
  # R6.13: the per-sequence renderer's only caller; later ratchet hits are played
  # after the native notes of the same segment, on their exact frames.
- assert base[0x080601e8-BASE:0x080601ec-BASE]==asm('bl 0x08060820',0x080601e8)
+ if not P171:assert base[0x080601e8-BASE:0x080601ec-BASE]==asm('bl 0x08060820',0x080601e8)
  a=ab('push {r0,r1,r2,r3,r4,lr}; ldr r4,[sp,#24]; sub sp,#8; str r4,[sp]; bl 0x08060820; str r4,[sp]; ldr r0,[sp,#8]; ldr r1,[sp,#12]; ldr r2,[sp,#16]; ldr r3,[sp,#20]; bl '+hex(RT_SYMS['rt_block'])+'; add sp,#8; pop {r0,r1,r2,r3,r4,pc}')
  put(0x080601e8,asm('bl '+hex(a),0x080601e8),'R6.13 ratchet hits after each native sequencer segment')
- # CH9 (owner): the per-track meter measured the raw track signal plus the fader
+ # CH9: the per-track meter measured the raw track signal plus the fader
  # level (080A0566 reads r6, 080A055C/05C0/05E0 load the level offset), so Track
  # FX (clipper/compressor/EQ) never showed. Measure r4 instead: after Level and
  # Track FX (the TF2 hook at 080A0510), before pan/sends; no offset.
@@ -407,33 +499,33 @@ def build(base):
                             (0x080a0566,'3046','mov r0,r4','meter the post-level, post-Track-FX buffer'),
                             (0x080a05c0,'95ed0a8a','b 0x080a055c; nop','other track type: same zero offset'),
                             (0x080a05e0,'95ed108a','b 0x080a055c; nop','other track type: same zero offset')]:
-  assert base[site_a-BASE:site_a-BASE+len(old)//2].hex()==old,hex(site_a)
+  if not P171:assert base[site_a-BASE:site_a-BASE+len(old)//2].hex()==old,hex(site_a)
   mb=asm(new,site_a);assert len(mb)==len(old)//2,(hex(site_a),len(mb));put(site_a,mb,'CH9 meter after Track FX: '+why)
  # CH6 chord pad audition: the native keyboard-pad press/release posts in the
  # pad module (08084760 press, 08083FE0 release) call chord_press/chord_release,
  # which post the whole chord while M4 chord mode is active, else the original.
  for site_a,fn,args,why in [(0x08084918,'chord_press','mov r2,r4; movs r3,#0','track press'),(0x0808494e,'chord_press','mov r2,r4; movs r3,#1','layer press'),(0x0808414a,'chord_release','movs r2,#0','track release'),(0x08084180,'chord_release','movs r2,#1','layer release')]:
-  assert base[site_a-BASE:site_a-BASE+4]==asm('bl 0x0809eca0',site_a),hex(site_a)
+  if not P171:assert base[site_a-BASE:site_a-BASE+4]==asm('bl 0x0809eca0',site_a),hex(site_a)
   # R6.6: transpose sees every keyboard pad first (tr_press/tr_release return 1 = kept).
   tr='tr_press' if fn=='chord_press' else 'tr_release'
   a=ab(args+'; push {r0-r3,r4,lr}; bl '+hex(SEQFX_SYMS[tr])+'; cmp r0,#0; pop {r0-r3,r4,lr}; it ne; bxne lr; b.w '+hex(aa[fn]))
   put(site_a,asm('bl '+hex(a),site_a),'CH6 chord pad audition (R6.6 via transpose): '+why)
  # CH11 Mod Matrix: the sampler's 0x3F route command (0808F38E) offers synth
  # destinations to kick_route first, which keeps them in the root's own list.
- assert base[0x0808f38e-BASE:0x0808f392-BASE]==asm('bl 0x080925e0',0x0808f38e)
+ if not P171:assert base[0x0808f38e-BASE:0x0808f392-BASE]==asm('bl 0x080925e0',0x0808f38e)
  a=ab('push {r0,r1,r2,lr}; bl '+hex(dk.SYMS['kick_route'])+'; cmp r0,#0; pop {r0,r1,r2,lr}; beq native; bx lr; native: b.w 0x080925e0')
  put(0x0808f38e,asm('bl '+hex(a),0x0808f38e),'CH11 synth destinations in the native route command')
  # A1 Analog Wavetable: the Wavetable root's per-voice render (vtable 080AC798
  # slot 18) records voice and track mode; the WT oscillator class (080AC3E4
  # slot 0) renders analog WT1/WT2 and leaves every other oscillator native.
  for slot,old,fn,why in [(0x080ac7e0,0x0809be81,'kick_analog_enter','Wavetable voice: note analog mode'),(0x080ac3e4,0x08081361,'kick_analog_osc','WT oscillator: analog render')]:
-  assert struct.unpack_from('<I',base,slot-BASE)[0]==old,hex(slot)
+  if not P171:assert struct.unpack_from('<I',base,slot-BASE)[0]==old,hex(slot)
   if fn=='kick_analog_enter':a=ab('push {r0-r3,r12,lr}; bl '+hex(dk.SYMS[fn])+'; pop {r0-r3,r12,lr}; b.w '+hex(old&~1))
   else:a=ab('push {r0-r3,r4,lr}; bl '+hex(dk.SYMS[fn])+'; cmp r0,#0; pop {r0-r3,r4,lr}; beq native; bx lr; native: b.w '+hex(old&~1))
   put(slot,struct.pack('<I',a|1),'A1 '+why)
  # P1 fixed velocity: the pad module's press call (08085540 -> 08084760) lets
  # perf_press adjust the record's pressure first.
- assert base[0x080857d6-BASE:0x080857da-BASE]==asm('bl 0x08084760',0x080857d6)
+ if not P171:assert base[0x080857d6-BASE:0x080857da-BASE]==asm('bl 0x08084760',0x080857d6)
  a=ab('push {r0-r3,r12,lr}; mov r0,r1; bl '+hex(aa['perf_press'])+'; pop {r0-r3,r12,lr}; b.w 0x08084760')
  put(0x080857d6,asm('bl '+hex(a),0x080857d6),'P1 fixed velocity before the native pad press')
  # P4/P6 Analog oscillator display: the Wavetable pane class (081B3A18) tick [0] and
@@ -446,21 +538,21 @@ def build(base):
  for slot,old,fn in [(0x0819e894,0x0815d7d1,'mod_view_tick'),(0x0819e8c4,0x0815f149,'mod_view_event')]:
   assert struct.unpack_from('<I',base,slot-BASE)[0]==old,hex(slot)
   put(slot,struct.pack('<I',uu[fn]|1),'P8 mod mode: '+fn)
- # P7: the P5 header chord symbol is removed (owner: overlaps the counter).
+ # P7: the P5 header chord symbol is removed (overlaps the counter).
  # P6 Drum Synth action from the pad page view too (handler 0814888C).
  assert struct.unpack_from('<I',base,0x0819dc50-BASE)[0]==0x0814888d
  put(0x0819dc50,struct.pack('<I',uu['drum_view_event']|1),'P6 Drum Synth action on the pad page view')
  # PROJ is navigation, never an audio transport or pad modifier.
  mask=asm('and r0,r0,#0x3500',0)
  region=base[0x080d0000-BASE:0x080d0800-BASE]
- assert region.count(mask)==1,'exact inherited input modifier mask'
- address=0x080d0000+region.index(mask)
+ if not P171:assert region.count(mask)==1,'exact inherited input modifier mask'
+ address=0x080d0000+(region.index(mask) if not P171 else 0)   # P171: in the m7core pad-input adapter (sites171)
  put(address,asm('and r0,r0,#0x3400',address),'Workflow: remove PROJ from pad modifiers; preserve MIXER/TRACKS/LAUNCH')
- # P26 (owner: "hold LAUNCH: the pads don't work"; wanted: the pads play/select the
+ # P26 (wanted: the pads play/select the
  # clip, or the empty slot, inside the white rectangle on their track = the native
  # Launch page's own pad function). K16's input hook turned LAUNCH+pad into its
  # stop/start request; LAUNCH now passes the pad through to the native page.
- assert base[0x080d0058-BASE:0x080d005e-BASE]==bytes.fromhex('b0f5805f18d0') # cmp.w r0,#0x1000 (LAUNCH); beq launch
+ if not P171:assert base[0x080d0058-BASE:0x080d005e-BASE]==bytes.fromhex('b0f5805f18d0') # cmp.w r0,#0x1000 (LAUNCH); beq launch
  put(0x080d005c,bytes.fromhex('5ad0'),'P26 LAUNCH hold: pads go to the native Launch page (K16 input passthrough)')
  # Reuse K16's owned-pad mask through pressure and either release order.
  # This branch runs only for fresh presses; notes held before PLAY keep their
@@ -513,9 +605,9 @@ def build(base):
  ldrh r0,[r0,#0x338]
  b.w 0x080d004a
  ''',play_input)
- assert len(pi)<=0x100 and base[play_input-BASE:play_input-BASE+len(pi)]==bytes(len(pi)) # R6.14: ends before play_bank
+ if not P171:assert len(pi)<=0x100 and base[play_input-BASE:play_input-BASE+len(pi)]==bytes(len(pi)) # R6.14: ends before play_bank
  put(play_input,pi,'W21 PLAY-held running transport: silent full-pad mute requests; unchanged K16 ownership/queue guards')
- assert base[0x080d0042-BASE:0x080d004a-BASE]==asm('add.w r0,r11,#0x1000; ldrh r0,[r0,#0x338]',0x080d0042)
+ if not P171:assert base[0x080d0042-BASE:0x080d004a-BASE]==asm('add.w r0,r11,#0x1000; ldrh r0,[r0,#0x338]',0x080d0042)
  put(0x080d0042,asm('b.w '+hex(play_input)+'; nop; nop',0x080d0042),'W21 fresh pad modifier branch')
  # M7 owns byte +13 of the existing K16 state. Publish only changes, before
  # pad processing, so button-only presses and stop/release restore the LEDs.
@@ -579,9 +671,9 @@ def build(base):
  movw r7,#0x141a
  bx lr
  ''',play_bank)
- assert len(pb)<=0x200 and base[play_bank-BASE:play_bank-BASE+len(pb)]==bytes(len(pb)) # R6.14: ends before the bank-1 M4 cave at 080D0510
+ if not P171:assert len(pb)<=0x200 and base[play_bank-BASE:play_bank-BASE+len(pb)]==bytes(len(pb)) # R6.14: ends before the bank-1 M4 cave at 080D0510
  put(play_bank,pb,'W22 PLAY-bank transitions via checked queue; M7-only K16 state byte +13')
- assert base[0x0808d0dc-BASE:0x0808d0e0-BASE]==asm('movw r7,#0x141a',0x0808d0dc)
+ if not P171:assert base[0x0808d0dc-BASE:0x0808d0e0-BASE]==asm('movw r7,#0x141a',0x0808d0dc)
  put(0x0808d0dc,asm('bl '+hex(play_bank),0x0808d0dc),'W22 publish PLAY-bank transitions once per validated raw input packet')
  # P14 melodic locks: separately guarded zero caves, retaining K16 code.
  mw=bytearray()
@@ -592,22 +684,22 @@ def build(base):
  a=mab(integer_prefix+'ldr r0,[sp,#8]; ldr r1,[sp,#12]; bl '+hex(NATIVE_LOCK['lock_queue'])+'; ldr r0,[sp,#8]; ldr r1,[sp,#12]; bl '+hex(MEL_SYMS['mel_queue'])+'; '+integer_restore+'ldr.w r3,[r0,#0x600]; b.w 0x08065604')
  put(0x08065600,asm('b.w '+hex(a),0x08065600),'P14 queue p-lock payload; chain exact legacy drum queue adapter')
  # Clear after native accepted-note emitter returns.
- assert base[0x08060b9e-BASE:0x08060ba2-BASE]==asm('ldr.w r3,[r9,#0x6c0]',0x08060b9e)
+ if not P171:assert base[0x08060b9e-BASE:0x08060ba2-BASE]==asm('ldr.w r3,[r9,#0x6c0]',0x08060b9e)
  a=mab(prefix+'bl '+hex(MEL_SYMS['mel_pending_clear'])+'; '+restore+'ldr.w r3,[r9,#0x6c0]; b.w 0x08060ba2')
  put(0x08060b9e,asm('b.w '+hex(a),0x08060b9e),'P14 clear melodic pending word after accepted hit')
  a=mab(prefix+'ldr r0,[sp,#72]; ldr r1,[sp,#76]; bl '+hex(MEL_SYMS['mel_note'])+'; '+restore+'ldr r3,[r0]; push.w {r4-r10,lr}; b.w 0x0807ebe6')
- assert base[0x0807ebe0-BASE:0x0807ebe6-BASE]==asm('ldr r3,[r0]; push.w {r4-r10,lr}',0x0807ebe0)
+ if not P171:assert base[0x0807ebe0-BASE:0x0807ebe6-BASE]==asm('ldr r3,[r0]; push.w {r4-r10,lr}',0x0807ebe0)
  put(0x0807ebe0,asm('b.w '+hex(a)+'; nop',0x0807ebe0),'P14 generic melodic note capture')
  a=mab(prefix+'mov r0,r7; mov r1,r4; bl '+hex(MEL_SYMS['mel_attach'])+'; '+restore+'mov r0,r7; bl 0x0807e020; b.w 0x0807c0fc')
- assert base[0x0807c0f6-BASE:0x0807c0fc-BASE]==asm('mov r0,r7; bl 0x0807e020',0x0807c0f6)
+ if not P171:assert base[0x0807c0f6-BASE:0x0807c0fc-BASE]==asm('mov r0,r7; bl 0x0807e020',0x0807c0f6)
  put(0x0807c0f6,asm('b.w '+hex(a)+'; nop',0x0807c0f6),'P14 capture locks on initialized native melodic voice')
  a=mab(prefix+'ldr r0,[sp,#72]; ldr r1,[sp,#76]; bl '+hex(MEL_SYMS['mel_context'])+'; ldr r0,[sp,#72]; ldr r1,[sp,#76]; ldr r2,[sp,#140]; bl '+hex(SEND_SYMS['mel_send_voice'])+'; str r0,[sp,#140]; '+restore+'b.w 0x0807b000')
- assert base[0x0807a80e-BASE:0x0807a812-BASE]==asm('bl 0x0807b000',0x0807a80e)
+ if not P171:assert base[0x0807a80e-BASE:0x0807a812-BASE]==asm('bl 0x0807b000',0x0807a80e)
  put(0x0807a80e,asm('bl '+hex(a),0x0807a80e),'P14 bind per-voice filter evaluation context')
  a=mab(prefix+'bl '+hex(SEND_SYMS['mel_send_voice_end'])+'; bl '+hex(MEL_SYMS['mel_context_clear'])+'; '+restore+'b.w 0x0807a7e0')
  put(0x0807a812,asm('b.w '+hex(a)+'; nop',0x0807a812),'P14 leave per-voice evaluation context')
  a=mab(prefix+'mov r0,r4; mov r1,r7; bl '+hex(MEL_SYMS['mel_level'])+'; '+restore+'ldrb.w r3,[r5,#0x161]; b.w 0x0807b1a8')
- assert base[0x0807b1a4-BASE:0x0807b1a8-BASE]==asm('ldrb.w r3,[r5,#0x161]',0x0807b1a4)
+ if not P171:assert base[0x0807b1a4-BASE:0x0807b1a8-BASE]==asm('ldrb.w r3,[r5,#0x161]',0x0807b1a4)
  put(0x0807b1a4,asm('b.w '+hex(a),0x0807b1a4),'P14 voice gain before native pan/mix')
  evsave='push.w {r0-r3,r12,lr}; vpush {d0-d7}; '
  evrestore='vpop {d0-d7}; pop.w {r0-r3,r12,lr}; '
@@ -615,41 +707,41 @@ def build(base):
  put(0x0809fd80,asm('b.w '+hex(a),0x0809fd80),'P14 fast per-voice filter lock guard; chain unchanged drum evaluator')
  # P15: phase-local envelope evaluation also catches note-off outside render.
  for address,kind in [(0x0808773a,7),(0x08087aae,9)]:
-  assert base[address-BASE:address-BASE+4]==asm('bl 0x0809fd80',address)
+  if not P171:assert base[address-BASE:address-BASE+4]==asm('bl 0x0809fd80',address)
   a=mab(evsave+'movs r1,#'+str(kind)+'; bl '+hex(MEL_SYMS['mel_envelope'])+'; cmp r0,#0; '+evrestore+'beq native; vldr s0,[r0,#0x3c]; bx lr; native: b.w 0x0809fd80')
   put(address,asm('bl '+hex(a),address),'P15 Env 1 phase entry: note-owned decay/release')
  # Root rendering begins only after incoming note events have been applied.
  address=0x0807a7c8
- assert base[address-BASE:address-BASE+4]==asm('mov sl,r5; ldr r7,[sp,#0x20]',address)
+ if not P171:assert base[address-BASE:address-BASE+4]==asm('mov sl,r5; ldr r7,[sp,#0x20]',address)
  a=mab(prefix+'mov r0,r4; mov r1,r8; bl '+hex(SEND_SYMS['motion_send_begin'])+'; mov r0,r4; mov r1,r8; bl '+hex(SEND_SYMS['mel_send_begin'])+'; '+restore+'mov sl,r5; ldr r7,[sp,#0x20]; b.w 0x0807a7cc')
  put(address,asm('b.w '+hex(a),address),'P15 begin isolated note sends after note events')
  address=0x0807ab60
- assert base[address-BASE:address-BASE+4]==asm('ldr r3,[r4,#0x3c]; cbz r3,0x0807ab6c',address)
+ if not P171:assert base[address-BASE:address-BASE+4]==asm('ldr r3,[r4,#0x3c]; cbz r3,0x0807ab6c',address)
  a=mab(prefix+'mov r0,r4; bl '+hex(SEND_SYMS['mel_send_end'])+'; '+restore+'ldr r3,[r4,#0x3c]; cmp r3,#0; bne native; b.w 0x0807ab6c; native: b.w 0x0807ab64')
  put(address,asm('b.w '+hex(a),address),'P15 publish isolated send submixes after all voices')
  for address,fn,args,native in [(0x080a050c,'mel_send_prepare','mov r0,r5; mov r1,r6',0x0805bc40),(0x080a0526,'mel_send_duck','mov r0,r5',0x080635e0)]:
-  assert base[address-BASE:address-BASE+4]==asm('bl '+hex(native),address)
+  if not P171:assert base[address-BASE:address-BASE+4]==asm('bl '+hex(native),address)
   extra=(args+'; bl '+hex(SEND_SYMS['motion_send_prepare'])+'; ') if fn=='mel_send_prepare' else ''
   a=mab(prefix+extra+args+'; bl '+hex(SEND_SYMS[fn])+'; '+restore+'b.w '+hex(native))
   put(address,asm('bl '+hex(a),address),'P15 snapshot native track gain/duck before state advances')
  for address in [0x080a0532,0x080a053e]:
-  assert base[address-BASE:address-BASE+4]==asm('bl 0x0805bc40',address)
+  if not P171:assert base[address-BASE:address-BASE+4]==asm('bl 0x0805bc40',address)
   a=mab('push {r3,lr}; mov r3,r5; bl '+hex(SEND_SYMS['motion_send_mix'])+'; pop {r3,pc}')
   put(address,asm('bl '+hex(a),address),'P15 per-note send bus mix; native fallback without send locks')
- assert base[0x0807aac0-BASE:0x0807aac4-BASE]==asm('bl 0x0807c120',0x0807aac0)
+ if not P171:assert base[0x0807aac0-BASE:0x0807aac4-BASE]==asm('bl 0x0807c120',0x0807aac0)
  put(0x0807aac0,asm('bl '+hex(SEND_SYMS['motion_send_dispatch']),0x0807aac0),'Native A-D send routes on generic instrument tracks')
  for native,fn,count in [('sends_begin','motion_pad_start',1),('sends_end','motion_pad_finish',2)]:
   sites=[address for address in range(0x080d3000,0x080d33bc,2)
          if base[address-BASE:address-BASE+4]==asm('bl '+hex(NATIVE_LOCK[native]),address)]
-  assert len(sites)==count,(native,sites)
+  if not P171:assert len(sites)==count,(native,sites)
   for address in sites:put(address,asm('bl '+hex(SEND_SYMS[fn]),address),'Pad Send Motion outside existing step-lock override')
- assert len(mw)<=0x600 and base[0x080dba00-BASE:0x080dba00-BASE+len(mw)]==bytes(len(mw)),len(mw)
- assert 0x080dba00+len(mw)<=BANK1B-0x10,('P14 adapters reach the bank-1 M4 cave',len(mw))
- assert base[0x080dac00-BASE:0x080dac00-BASE+len(SEND_CODE)]==bytes(len(SEND_CODE))
+ if not P171:assert len(mw)<=0x600 and base[0x080dba00-BASE:0x080dba00-BASE+len(mw)]==bytes(len(mw)),len(mw)
+ if not P171:assert 0x080dba00+len(mw)<=BANK1B-0x10,('P14 adapters reach the bank-1 M4 cave',len(mw))
+ if not P171:assert base[0x080dac00-BASE:0x080dac00-BASE+len(SEND_CODE)]==bytes(len(SEND_CODE))
  put(0x080dac00,SEND_CODE,'P15 note send routing in checked application cave')
  aa.update(SEND_SYMS)
 
- # MPU A/B (owner 8 Nov): opt-in widening of the stock M4 MPU region 1 from
+ # MPU A/B (8 Nov): opt-in widening of the stock M4 MPU region 1 from
  # 08100000/1 MB to 08000000/2 MB so flash bank 1 becomes readable/executable
  # for the M4 (needed to place M4 code in the verified bank-1 zero caves). Only
  # the region 1 base and size immediates in the native setup 08114D74 change.
@@ -661,11 +753,11 @@ def build(base):
  # R6.6 transpose: code in a checked zero run; the native note-on / note-off
  # entries branch to adapters that adjust the pitch argument (r1) and run the
  # displaced 8-byte position-independent prologues.
- assert base[0x080d08ae-BASE:0x080d1000-BASE]==bytes(0x080d1000-0x080d08ae),'R6.6 seqfx cave must be stock zero'
+ if not P171:assert base[0x080d08ae-BASE:0x080d1000-BASE]==bytes(0x080d1000-0x080d08ae),'R6.6 seqfx cave must be stock zero'
  put(0x080d08b0,SEQFX_CODE,'R6.6 transpose (M7) in checked zero cave 080D08B0..080D1000')
  for entry,fn,prologue,back in [(0x0805f8e0,'tr_note_pitch','push.w {r4,r5,r6,r7,r8,r9,r10,lr}; add.w r5,r0,#0x8000',0x0805f8e8),
                                 (0x0805fe00,'tr_off_pitch','push.w {r4,r5,r6,r7,r8,lr}; add.w r5,r0,#0x8000',0x0805fe08)]:
-  old8=asm(prologue,entry);assert len(old8)==8 and base[entry-BASE:entry-BASE+8]==old8,hex(entry)
+  old8=asm(prologue,entry);assert P171 or len(old8)==8 and base[entry-BASE:entry-BASE+8]==old8,hex(entry)
   a=ab('push {r0-r3,r12,lr}; bl '+hex(SEQFX_SYMS[fn])+'; str r0,[sp,#4]; pop {r0-r3,r12,lr}; '+prologue+'; b.w '+hex(back))
   put(entry,asm('b.w '+hex(a),entry)+asm('nop; nop',entry+4),'R6.6 transpose: '+fn+' at the native note entry')
 # R6.17 trigger conditions: the shared condition label table 081B6000 (K16 T2:
@@ -682,7 +774,7 @@ def build(base):
  names=[cstr(q) for q in ptrs[100:]]+[b'1ST',b'!1ST',b'PRE',b'!PRE']
  blob=b'';at=[]
  for nm in names:at.append(T+139*4+len(blob));blob+=nm+b'\0'
- # P168 exp5 (owner, 12 Nov): the table is in PICKER order (step_lock_shared.h cond_pos/cond_code):
+ # P168 exp5 (12 Nov): the table is in PICKER order (step_lock_shared.h cond_pos/cond_code):
  # 100..108 A:B up to 4:4, 109..112 1ST !1ST PRE !PRE (offered: 113), 113..138 the older A:B 5:5..8:8
  # (shown when a note has one, never offered). Stored codes are unchanged; every picker converts.
  new=ptrs[:100]+at[0:9]+at[35:39]+at[9:35]
@@ -692,9 +784,16 @@ def build(base):
  put(T,table,'R6.17 condition labels + 1ST !1ST PRE !PRE (139 entries, rebuilt in place)')
  # exp5: the native note editors (K16 T2 helpers) convert between the stored note byte and the list
  # position; new helpers in picker order replace the K16 branch targets, and the native list offers 113.
+ uw=bytearray()
+ def ub(s):
+  while len(uw)%4:uw.append(0)
+  a=UI_STUB+len(uw);uw.extend(asm(s,a));return a
  def note_helper(src,site,old_hex,why):
   assert bytes(base[site-BASE:site-BASE+4])!=bytes.fromhex(old_hex),hex(site)   # K16 already branches here
-  a=ab(src);put(site,asm('b.w '+hex(a),site),'exp5 note condition picker order: '+why)
+  # p171 s17 (emulator: Stepper -> Steps -> encoder 3 jumped into live_load): ab() assembles into the 1.6.x M7 adapter
+  # cave 080DC000, whose writes 1.7.1 drops (M7 code is in m7core.bin) - there the M4 UI code lives now. These are M4
+  # helpers: on 1.7.1 they go to the M4 UI stub area (ub, below UI) instead.
+  a=ub(src) if P171 else ab(src);put(site,asm('b.w '+hex(a),site),'exp5 note condition picker order: '+why)
  def show(store,back):
   return f'cmp r3,#100; blo dec; cmp r3,#109; blo store; cmp r3,#135; blo legacy; cmp r3,#138; bls new; movs r3,#99; b store; new: subs r3,#26; b store; legacy: adds r3,#4; b store; dec: subs r3,#1; store: str r3,[{store}]; b.w {back}'
  note_helper(show('r6','0x08159b84'),0x08159b80,'013b3360','piano display')
@@ -706,7 +805,7 @@ def build(base):
  assert bytes(base[0x08165d40-BASE:0x08165d40+4-BASE])==asm('movs r3,#135; str r3,[sp]',0x08165d40),'T2 list count'
  put(0x08165d40,asm('movs r3,#113; str r3,[sp]',0x08165d40),'exp5 native note condition list offers 113 entries (A:B to 4:4, 1ST..!PRE)')
  if len(RT_SLOTS)==1:  # 1.6.1: the retired motion gap 080CF4A0..080D0000
-  assert base[RT_RUN-BASE:0x080d0000-BASE]==bytes(0x080d0000-RT_RUN) and bytes(image[RT_RUN-BASE:0x080d0000-BASE])==bytes(0x080d0000-RT_RUN),'R6.13 ratchet cave must be stock zero and unwritten'
+  if not P171:assert base[RT_RUN-BASE:0x080d0000-BASE]==bytes(0x080d0000-RT_RUN) and bytes(image[RT_RUN-BASE:0x080d0000-BASE])==bytes(0x080d0000-RT_RUN),'R6.13 ratchet cave must be stock zero and unwritten'
   put(RT_CAVE[0],RT_CODE[0][1],'R6.13 ratchet playback (M7) in checked zero cave 080CF4C0..080CFFF0')
  else:
   for lo,code in RT_CODE:
@@ -716,21 +815,17 @@ def build(base):
  assert base[RT2_CAVE[0]-16-BASE:RT2_CAVE[1]+16-BASE]==bytes(RT2_CAVE[1]-RT2_CAVE[0]+32) and bytes(image[RT2_CAVE[0]-16-BASE:RT2_CAVE[1]+16-BASE])==bytes(RT2_CAVE[1]-RT2_CAVE[0]+32),'R6.16 ratchet cave 2 must be stock zero and unwritten'
  put(RT2_CAVE[0],RT2_CODE,'R6.16 ratchet mono roll / live arming (M7) in checked zero cave 080DA640..080DABF0')
  aa.update(RT_SYMS)
- assert base[0x080d2500-BASE:0x080d3000-BASE]==bytes(0xb00),'P28 arp cave must be stock zero'
+ if not P171:assert base[0x080d2500-BASE:0x080d3000-BASE]==bytes(0xb00),'P28 arp cave must be stock zero'
  put(0x080d2500,ARP_CODE,'P28 arpeggiator (M7) in checked zero cave 080D2500..080D3000')
- assert base[0x080d4400-BASE:0x080d4400-BASE+len(MEL_CODE)]==bytes(len(MEL_CODE))
+ if not P171:assert base[0x080d4400-BASE:0x080d4400-BASE+len(MEL_CODE)]==bytes(len(MEL_CODE))
  put(0x080d4400,MEL_CODE,'P14 melodic locks in checked free application cave')
  put(0x080dba00,bytes(mw),'P14 preserving adapters in checked free application cave')
  aa.update(MEL_SYMS)
- assert len(aw)<=AUDIO-0x080dc000 # CH6: adapters use <0x200; M7 code starts at 080DC400
+ if not P171:assert len(aw)<=AUDIO-0x080dc000 # CH6: adapters use <0x200; M7 code starts at 080DC400
  payload=bytes(aw)+bytes(AUDIO-0x080dc000-len(aw))+ac
- assert base[0x080dc000-BASE:0x080dc000-BASE+len(payload)]==bytes(len(payload))
+ if not P171:assert base[0x080dc000-BASE:0x080dc000-BASE+len(payload)]==bytes(len(payload))
  put(0x080dc000,payload,'TF2 M7 code and exact-version adapters in zero application cave')
- uw=bytearray()
- def ub(s):
-  while len(uw)%4:uw.append(0)
-  a=UI_STUB+len(uw);uw.extend(asm(s,a));return a
- # exp6 (owner: finer Track FX steps): the native value text formatter (type switch "subs r3,r0,#1; cmp r3,#0x13;
+ # exp6 (finer Track FX steps): the native value text formatter (type switch "subs r3,r0,#1; cmp r3,#0x13;
  # bhi; tbh", found by content in either version) prints integer descriptors (types 1/2/18) with snprintf
  # (buf=sp+8, 32, "%ld", value). Its "movs r1,#0x20; add r0,sp,#8" becomes a call of fx_value_fmt (perf_ui.c),
  # which does the same and, for a Track FX gain/Q key, writes the decimal text into the buffer and passes size 0.
@@ -740,7 +835,32 @@ def build(base):
  assert base[case2-BASE:case2-BASE+2]==asm('mov r3,r7',case2) and base[case2+1-BASE]==0x46 and base[case2+3-BASE]==0x4a
  assert base[case2+4-BASE:case2+8-BASE]==asm('movs r1,#0x20; add r0,sp,#8',case2+4),'formatter call setup'
  put(case2+4,asm('bl '+hex(uu['fx_value_fmt']),case2+4),'exp6 Track FX gain/Q value text with decimals (native integer formatter)')
- # P168 exp3 (owner: Analog and drum synth pads silent after save/load): the capture sat on the common
+ # exp25 item 8 (Settings "New Clip"): the node constructor call of the native "select the clip in this slot, make
+ # one if empty" (08136BD4; its only type-18 construction) goes through new_clip_create (perf_ui.c), which calls the same
+ # constructor and then sets Step Count from the setting (nothing changes while it stays at 4 bars, the stock length).
+ assert base[0x08136ce0-BASE:0x08136ce8-BASE]==asm('movs r1,#0x18; ldr r0,[r4]; bl 0x0812e984',0x08136ce0),'new clip constructor call'
+ put(0x08136ce4,asm('bl '+hex(uu['new_clip_create']),0x08136ce4),'exp25 Settings New Clip: Step Count of a newly made clip')
+ # exp26 (on exp25: the first clip, made when an instrument is loaded onto an empty track, still had 4 bars): the
+ # native track creation (0813DF20 area: the track's children from a table, then its first sequence, type 18, then the
+ # track is selected via 0813BC3C) makes that clip with its own constructor call 0813DF9C; it goes through
+ # new_clip_create as well. Not hooked: 0813E754 (a loop over all tracks that gives a clip-less track a sequence).
+ at=0x0813df98 # one address token: the 1.6.8 layout differs around it
+ assert base[at-BASE:at+8-BASE]==asm('movs r1,#0x18; ldr r0,[r5]; bl 0x0812e984',at),'track creation clip constructor call'
+ put(at+4,asm('bl '+hex(uu['new_clip_create']),at+4),'exp26 Settings New Clip: the first clip of a newly created track')
+ # exp27 (on exp26: add a track, load an instrument -> still a 4-bar first clip): the track preparation (1.6.8
+ # 0813E4B8, also run by the track creation after its own clip and by SessionMgr::FinalizeBankLoading) looks for the
+ # track's sequence (vtable +1C, type 18) and, when there is none - a track built from a patch file in the browser Load
+ # has none - constructs one at 0813DE78 (1.6.8 0813F72A). That constructor call goes through new_clip_create as well.
+ at=0x0813de74 # one address token (see above)
+ assert base[at-BASE:at+8-BASE]==asm('movs r1,#0x18; ldr r0,[r4]; bl 0x0812e984',at),'track preparation clip constructor call'
+ put(at+4,asm('bl '+hex(uu['new_clip_create']),at+4),'exp27 Settings New Clip: the clip a prepared track without one gets (browser Load)')
+ # exp31: the last literal type-18 construction that was not covered: SessionMgr::FinalizeBankLoading (1.6.8 0813FEC8)
+ # gives every track that came out of a load without a sequence one, at 0813E754 (1.6.8 08140008), BEFORE it runs the
+ # track preparation above (which then finds a clip and constructs nothing). Saved clips are not touched (they exist).
+ at=0x0813e750 # one address token
+ assert base[at-BASE:at+8-BASE]==asm('movs r1,#0x18; ldr r0,[r4]; bl 0x0812e984',at),'bank load clip constructor call'
+ put(at+4,asm('bl '+hex(uu['new_clip_create']),at+4),'exp31 Settings New Clip: the clip a loaded track without one gets (FinalizeBankLoading)')
+ # P168 exp3 (Analog and drum synth pads silent after save/load): the capture sat on the common
  # exit 0812E296, where r5 is no longer the source once the node has modulation routes (the native
  # route loop from 0812E34E reuses r5 as zero), so a pad with a Mod Matrix route was never captured.
  # It now runs right after the native clear of the target (0812E27E), where r5/r6 are source/target.
@@ -791,6 +911,18 @@ def build(base):
  # goes idle: card_poll before its 10-tick queue wait (card_idle_wait chains xQueueReceive 0812236E with the same arguments).
  assert base[0x08112bf0-BASE:0x08112bf0-BASE+4]==asm('bl 0x0812236e',0x08112bf0),'file thread idle wait'
  site(0x08112bf0,'bl '+hex(uu['card_idle_wait']),'Card work of the drum synth files on the native file thread, before its idle queue wait')
+ # exp26: the idle wait is not reached on the device while streams have work (the extension never loaded on exp25). The
+ # file thread's watchdog reports before every job (08112B78) and after every queue wait (08112BF6) go through file_tick.
+ for at in (0x08112b78,0x08112bf6):
+  assert base[at-BASE:at-BASE+4]==asm('bl 0x081082e8',at),('file thread watchdog report',hex(at))
+  site(at,'bl '+hex(uu['file_tick']),'exp26: extension loader on every pass of the native file thread (then the watchdog report)')
+ # exp26: LTDC error callback (HAL_LTDC_ErrorCallback, stock: ErrorCode = 0) counts TE / FU first (CPU Log fu/te)
+ assert base[0x081014dc-BASE:0x081014e4-BASE]==bytes.fromhex('0023c0f8a4307047'),'LTDC error callback'
+ site(0x081014dc,'b.w '+hex(uu['ltdc_error']),'exp26: count LTDC transfer errors / FIFO underruns the native IRQ handler takes')
+ # exp26: repaint cap - the app frame paint's "anything to paint?" query (one call site) goes through paint_gate
+ at=0x081635ce
+ assert base[at-BASE:at+4-BASE]==asm('bl 0x0816e010',at),'app paint query'
+ site(at,'bl '+hex(uu['paint_gate']),'exp26: at most 25 full repaints per second outside the sequencer pages')
  # P168 exp3 black box: which thread the native watchdog recorder timed out on (ages into BKP[22])
  assert base[0x08107b56-BASE:0x08107b5a-BASE]==asm('mov.w lr,#5',0x08107b56)
  site(0x08107b56,'b.w '+hex(uu['bb_watchdog']),'Black box: watchdog thread ages into the unused word of the native cause 5 record')
@@ -848,8 +980,10 @@ def build(base):
  assert base[0x0815b548-BASE:0x0815b54c-BASE]==bytes.fromhex('f0b591b0')
  site(0x0815b548,'b.w '+hex(a),'CH5 live chord Left/Right; other piano hardware events stay native')
  # Native persistent header output; popup records alone do not populate it.
- a=ub(integer_prefix+'ldr r0,[sp,#12]; bl '+hex(uu['device_header_prepare'])+'; '+integer_restore+'push.w {r4-r11,lr}; b.w 0x0817fafc')
+ # exp19 (footer names in the track colour): the apply enters pg_header_apply (C: device_header_prepare, the
+ # native function through its displaced prologue, then the footer colour). No stub: the stub area is full.
  assert base[0x0817faf8-BASE:0x0817fafc-BASE]==bytes.fromhex('2de9f04f')
+ a=uu['pg_header_apply'] # (the next line stays as it was: the 1.6.8 patch uses it as context)
  site(0x0817faf8,'b.w '+hex(a),'P12 custom controls at final native header application')
  assert base[0x0815c11e-BASE:0x0815c120-BASE]==bytes.fromhex('a523')
  put(0x0815c11e,asm('movs r3,#190',0x0815c11e),'W14 centre native pad selector between name column and Euclidean tab')
@@ -866,7 +1000,11 @@ def build(base):
  put(0x08198db0,new,'EU10 native Undo Select Length+ Length- Duplicate menu')
  put(0x081415f8,asm('movs r3,#5',0x081415f8),'EU10 populate fifth FA menu cell')
  assert base[0x081415f0-BASE:0x081415f0-BASE+4]==bytes.fromhex('cdf804b0')
- put(0x081415f0,asm('movs r3,#4; str r3,[sp,#4]',0x081415f0),'EU10 four menu rows put fifth Select button directly right of Undo')
+ put(0x081415f0,asm('movs r3,#3; str r3,[sp,#4]',0x081415f0),'EU10 menu rows; exp44 (4 + 4 + 1 looked unbalanced): FA in 3 columns of 3')
+ assert base[0x081414aa-BASE:0x081414aa-BASE+2]==bytes.fromhex('0422')
+ put(0x081414aa,asm('movs r2,#3',0x081414aa),'exp44 (owner): the F9 sequencer burger in 3 columns of 3 (native 4 rows)')
+ if _ids.BENTO_FW>=168:assert base[0x08104d1a-BASE:0x08104d1e-BASE]==asm('cmp.w r3,#0x30000',0x08104d1a),'M4 DMA allocator limit'
+ if _ids.BENTO_FW>=168:put(0x08104d1a,asm('cmp.w r3,#0x2a000',0x08104d1a),'exp46 audio buffer: the M4 DMA bump allocator (24080000 down) stops at 24056000 - 24050000..24056000 holds the Safe TX rings (M7, non-cacheable)')
  # F9 has eight actions and a blank fourth cell. Reuse that blank: native
  # popup application accepts at most nine entries, despite ten stored slots.
  old_menu=base[0x08198770-BASE:0x08198770-BASE+180]
@@ -876,7 +1014,7 @@ def build(base):
  a=ub('push {r4,r5,r6,lr}; mov r4,r0; mov r5,r1; bl 0x0816faec; mov r0,r4; mov r1,r5; bl '+hex(uu['eu_glyph_paint'])+'; mov r0,r4; mov r1,r5; bl '+hex(uu['melodic_eu_glyph_paint'])+'; pop {r4,r5,r6,pc}')
  assert base[0x0819e858-BASE:0x0819e858-BASE+4]==struct.pack('<I',0x0816faed)
  put(0x0819e858,struct.pack('<I',a|1),'EU10 sequencer-only velocity glyph after native child drawing')
- # W14 HW3 (owner): the melodic Vel Mode shows the same glyphs; the piano view (vtable 0819E7B0) draws its children through its own slot.
+ # W14 HW3: the melodic Vel Mode shows the same glyphs; the piano view (vtable 0819E7B0) draws its children through its own slot.
  a=ub('push {r4,r5,r6,lr}; mov r4,r0; mov r5,r1; bl 0x0816faec; mov r0,r4; mov r1,r5; bl '+hex(uu['melodic_eu_glyph_paint'])+'; pop {r4,r5,r6,pc}')
  assert base[0x0819e7b4-BASE:0x0819e7b4-BASE+4]==struct.pack('<I',0x0816faed)
  put(0x0819e7b4,struct.pack('<I',a|1),'W14 HW3 melodic Euclid velocity glyph after native piano child drawing')
@@ -887,22 +1025,21 @@ def build(base):
  for site_a,old,fn,why in [(0x0812f6a2,0x081666f8,'mod_token','save synth destination names'),(0x0812fe52,0x08166720,'mod_key','load synth destination names'),(0x08140924,0x08133388,'mod_edit','editing a synth route adopts the pad engine')]:
   assert base[site_a-BASE:site_a-BASE+4]==asm('bl '+hex(old),site_a),hex(site_a)
   site(site_a,'bl '+hex(uu[fn]),'CH11 Mod Matrix: '+why)
- # A1: "Analog" in the ninth (blank) cell of the native instrument menu
- # (Multisample..External at 081981F8, ten 20-byte cells); its action 1052 is
- # handled before the native menu handler (view vtable 0819E52C, 0814ECD4).
+ # exp9 (16 Nov): no "Virtual Analog" instrument menu entry any more
+ # (Analog is a Type per Wavetable oscillator); the native menu stays eight
+ # cells. Its handler (view vtable 0819E52C, 0814ECD4) still clears the Analog
+ # settings when Wavetable is chosen again.
  cell=0x081981f8+8*20
  assert base[cell-BASE:cell-BASE+20]==struct.pack('<5I',0,0x0818a3d8,0,0,1)
- put(cell,struct.pack('<5I',0x1052,uu['analog_label'],0,0,1),'A1 Analog entry in the instrument menu')
  assert base[0x08141370-BASE:0x08141372-BASE]==asm('movs r3,#8',0x08141370)
- put(0x08141370,asm('movs r3,#9',0x08141370),'A1 instrument menu F6 shows nine cells (native maximum)')
  assert struct.unpack_from('<I',base,0x0819e52c-BASE)[0]==0x0814ecd5
- put(0x0819e52c,struct.pack('<I',uu['analog_menu_event']|1),'A1 instrument menu: Analog action, Wavetable clears it')
+ put(0x0819e52c,struct.pack('<I',uu['analog_menu_event']|1),'A1 instrument menu: Wavetable clears the Analog oscillators')
  if os.environ.get('BENTO_SYNCUSSION')=='1':
   # Melodic Syncussion: free eighth cell of the Tracks burger menu F0 (cells
   # at 08198068); the Tracks view event handler (vtable 0819EAC8 slot 12).
   cell=0x08198068+7*20
   assert base[cell-BASE:cell-BASE+20]==struct.pack('<5I',0,0x0818a3d8,0,0,1)
-  # R6.3 (owner 7 Nov): Syncussion retired; no new melodic Syncussion tracks from the Tracks menu.
+  # R6.3 (7 Nov): Syncussion retired; no new melodic Syncussion tracks from the Tracks menu.
   assert struct.unpack_from('<I',base,0x0819eaf8-BASE)[0]==0x0816085d # R6.4: Tracks view handler stays native
  # A1 Sync on WT2's empty fourth control (Wavetable osc page key table).
  # A1b: Glide/Sync only on Analog pages, Shape label, "Analog" pane text.
@@ -925,7 +1062,7 @@ def build(base):
  put(a,struct.pack('<I',uu['header_root_event']|1),'P20 keep native tab lights off while Chord/Euclid is shown')
  # CH6 Euclidean lanes in the piano roll: the piano grid class (vtable 081B2BCC)
  # paints and ticks through lane_paint/lane_tick, which call the originals.
- # P17 (owner: the touch selection rectangle always opens at the lower middle):
+ # P17 (the touch selection rectangle always opens at the lower middle):
  # slot 4 touch-down records the first finger as the box anchor (+A48), which the
  # native drag (mode 5, 081762B0) uses but only box mode used to set.
  for slot,old_fn,fn in [(0,0x081773a5,'lane_tick'),(1,0x08176d75,'lane_paint'),(4,0x08174999,'grid_touch_down'),(5,0x08175f39,'grid_touch_move'),(6,0x08176a29,'grid_touch_up')]:
@@ -951,7 +1088,10 @@ def build(base):
   (0x0819dce0,[(0,0x0814a7a5,'pg_launch_tick'),(12,0x0814a0d1,'pg_launch_event')]),
   (0x081b298c,[(12,0x08172a09,'pg_launch_column_event')]),
   (0x081b2944,[(1,0x0816faed,'pg_launch_cell_paint'),(2,0x0816f9e9,'pg_launch_cell_walk')]),
-  (0x081b35c0,[(1,0x0817e781,'pg_launch_header_paint')])]:
+  (0x081b35c0,[(1,0x0817e781,'pg_launch_header_paint')]),
+  # exp14 (mockups scene.png / song_v2.png): Scene and Song columns draw themselves (playground_ui.c sc_column)
+  (0x081b313c,[(1,0x0816faed,'pg_sc_column_paint'),(2,0x0816f9e9,'pg_sc_column_walk')]),
+  (0x081b2ec8,[(1,0x0816faed,'pg_sc_column_paint'),(2,0x0816f9e9,'pg_sc_column_walk')])]:
   for slot,old_fn,fn in hooks:
    address=vt+slot*4;assert struct.unpack_from('<I',base,address-BASE)[0]==old_fn,hex(address)
    put(address,struct.pack('<I',uu[fn]|1),'Launch native layout, markers and group selection: '+fn)
@@ -963,7 +1103,7 @@ def build(base):
  # G2 Playground design: piano grid bar lines faint (white alpha 6) instead of F6.
  assert base[0x08176ee2-BASE:0x08176ee4-BASE]==bytes.fromhex('f622')
  put(0x08176ee2,bytes.fromhex('6222'),'G2 Playground piano grid: faint bar lines')
- # Run 15 item C (owner, 13 Nov): shared native SectionGroup + footer tab in the Clean look (port/clean_blocks.py,
+ # Run 15 item C (13 Nov): shared native SectionGroup + footer tab in the Clean look (port/clean_blocks.py,
  # both versions' addresses; constant halfwords only, each checked against stock).
  sys.path.insert(0,str(R/'port'));import clean_blocks as _clean;sys.path.pop(0)
  _clean.m4(_ids.BENTO_FW,base,BASE,put,uu)
@@ -995,8 +1135,13 @@ def build(base):
  for address in [0x08179564,0x08179770,0x081797be,0x081797e6]:
   assert base[address-BASE:address-BASE+4]==asm('bl 0x0817948a',address)
   put(address,asm('bl '+hex(uu['inst_bank_colours']),address),'INST native static-label track colours')
- if XY: # P168 exp8: XY per-track send (port/xy_168.py, 1.6.8 addresses)
+ if XY and P171: # 1.7.1: the XY page stays 1010's; M7 parts are m7core; M4 FX views + SD-card extension loader
+  FXV.m4(base,BASE,asm,put,uu);EXT.m4(base,BASE,asm,put,uu);EXT.m7(base,BASE,asm,put)
+ elif XY: # P168 exp8: XY per-track send (port/xy_168.py, 1.6.8 addresses)
   XY.m7(base,BASE,asm,put,image);XY.m4(base,BASE,asm,put,uu);FXV.m4(base,BASE,asm,put,uu)
+  EXT.m4(base,BASE,asm,put,uu) # SD-card extension: M4 MPU region 7 = SRAM4, Settings title hook
+  EXT.m7(base,BASE,asm,put) # exp30 Snare tearing: M7 MPU region 9 covers the whole FMC NOR range (no speculative reads)
+  M7X.m7(base,BASE,asm,put,image,aa) # exp36 Part B: M7 extension hooks (audio buffer stays stock)
  assert len(uw)<=0x800
  global UI_ADAPTER_TAIL;UI_ADAPTER_TAIL=[UI_STUB+((len(uw)+3)&~3),UI]
  append=BASE+len(base);assert append==UI_STUB
@@ -1012,6 +1157,10 @@ def build(base):
    assert base[run-BASE:end-BASE]==bytes(end-run),'Bank-1 M4 cave must be stock zero %08X..%08X'%(run,end)
    assert bytes(image[run-BASE:end-BASE])==bytes(end-run),'Bank-1 M4 cave already written %08X..%08X'%(run,end)
    if code:put(a,code,'Bank-1 M4: UI code in checked zero cave %08X..%08X (MPU region 1 widened)'%(a,end))
+   continue
+  if a in dict(P171_PIECES):   # 1.7.1: dead plugin code, zeroed by build171 stage base (deadproof171), 16-byte guard inside
+   end=dict(P171_PIECES)[a];assert a+len(code)<=end and base[a-BASE:end-BASE]==bytes(end-a) and bytes(image[a-BASE:end-BASE])==bytes(end-a),'plugin piece %08X'%a
+   if code:put(a,code,'M4 UI code in dead plugin code %08X..%08X (plugin cut, deadproof171)'%(a,end))
    continue
   if a in dict(UI_RETIRED):
    end=dict(UI_RETIRED)[a]
@@ -1033,20 +1182,21 @@ def build(base):
  stubs=sorted(x for x in _branch_targets(base) if lo<=(x&~1)<hi+0x10);sites=_branch_targets(bytes(image))
  assert len(stubs)==5 and all(base[s-BASE:s-BASE+4]!=image[s-BASE:s-BASE+4] for s in RUN13_STUB_SITES),('K16 condition stubs',[hex(x) for x in stubs])
  assert base[hi-BASE:hi+0x10-BASE]==bytes(16) and not any(lo<=(x&~1)<hi+0x10 for x in sites if not lo<=x<hi),'retired condition stubs still referenced'
- assert base[0x08171e44-BASE:0x08171e48-BASE]==asm('b.w 0x081bc660',0x08171e44)
- assert bytes(image[0x081bc660-BASE:0x081bc6a0-BASE])==base[0x081bc660-BASE:0x081bc6a0-BASE]
+ assert base[0x08171e44-BASE:0x08171e48-BASE]==asm('b.w '+hex(K15_WRAP),0x08171e44)
+ assert bytes(image[K15_WRAP-BASE:K15_WRAP+0x40-BASE])==base[K15_WRAP-BASE:K15_WRAP+0x40-BASE]
  assert len(uw)+16<=UI-append,'UI stub adapters (%d B) no longer fit below the UI code at %08X'%(len(uw),UI)
  body=bytes(uw)+bytes(UI-append-len(uw))+uc
  body+=b'BENTO_MOD:Chord:CH1:1.0\0';body+=b'\xff'*(-len(body)%4)
  assert append+len(body)<=0x081e0000,'Complete application including trailer must stay below 081E0000'
  put(append,body,'TF2 native settings UI implementation, application flash only')
- for a in [0x08040588,0x080a3bdc,0x080a3e94]:
+ for a in ([] if P171 else [0x08040588,0x080a3bdc,0x080a3e94]):   # P171: m7core171 HEAP_END_LITS
   assert struct.unpack_from('<I',base,a-BASE)[0]==0x24042000;put(a,struct.pack('<I',0x24040000),'Reserve 8KB for Track FX inside native MPU permissions; stack unchanged')
  # Preserve the old P17 preimage check; BENTO_STOCK_INST now removes the shortcut
  # in the rebuilt controls instead of patching an obsolete body offset.
- assert base[0x081b43b8-BASE:0x081b43bc-BASE]==bytes.fromhex('00262728')
- put(0x0818bad4,b'1.6W22\0','Visible W22 Wavetable Position Motion and PLAY mute feedback')
- for a,n in [(BASE,0x400),(0x080e0000,0x20000),(0x08100000,0x400)]:assert image[a-BASE:a-BASE+n]==base[a-BASE:a-BASE+n]
+ if not P171:assert base[0x081b43b8-BASE:0x081b43bc-BASE]==bytes.fromhex('00262728')
+ if not P171:put(0x0818bad4,b'1.6W22\0','Visible W22 Wavetable Position Motion and PLAY mute feedback')
+ for a,n in [(BASE,0x400),(0x080e0000,TAIL[0]-0x080e0000),(0x08100000,0x400)]:assert image[a-BASE:a-BASE+n]==base[a-BASE:a-BASE+n] # exp13: only the tail pad may change
+ if XY and not P171:M7X.check_stock(base,image,BASE) # exp36: audio I/O and the audio loop are stock
  restored=bytearray(image)
  for w in reversed(writes):
   off=w['address']-BASE;restored[off:off+w['size']]=bytes.fromhex(w['original_hex'])
@@ -1054,5 +1204,5 @@ def build(base):
  return bytes(image),writes,aa,uu
 if __name__=='__main__':
  b=Path(sys.argv[1]).read_bytes();image,writes,aa,uu=build(b);out=Path(sys.argv[2]);out.mkdir(exist_ok=True)
- (out/'bento1.bin').write_bytes(image);(out/'manifest.json').write_text(json.dumps(dict(label='1.6P22',base_sha256=K16_SHA,sha256=hashlib.sha256(image).hexdigest(),writes=writes,audio_symbols=aa,ui_symbols=uu,ui_adapter_tail=UI_ADAPTER_TAIL),indent=2)+'\n')
+ (out/'bento1.bin').write_bytes(image);(out/'manifest.json').write_text(json.dumps(dict(label='1.6P22',base_sha256=K16_SHA,sha256=hashlib.sha256(image).hexdigest(),writes=writes,audio_symbols=aa,ui_symbols=uu,ui_adapter_tail=UI_ADAPTER_TAIL,**({'p171_dropped':P171_DROPPED} if P171 else {})),indent=2)+'\n')
  print('EU10 built:',len(image),'bytes; exact K16 restore verified')

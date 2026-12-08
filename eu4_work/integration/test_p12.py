@@ -17,7 +17,7 @@ class Tests(unittest.TestCase):
    p.h.append(p.u.hook_add(UC_HOOK_CODE,lambda u,a,n,d:p.w(0x3000004c,p.next),begin=0x08104c08,end=0x08104c08))
    t=IMAGE[0x8199008+10*N.HDR_SIZE-0x8040000:][:N.HDR_SIZE];p.u.mem_write(OUT,t)
    p.call(0x0817faf8,ROOT,OUT)
-   for slot,label,key in ((4,'MOD',0x1057),(5,'MATRIX',0x1058)):
+   for slot,label,key in (((3,'Mod',0x1057),(4,'Matrix',0x1058),(5,'Motion',0x1076)) if N.BENTO_FW>=168 else ((4,'Mod',0x1057),(5,'Matrix',0x1058))): # run 22: Motion right of MATRIX
     b=ROOT+N.ROOT_SLOTS+slot*0xd0
     self.assertEqual(p.u.mem_read(b+0x30,1),b'\0')
     self.assertEqual(p.r(b+0x14),key)
@@ -29,7 +29,7 @@ class Tests(unittest.TestCase):
   for kind in (15,18,19,22):
    p=SynthPage(kind);KEEP.append(p);p.u.mem_write(M+0x12c,b'\x17');p.call(0x08180198,ROOT)
    t=IMAGE[0x8199008+8*N.HDR_SIZE-0x8040000:][:N.HDR_SIZE];p.u.mem_write(OUT,t);p.call(0x0817faf8,ROOT,OUT)
-   if N.CHORD_EDITOR:self.assertEqual([p.text(OUT+N.HDR(0x74)+i*48) for i in range(6)],['Steps','Seq','Auto','Chord','Euclid','Select']) # R6.3 owner spec: Piano renamed Seq
+   if N.CHORD_EDITOR:self.assertEqual([p.text(OUT+N.HDR(0x74)+i*48) for i in range(6)],['Steps','Seq','Auto','Chord','Euclid','Select']) # R6.3 maintainer spec: Piano renamed Seq
    else:self.assertEqual([p.text(OUT+N.HDR(0x74)+i*48) for i in range(6)],['','Steps','Seq','Auto','Euclid','Select']) # exp8: progression editor switched off, no Chord view
    for i in range(0 if N.CHORD_EDITOR else 1,5):self.assertEqual(p.u.mem_read(ROOT+N.ROOT_TABS+i*0xd0+0x30,1)[0],0) # P20: native tabs, visible
  def test_transport_queue_keeps_native_play_and_record_with_no_shift_suppression(self):

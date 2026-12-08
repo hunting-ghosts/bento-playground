@@ -59,7 +59,7 @@ ROWS=[
  ('MODEL+9CA4 recording owner (moved)','N.MODEL_REC_OWNER',0x081361dc,'ldr.w r0, [r0, #0xca4]',0x081376ec,'ldr.w r0, [r0, #0x5f4]'),
 ]
 def main():
- imgs=[open(os.environ.get(k,d),'rb').read() for k,d in (('BENTO_STOCK_OLD','/home/claude/stock/bento1.bin'),('BENTO_STOCK_NEW','/home/claude/fw168/bento1.bin'))]
+ imgs=[open(os.environ.get(k,d),'rb').read() for k,d in (('BENTO_STOCK_OLD','stock/bento1.bin'),('BENTO_STOCK_NEW','fw168/bento1.bin'))]
  cs=capstone.Cs(capstone.CS_ARCH_ARM,capstone.CS_MODE_THUMB)
  def at(img,a):
   i=next(cs.disasm(img[a-BASE:a-BASE+4],a),None);return (i.mnemonic+' '+i.op_str).strip() if i else '?'

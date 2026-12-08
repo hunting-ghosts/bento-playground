@@ -1,9 +1,9 @@
-"""Rebuild/test K16 in an isolated workspace from owner stock; never flash."""
+"""Rebuild/test K16 in an isolated workspace from original stock; never flash."""
 from pathlib import Path
 import argparse,subprocess,shutil,sys,os,hashlib,json
 p=argparse.ArgumentParser();p.add_argument('--stock',required=True,type=Path);p.add_argument('--out',required=True,type=Path);p.add_argument('--test',action='store_true');a=p.parse_args()
 root=Path(__file__).resolve().parents[1];stock=a.stock.resolve();out=a.out.resolve()
-if hashlib.sha256(stock.read_bytes()).hexdigest()!='14475e9d5068f5659d0fe0b00fc1278c1479c43ed9fda3d40654d5f3a7a6bbb3':raise SystemExit('Input is not the expected owner stock 1.6.1 image.')
+if hashlib.sha256(stock.read_bytes()).hexdigest()!='14475e9d5068f5659d0fe0b00fc1278c1479c43ed9fda3d40654d5f3a7a6bbb3':raise SystemExit('Input is not the expected original stock 1.6.1 image.')
 if out.exists() and any(out.iterdir()):raise SystemExit('Choose an empty output directory.')
 work=out/'workspace';work.mkdir(parents=True)
 for name in ['k16_work','k16_overlay']:shutil.copytree(root/name,work/name,ignore=shutil.ignore_patterns('__pycache__','*.pyc','*.elf'))

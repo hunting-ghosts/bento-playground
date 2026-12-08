@@ -24,7 +24,7 @@ class Nav(Page):
   for m in range(20):
    d=0x30030168+m*0xe0
    if self.r(d)==0xf9:return [(self.r(d+4+i*20),self.text(self.r(d+8+i*20))) for i in range(self.u.mem_read(d+0xcc,1)[0])]
-ED=N.CHORD_EDITOR # exp8 (owner, 13 Nov): 1.6.8 builds switch the chord progression editor off (no Chord view)
+ED=N.CHORD_EDITOR # exp8 (13 Nov): 1.6.8 builds switch the chord progression editor off (no Chord view)
 O=0 if ED else 1 # melodic footer slot of Steps/Seq/Auto (right-aligned 4 views when the Chord view is switched off)
 class Tests(unittest.TestCase):
  def test_unchanged_fixed_tabs_do_not_request_another_header_refresh(self):
@@ -37,7 +37,7 @@ class Tests(unittest.TestCase):
   self.assertEqual(p.call(UU['header_fixed_tab'],OUT,0,0x49,label,0),0)
 
  def test_one_shot_piano_page_shows_the_shared_one_shot_footer(self):
-  # R6 (owner spec): one-shot footer is identical on pages 27 and 17.
+  # R6 (spec): one-shot footer is identical on pages 27 and 17.
   p=Nav();p.type=14;p.call(0x081599bc,p.view);p.init_root()
   self.assertEqual([p.text(OUT+N.HDR(0x74)+i*48) for i in range(6)],['','Euclid','Steps','Seq','Auto','Select'])
   self.assertEqual([p.r(ROOT+(N.ROOT_TABS if i<5 else N.ROOT_SLOTS)+i*0xd0+0x14) for i in range(1,6)],[0x1081,0x1082,0x1083,0x4b,0x1051])
@@ -49,7 +49,7 @@ class Tests(unittest.TestCase):
   self.assertEqual(p.call(UU['piano_eu_event'],p.view,EV),0)
 
  def test_six_equal_width_slots_are_five_native_tabs_and_select(self):
-  # R6 (owner spec): Steps, Piano, Auto, Chord, Euclid tabs, Select rightmost.
+  # R6 (spec): Steps, Piano, Auto, Chord, Euclid tabs, Select rightmost.
   p=Nav();p.init_root();widgets=[ROOT+(N.ROOT_TABS if i<5 else N.ROOT_SLOTS)+i*0xd0 for i in range(6)]
   if not ED: # switched off: Steps, Seq, Auto, Euclid right-aligned in slots 1-4, slot 0 empty (as the one-shot footer)
    self.assertEqual([p.text(OUT+N.HDR(0x74)+i*48) for i in range(6)],['','Steps','Seq','Auto','Euclid','Select'])
@@ -81,7 +81,7 @@ class Tests(unittest.TestCase):
   p=Nav();p.action(0x1060);bank=p.keys();p.action(0x1060);self.assertEqual(p.keys(),bank)
  def test_select_button_uses_existing_native_box_selection_flag(self):
   # P18: Select follows its own state (lit = on) and uses the native box mode
-  # while on (owner: in edit mode touches wrote/deleted notes).
+  # while on (in edit mode touches wrote/deleted notes).
   p=Nav();grid=p.view+0x38;before=p.events();p.action(0x1051)
   self.assertEqual(p.call(UU['piano_selecting'],p.view),1);self.assertEqual(p.u.mem_read(grid+0xa50,1)[0],1)
   p.action(0x1051);self.assertEqual(p.call(UU['piano_selecting'],p.view),0);self.assertEqual(p.u.mem_read(grid+0xa50,1)[0],0);self.assertEqual(p.events(),before)
@@ -91,16 +91,16 @@ class Tests(unittest.TestCase):
   self.assertEqual(struct.unpack_from('<I',IMAGE,0x081b2bcc+20-0x08040000)[0],UU['grid_touch_move']|1)
   self.assertEqual(struct.unpack_from('<I',IMAGE,0x081b2bcc+24-0x08040000)[0],UU['grid_touch_up']|1)
  def test_drag_rectangle_starts_at_the_finger_without_select(self):
-  # P17 (owner): without Select the rectangle opened at a stale anchor.
+  # P17: without Select the rectangle opened at a stale anchor.
   p=Nav();g=p.view+0x38;p.u.mem_write(g+0xa50,b'\0');p.w(g+0xa48,640);p.w(g+0xa4c,400);PT=0x2001e000
   p.u.mem_write(PT,struct.pack('<2i',500,150));p.call(p.r(p.r(g)+16),g,PT,0)
   self.assertEqual((p.r(g+0xa48),p.r(g+0xa4c)),(500,150))
   p.u.mem_write(PT,struct.pack('<2i',700,300));p.call(0x08175f39,g,PT,0);p.call(0x08175f39,g,PT,0)
   self.assertEqual(struct.unpack('<4i',p.u.mem_read(g+0xa34,16)),(500,150,200,150))
  def test_seq_menu_has_automation_and_no_proj_pages(self):
-  # P17 (owner plan): Projects / Settings / Date-Time only in the Performance burger.
-  # W14 HW3 (owner): Select All in the burger of every sequencer.
-  # R6 (owner spec): one burger for every sequencer; Select is in the footer.
+  # P17 (plan): Projects / Settings / Date-Time only in the Performance burger.
+  # W14 HW3: Select All in the burger of every sequencer.
+  # R6 (spec): one burger for every sequencer; Select is in the footer.
   p=Nav();p.init_root();p.select_ids([]);menu=p.menu();self.assertEqual(menu,[(N.NUI(0x1041),'Double Seq'),(N.NUI(0x1042),'Halve Seq'),(N.NUI(0x102f),'Cut Seq'),(N.NUI(0x102e),'Copy Seq'),(N.NUI(0x1030),'Paste Seq'),(0x1086,'Clear'),(N.NUI(0x102d),'Clear Auto'),(0x1065,'Select All'),(N.NUI(0x1032),'Undo')])
   self.assertFalse({0x1062,0x1063,0x1064}&{k for k,_ in menu})
   p.select_ids([p.ids()[0]]);self.assertEqual(p.menu()[7],(0x1085,'Select None')) # R6: unselect
@@ -143,7 +143,7 @@ class Tests(unittest.TestCase):
   self.assertFalse(any(e[0]==N.NUI(0x1032) for e in p.model_events));p.w(LOCK+8,0);self.assertEqual(p.button(0xb0,0),0)
 
  def test_switching_away_keeps_sequencer_menu_without_settings_leaking(self):
-  # R6.10 (owner: the Seq burger showed on the Proj page): away from the
+  # R6.10 (the Seq burger showed on the Proj page): away from the
   # sequencers F9 gets its stock entries back; opening a burger (model event
   # F0..100) re-asserts the current page's burger first.
   p=Nav();p.init_root();p.select_ids([]);p.menu();p.call(UU['seq_nav_menus'],0)
@@ -158,7 +158,7 @@ class Tests(unittest.TestCase):
   for i in range(n):p.call(0x08174d70,g,i,out);ids.append(p.r(out))
   return ids
  def test_left_right_step_through_notes_in_time_order(self):
-  # P17 (owner on P16): Left/Right go to the previous/next note, not the next sequence.
+  # P17 (on P16): Left/Right go to the previous/next note, not the next sequence.
   p=Nav();order=[struct.unpack_from('<I',e,12)[0] for e in sorted(p.events(),key=lambda e:(struct.unpack_from('<I',e,4)[0],struct.unpack_from('<H',e,16)[0]))]
   seq=[];h=p.u.hook_add(UC_HOOK_CODE,lambda u,a,n,d:seq.append(1),begin=0x0815b3ec,end=0x0815b3ec)
   p.select_ids([order[0]]);E=0x2002e000
@@ -179,25 +179,25 @@ class Tests(unittest.TestCase):
   for i in native:p.call(0x08174c4e,g,i,0)
   p.action(0xe6)
  def test_select_mode_forces_box_mode_at_every_touch(self):
-  # P19 (owner on P18: with Select lit, touches deleted notes like edit mode).
+  # P19 (on P18: with Select lit, touches deleted notes like edit mode).
   p=Nav();g=p.view+0x38;p.action(0x1051);p.u.mem_write(g+0xa50,b'\0');PT=0x2001e000
   p.u.mem_write(PT,struct.pack('<2i',300,100));p.call(p.r(p.r(g)+16),g,PT,0)
   self.assertEqual(p.u.mem_read(g+0xa50,1)[0],1);self.assertEqual(struct.unpack('<2i',p.u.mem_read(g+0xa48,8)),(300,100))
  def test_left_right_without_the_view_sequence_handle_use_the_current_sequence(self):
-  # P18 (owner on P17: Left/Right still switched sequences).
+  # P18 (on P17: Left/Right still switched sequences).
   p=Nav();order=[struct.unpack_from('<I',e,12)[0] for e in sorted(p.events(),key=lambda e:(struct.unpack_from('<I',e,4)[0],struct.unpack_from('<H',e,16)[0]))]
   seq=p.r(p.view+0x11cd00);p.w(p.model+0x144,seq);p.select_ids([order[0]]);p.w(p.view+0x11cd00,0)
   seen=[];h=p.u.hook_add(UC_HOOK_CODE,lambda u,a,n,d:seen.append(1),begin=0x0815b3ec,end=0x0815b3ec);E=0x2002e000
   p.u.mem_write(E,struct.pack('<5I',0xae,0,9,0,0));p.call(0x0815b548,p.view,E);p.u.hook_del(h)
   self.assertEqual(self.selected(p),[order[1]]);self.assertEqual(seen,[])
  def test_stale_native_tab_light_is_cleared_directly(self):
-  # P18 (owner on P17: Seq stayed lit beside Chord/Euclid).
+  # P18 (on P17: Seq stayed lit beside Chord/Euclid).
   p=Nav();p.init_root();p.action(0x4a);p.header();seqtab=ROOT+N.ROOT_TABS+(1+O)*0xd0
   self.assertEqual(p.u.mem_read(seqtab+0xac,1)[0],1)
   p.action(0x1061);p.u.mem_write(seqtab+0xac,b'\x01') # the native tab keeps its own light
   out=p.header();p.call(UU['device_header_prepare'],OUT);self.assertEqual(p.u.mem_read(seqtab+0xac,1)[0],0)
  def test_native_tab_relight_is_dropped_only_while_chord_or_euclid_is_shown(self):
-  # P20 (owner on P18: Step flickered beside Chord): the piano view's own
+  # P20 (on P18: Step flickered beside Chord): the piano view's own
   # "light tab 49" request (header event 68) must not reach the root then.
   p=Nav();p.init_root();steptab=ROOT+N.ROOT_TABS+O*0xd0;E=0x2002f000
   slot13=struct.unpack_from('<I',IMAGE,0x081b3680+13*4-0x08040000)[0];self.assertEqual(slot13,UU['header_root_event']|1)
@@ -219,7 +219,7 @@ class Tests(unittest.TestCase):
   g=p.view+0x38;PT=0x2001e000;p.u.mem_write(PT,struct.pack('<2i',*xy))
   for slot in (16,24):p.call(p.r(p.r(g)+slot),g,PT,0)
  def test_select_taps_select_notes_instead_of_deleting_them(self):
-  # P21 (owner on P20: with Select lit, touching a note still deleted it).
+  # P21 (on P20: with Select lit, touching a note still deleted it).
   p=Nav();all_=p.ids();ids=all_[3::3];p.select_ids([]);p.action(0x1051);before=len(p.events()) # notes right of the keyboard column
   pts=[self.note_point(p,i) for i in ids[:3]];self.assertNotIn(None,pts,pts)
   at=lambda xy:sorted(i for i in all_ if self.note_point(p,i)==xy) # the fixture stacks a chord's notes on one spot
@@ -229,16 +229,16 @@ class Tests(unittest.TestCase):
   self.assertEqual(len(p.events()),before) # nothing deleted or created
 
  def test_automation_view_can_be_left_from_view_tabs(self):
-  # P22 (owner: no way out of the automation view); R6: no burger entry needed.
+  # P22 (no way out of the automation view); R6: no burger entry needed.
   for code,tab in [(0x49,0),(0x4a,1),(0x1060,0 if ED else 2),(0x1061,0)]: # switched off: 0x1060 is inert (no Chord view)
    p=Nav();p.action(0x4b);self.assertEqual(p.u.mem_read(p.view+0x125dac,1)[0],2)
    p.action(code);self.assertEqual(p.u.mem_read(p.view+0x125dac,1)[0],tab,hex(code))
 
  def seq(self,p,code,ms):p.w(0x3001fe2c,ms);return p.call(UU['fx_dispatch'],p.model,code,0,11,0)
  def test_seq_button_cycles_steps_piano_auto_and_reenters_from_chord_or_euclid(self):
-  # R6.3 (owner spec): on the melodic SEQ page each press moves through every view.
+  # R6.3 (spec): on the melodic SEQ page each press moves through every view.
   p=Nav();p.init_root();p.action(0x49);before=p.events()
-  # R6.3 (owner): every view is in the cycle: Steps -> Seq -> Auto -> Chord -> Euclid -> Steps.
+  # R6.3: every view is in the cycle: Steps -> Seq -> Auto -> Chord -> Euclid -> Steps.
   def where():
    return 'Chord' if p.call(UU['chord_view_visible']) else 'Euclid' if p.call(UU['piano_custom_view']) else ('Steps','Seq','Auto')[p.u.mem_read(p.view+0x125dac,1)[0]]
   seen=[]
@@ -248,7 +248,7 @@ class Tests(unittest.TestCase):
   self.assertEqual(p.events(),before)
 
  def test_first_seq_press_from_another_page_restores_the_tracks_last_view(self):
-  # R6 (owner spec): editors remember their last view per track.
+  # R6 (spec): editors remember their last view per track.
   p=Nav();p.init_root();p.action(0x4a);p.call(UU['nav_tick'])
   p.u.mem_write(p.model+0x12c,b'\x02') # leave to Tracks
   self.assertEqual(self.seq(p,0xaf,1000),0);self.assertEqual(self.seq(p,0xb0,1050),0) # native opens SEQ

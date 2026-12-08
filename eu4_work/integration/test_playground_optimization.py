@@ -120,6 +120,9 @@ class PlaygroundOptimizationTests(unittest.TestCase):
                                      (cy, radius, start, end))
 
     def test_track_icon_runs_cover_exactly_the_bitmap(self):
+        # Run 20 (version 3): on 1.6.8 the symbol is drawn 14 px higher (playground_ui.c COL_ICON).
+        import native_ids as N
+        ICON_TOP = 197 - 14 if N.BENTO_FW >= 168 else 197
         p = Tracks()
         p.w(TICK, 100)
         p.u.mem_write(render.CTX, struct.pack("<II", 1, render.SURF))
@@ -144,9 +147,9 @@ class PlaygroundOptimizationTests(unittest.TestCase):
             for (x, bottom, w, h), fill_colour in p.fills:
                 top = 480 - bottom - h
                 if (fill_colour == colour and x >= 68 and x + w <= 68 + width
-                        and top >= 197 and top + h <= 197 + height):
+                        and top >= ICON_TOP and top + h <= ICON_TOP + height):
                     rectangles.append((x, top, w, h))
-                    actual.update((xx - 68, yy - 197)
+                    actual.update((xx - 68, yy - ICON_TOP)
                                   for xx in range(x, x + w)
                                   for yy in range(top, top + h))
             expected = {(x, y) for y in range(height) for x in range(width)
@@ -223,7 +226,7 @@ class PlaygroundOptimizationTests(unittest.TestCase):
         self.assertEqual(bytes(p.u.mem_read(render.FB, 480 * 1280)), expected)
         self.cached(p, state, "No spare memory")
         self.assertEqual(p.e.r(p.call("playground_label_slot")), 1)
-        self.assertEqual(p.diagnostics, ["Playground text cache: no memory"])
+        self.assertEqual(p.diagnostics, ["PG text: no memory"])
 
     def test_zero_native_cache_clock_uses_shared_renderer(self):
         p, state = self.state()

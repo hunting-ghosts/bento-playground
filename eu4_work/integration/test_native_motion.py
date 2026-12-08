@@ -568,7 +568,7 @@ class Tests(unittest.TestCase):
   from pathlib import Path
   from test_integration import K16_IMAGE
   base=K16_IMAGE.read_bytes()
-  for lo,hi in ((0x080e0000,0x08100000),(0x0812e8c6,0x0812e8e0)):
+  for lo,hi in ((0x080e0000,0x080f8a00),(0x0812e8c6,0x0812e8e0)):
    self.assertEqual(IMAGE[lo-0x08040000:hi-0x08040000],base[lo-0x08040000:hi-0x08040000])
 
 

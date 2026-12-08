@@ -3,7 +3,7 @@ the first call/branch), old vs new image. A new register in the new image = a po
 import json,sys,re,capstone
 from capstone.arm import *
 import os
-img={'161':os.environ.get('BENTO_STOCK_OLD','/home/claude/stock/bento1.bin'),'168':os.environ.get('BENTO_STOCK_NEW','/home/claude/fw168/bento1.bin')}
+img={'161':os.environ.get('BENTO_STOCK_OLD','stock/bento1.bin'),'168':os.environ.get('BENTO_STOCK_NEW','fw168/bento1.bin')}
 D={k:open(v,'rb').read() for k,v in img.items()}
 cs=capstone.Cs(capstone.CS_ARCH_ARM,capstone.CS_MODE_THUMB);cs.detail=True
 ARG={ARM_REG_R0:'r0',ARM_REG_R1:'r1',ARM_REG_R2:'r2',ARM_REG_R3:'r3'}

@@ -1,0 +1,269 @@
+diff --git a/bento_mods/AUDIT.json b/bento_mods/AUDIT.json
+index 800ec40..9a1dc14 100644
+--- a/bento_mods/AUDIT.json
++++ b/bento_mods/AUDIT.json
+@@ -34,7 +34,7 @@
+     },
+     "consumer": {
+       "address": "0x08144624",
+-      "original": "a5f11103"
++      "original": "3378113b"
+     }
+   },
+   "source_sha256": {
+diff --git a/bento_mods/profiles/bento-1.6.1.json b/bento_mods/profiles/bento-1.6.1.json
+index d0102de..86bc602 100644
+--- a/bento_mods/profiles/bento-1.6.1.json
++++ b/bento_mods/profiles/bento-1.6.1.json
+@@ -10,7 +10,7 @@
+     },
+     "consumer": {
+       "address": "0x08144624",
+-      "original": "a5f11103"
++      "original": "3378113b"
+     }
+   },
+   "symbols": {
+diff --git a/eu4_work/drums/bento-1.6.1.json b/eu4_work/drums/bento-1.6.1.json
+index 0bc28a2..d45a78b 100644
+--- a/eu4_work/drums/bento-1.6.1.json
++++ b/eu4_work/drums/bento-1.6.1.json
+@@ -10,7 +10,7 @@
+     },
+     "consumer": {
+       "address": "0x08144624",
+-      "original": "a5f11103"
++      "original": "3378113b"
+     }
+   },
+   "symbols": {
+diff --git a/eu4_work/drums/build.py b/eu4_work/drums/build.py
+index 27a9706..0328c90 100644
+--- a/eu4_work/drums/build.py
++++ b/eu4_work/drums/build.py
+@@ -56,7 +56,7 @@ def candidate(stock):
+  payload+=bytes(gap)+selection
+  payload+=b'\xff'*(-(len(stock)+len(payload))%4)
+  put(BASE+len(stock),payload,b'','Appended UI implementation')
+- for a,target,old,name in [(0x08090f1e,INPUT,'9c42f6d0','input'),(0x08144624,CONSUMER,'a5f11103','consumer'),(0x080404b6,STARTUP,'24482449','startup'),(0x081004b6,UI_STARTUP,'24482449','UI startup'),(0x0813f1e0,SELECTION,'f0b589b0','Drum selection observer')]:
++ for a,target,old,name in [(0x08090f1e,INPUT,'9c42f6d0','input'),(0x08144624,CONSUMER,'3378113b','consumer'),(0x080404b6,STARTUP,'24482449','startup'),(0x081004b6,UI_STARTUP,'24482449','UI startup'),(0x0813f1e0,SELECTION,'f0b589b0','Drum selection observer')]:
+   put(a,bytes(ks.asm('b.w '+hex(target),a)[0]),bytes.fromhex(old),name+' branch')
+  for a in [0x08040588,0x080ab63c,0x080ab9b0]:put(a,struct.pack('<I',HEAP_END),struct.pack('<I',OLD_END),'Reserve 28064 bytes: kick, lock, condition and UI state; stack unchanged')
+  from plock_hooks import payloads,COMMAND,SEQUENCE,EVALUATE
+@@ -84,7 +84,7 @@ def candidate(stock):
+  put(0x081af460,struct.pack('<I',0x081b5001),struct.pack('<I',0x081542b9),'Native mixer render adapter runs on UI thread')
+  color=p['empty_step_color']
+  put(int(color['address'],0),bytes.fromhex(color['replacement_hex']),bytes.fromhex(color['original_hex']),'Unlit empty steps; native active-step track color remains unchanged')
+- put(0x0819aa48,b'1.6K7\0',b'1.6.1\0','Visible experiment identifier')
++ put(0x0819aa48,b'1.6K7\0',b'1.7.1\0','Visible experiment identifier')
+  result=bytes(image)
+  assert restore(result,writes)==stock
+  for a,n in [(BASE,0x400),(0x080e0000,0x20000),(0x08100000,0x400)]:assert result[a-BASE:a-BASE+n]==stock[a-BASE:a-BASE+n]
+diff --git a/eu4_work/drums/conditions.py b/eu4_work/drums/conditions.py
+index d53fa1b..ace2003 100644
+--- a/eu4_work/drums/conditions.py
++++ b/eu4_work/drums/conditions.py
+@@ -62,6 +62,6 @@ def writes_for(stock,append):
+  data+=b'\xff'*(-len(data)%4)
+  add(append,bytes(data),b'','T2 appended native enum labels and editor adapters')
+  for a,name,old in [(0x0816282e,'show_piano','013b3360'),(0x0816509e,'show_drum','013b0b60'),(0x08165580,'set_drum','63291abf'),(0x08161b9c,'piano_reference','9df82530'),(0x081616fc,'piano_edit','9df81930')]:add(a,asm('b.w '+hex(symbols[name]),a),bytes.fromhex(old),'T2 condition UI value conversion')
+- add(0x0816ee2a,asm('movs r3,#135; str r3,[sp]',0x0816ee2a),bytes.fromhex('cdf80080'),'T2 extend native condition list count without changing other fields')
++ add(0x0816ee2a,asm('movs r3,#135; str r3,[sp]',0x0816ee2a),bytes.fromhex('64200090'),'T2 extend native condition list count without changing other fields')
+  add(0x0816f018,struct.pack('<I',TABLE),struct.pack('<I',0x081b0b74),'T2 native on-screen probability/condition labels')
+  return out
+diff --git a/eu4_work/drums/consumer.s b/eu4_work/drums/consumer.s
+index b9d98fb..05d2cb3 100644
+--- a/eu4_work/drums/consumer.s
++++ b/eu4_work/drums/consumer.s
+@@ -1,18 +1,20 @@
+ push.w {r0-r12, lr}
+ sub sp, #8
+-add.w r0, sp, #608
+-str r0, [sp]
++// 1.7.1 port (as 1.6.8): the native loop keeps the 24-byte event record at r6 and
++// switches on ldrb [r6]-0x11 (08144624).
++str r6, [sp]
+ mov r0, r4
+-mov r1, r5
+-mov r2, r6
+-mov r3, r7
++ldrb r1, [r6]
++ldr r2, [r6, #8]
++ldr r3, [r6, #12]
+ ldr r12, =0x081b4101
+ blx r12
+ cmp r0, #0
+ add sp, #8
+ pop.w {r0-r12, lr}
+ bne consumed
+-sub.w r3, r5, #17
++ldrb r3, [r6]
++subs r3, #0x11
+ push {r0, r1}
+ ldr r0, =@DISPATCH_STOCK@
+ str r0, [sp, #4]
+diff --git a/eu4_work/integration/build_fx.py b/eu4_work/integration/build_fx.py
+index 53c2128..dadb4b3 100644
+--- a/eu4_work/integration/build_fx.py
++++ b/eu4_work/integration/build_fx.py
+@@ -864,7 +864,7 @@ def build(base):
+  assert base[0x0813e80c-BASE:0x0813e810-BASE]==asm('ldr r3,[sp,#0x114]; movs r2,#0x73',0x0813e80c)
+  a=ub(integer_prefix+'ldr r0,[sp,#76]; ldr r1,[sp,#340]; ldr r2,[sp,#80]; bl '+hex(uu['live_cycle_restore'])+'; '+integer_restore+'ldr r3,[sp,#0x114]; movs r2,#0x73; b.w 0x0813e810')
+  site(0x0813e80c,'b.w '+hex(a),'Restore per-sound cycle metadata only after successful native note Undo')
+- a=ub(integer_prefix+'sub sp,#8; add.w r0,sp,#616; str r0,[sp]; mov r0,r4; mov r1,r5; mov r2,r6; mov r3,r7; bl '+hex(uu['fx_dispatch'])+'; add sp,#8; cmp r0,#0; beq old; '+integer_restore+'b.w 0x08143ff6; old: '+integer_restore+'b.w 0x081b3f40')
++ a=ub(integer_prefix+'sub sp,#8; str r6,[sp]; mov r0,r4; ldrb r1,[r6]; ldr r2,[r6,#8]; ldr r3,[r6,#12]; bl '+hex(uu['fx_dispatch'])+'; add sp,#8; cmp r0,#0; beq old; '+integer_restore+'b.w 0x08143ff6; old: '+integer_restore+'b.w 0x081b3f40')
+  site(0x08144624,'b.w '+hex(a),'TF2 Double-tap TRACKS shortcut before unchanged K16 consumer')
+  assert base[0x08127af8-BASE:0x08127b00-BASE]==asm('push.w {r4-r11,lr}; sub sp,#44; mov r4,r0',0x08127af8)
+  site(0x08127af8,'b.w '+hex(uu['play_mute_flush']),'W22 transient PLAY mute colours around native LED flush')
+@@ -872,7 +872,8 @@ def build(base):
+  site(0x08164f48,'b.w '+hex(a),'EU10 capture valid native one-shot sequence context before unchanged K16 header')
+  a=ub(integer_prefix+'ldr r0,[sp,#8]; ldr r1,[sp,#12]; bl '+hex(uu['fx_nav'])+'; str r0,[sp,#12]; '+integer_restore+'push.w {r4-r8,lr}; b.w 0x08146f9c')
+  site(0x08146f98,'b.w '+hex(a),'Leave custom mode on ordinary navigation')
+- a=ub(integer_prefix+'sub sp,#8; ldr r12,[sp,#68]; str r12,[sp]; ldr r0,[sp,#16]; ldr r1,[sp,#20]; ldr r2,[sp,#24]; ldr r3,[sp,#28]; bl '+hex(uu['fx_header'])+'; add sp,#8; cmp r0,#0; beq old; '+integer_restore+'movs r0,#1; bx lr; old: '+integer_restore+'push {r4,r5,r6,lr}; sub sp,#8; b.w 0x0813927e')
++ a=ub(integer_prefix+'sub sp,#8; ldr r12,[sp,#68]; str r12,[sp]; ldr r0,[sp,#16]; ldr r1,[sp,#20]; ldr r2,[sp,#24]; ldr r3,[sp,#28]; bl '+hex(uu['fx_header'])+'; add sp,#8; cmp r0,#0; beq old; '+integer_restore+'movs r0,#1; bx lr; old: '+integer_restore+'push {r4,r5,r6,r7,lr}; sub sp,#0xc; b.w 0x08139274') # 1.7.1 prologue
++ assert base[0x08139270-BASE:0x08139274-BASE]==asm('push {r4,r5,r6,r7,lr}; sub sp,#0xc',0x08139270) # 1.7.1
+  site(0x08139270,'b.w '+hex(a),'Use native parameter-row menu for Track FX only')
+  assert base[0x0814afb4-BASE:0x0814afb8-BASE]==asm('bl 0x08179dc8',0x0814afb4)
+  put(0x0814afb4,asm('bl '+hex(uu['perf_rows_layout']),0x0814afb4),'Bound four Perform rows above native footer; other row layouts unchanged')
+@@ -974,14 +975,14 @@ def build(base):
+  site(0x0818d734,'b.w '+hex(a),'P12 custom controls at final native header application')
+  assert base[0x08164dea-BASE:0x08164dec-BASE]==bytes.fromhex('a523')
+  put(0x08164dea,asm('movs r3,#190',0x08164dea),'W14 centre native pad selector between name column and Euclidean tab')
+- replay=ub('push.w {r4-r10,lr}; b.w 0x08138f18')
++ replay=ub('push.w {r4-r9,lr}; b.w 0x08138f18') # 1.7.1 = 1.6.8 prologue
+  a=ub('push {r4,r5,r6,lr}; mov r4,r0; mov r5,r1; bl '+hex(replay)+'; mov r2,r0; mov r0,r4; mov r1,r5; bl '+hex(uu['seq_toolbar'])+'; pop {r4,r5,r6,pc}')
+- assert base[0x08138f14-BASE:0x08138f18-BASE]==bytes.fromhex('2de9f047')
++ assert base[0x08138f14-BASE:0x08138f18-BASE]==bytes.fromhex('2de9f043')
+  site(0x08138f14,'b.w '+hex(a),'Persistent header custom actions (Select/Chord) with visibility sync')
+  # FA has five equal native menu columns; fifth was unused. Insert Select
+  # after Undo and shift Length+/Length-/Duplicate intact into cells3..5.
+  menu=bytearray(base[0x081a98c8-BASE:0x081a98c8-BASE+100])
+- assert struct.unpack_from('<I',menu)[0]==0x1032
++ assert struct.unpack_from('<I',menu)[0]==0x1036 # 1.7.1 Undo id
+  entry=struct.pack('<5I',0x1051,uu['select_label'],0,0,1)
+  new=menu[:80]+entry
+  put(0x081a98c8,new,'EU10 native Undo Select Length+ Length- Duplicate menu')
+@@ -995,7 +996,7 @@ def build(base):
+  # F9 has eight actions and a blank fourth cell. Reuse that blank: native
+  # popup application accepts at most nine entries, despite ten stored slots.
+  old_menu=base[0x081a9288-BASE:0x081a9288-BASE+180]
+- assert struct.unpack_from('<I',old_menu)[0]==0x1032
++ assert struct.unpack_from('<I',old_menu)[0]==0x1036 # 1.7.1 Undo id
+  assert struct.unpack_from('<I',old_menu,60)[0]==0
+  put(0x081a9288,old_menu[:60]+old_menu[80:100]+entry+old_menu[100:],'EU10 Select beside Undo in existing blank F9 cell; preserve eight actions')
+  a=ub('push {r4,r5,r6,lr}; mov r4,r0; mov r5,r1; bl 0x08178e44; mov r0,r4; mov r1,r5; bl '+hex(uu['eu_glyph_paint'])+'; mov r0,r4; mov r1,r5; bl '+hex(uu['melodic_eu_glyph_paint'])+'; pop {r4,r5,r6,pc}')
+@@ -1006,8 +1007,8 @@ def build(base):
+  assert base[0x081aff14-BASE:0x081aff14-BASE+4]==struct.pack('<I',0x08178e45)
+  put(0x081aff14,struct.pack('<I',a|1),'W14 HW3 melodic Euclid velocity glyph after native piano child drawing')
+  # CH11 drum-synth destinations in the native Mod Matrix (one-shot types 1/2).
+- assert base[0x08155b9a-BASE:0x08155ba2-BASE]==bytes.fromhex('039e0f2e')
+- a=ub('push {r0-r3,r12,lr}; mov r0,r4; add r1,sp,#24; bl '+hex(uu['mod_rows'])+'; pop {r0-r3,r12,lr}; ldr r6,[sp,#0xc]; cmp r6,#0xf; bx lr')
++ assert base[0x08155b9a-BASE:0x08155b9e-BASE]==bytes.fromhex('ddf80cb0') # 1.7.1 (as 1.6.8): ldr.w fp,[sp,#0xc]
++ a=ub('push {r0-r3,r12,lr}; mov r0,r4; add r1,sp,#24; bl '+hex(uu['mod_rows'])+'; pop {r0-r3,r12,lr}; ldr.w fp,[sp,#0xc]; bx lr') # 1.7.1 (as 1.6.8): native cmp.w fp,#0xf follows
+  site(0x08155b9a,'bl '+hex(a),'CH11 synth pad rows in the native Mod Matrix')
+  for site_a,old,fn,why in [(0x081327ce,0x0816f840,'mod_token','save synth destination names'),(0x08132f96,0x0816f86c,'mod_key','load synth destination names'),(0x081456c8,0x0813738c,'mod_edit','editing a synth route adopts the pad engine')]:
+   assert base[site_a-BASE:site_a-BASE+4]==asm('bl '+hex(old),site_a),hex(site_a)
+diff --git a/k16_work/bento_controls/bento-1.6.1.json b/k16_work/bento_controls/bento-1.6.1.json
+index 0bc28a2..d45a78b 100644
+--- a/k16_work/bento_controls/bento-1.6.1.json
++++ b/k16_work/bento_controls/bento-1.6.1.json
+@@ -10,7 +10,7 @@
+     },
+     "consumer": {
+       "address": "0x08144624",
+-      "original": "a5f11103"
++      "original": "3378113b"
+     }
+   },
+   "symbols": {
+diff --git a/k16_work/bento_controls/build.py b/k16_work/bento_controls/build.py
+index 27a9706..0328c90 100644
+--- a/k16_work/bento_controls/build.py
++++ b/k16_work/bento_controls/build.py
+@@ -56,7 +56,7 @@ def candidate(stock):
+  payload+=bytes(gap)+selection
+  payload+=b'\xff'*(-(len(stock)+len(payload))%4)
+  put(BASE+len(stock),payload,b'','Appended UI implementation')
+- for a,target,old,name in [(0x08090f1e,INPUT,'9c42f6d0','input'),(0x08144624,CONSUMER,'a5f11103','consumer'),(0x080404b6,STARTUP,'24482449','startup'),(0x081004b6,UI_STARTUP,'24482449','UI startup'),(0x0813f1e0,SELECTION,'f0b589b0','Drum selection observer')]:
++ for a,target,old,name in [(0x08090f1e,INPUT,'9c42f6d0','input'),(0x08144624,CONSUMER,'3378113b','consumer'),(0x080404b6,STARTUP,'24482449','startup'),(0x081004b6,UI_STARTUP,'24482449','UI startup'),(0x0813f1e0,SELECTION,'f0b589b0','Drum selection observer')]:
+   put(a,bytes(ks.asm('b.w '+hex(target),a)[0]),bytes.fromhex(old),name+' branch')
+  for a in [0x08040588,0x080ab63c,0x080ab9b0]:put(a,struct.pack('<I',HEAP_END),struct.pack('<I',OLD_END),'Reserve 28064 bytes: kick, lock, condition and UI state; stack unchanged')
+  from plock_hooks import payloads,COMMAND,SEQUENCE,EVALUATE
+@@ -84,7 +84,7 @@ def candidate(stock):
+  put(0x081af460,struct.pack('<I',0x081b5001),struct.pack('<I',0x081542b9),'Native mixer render adapter runs on UI thread')
+  color=p['empty_step_color']
+  put(int(color['address'],0),bytes.fromhex(color['replacement_hex']),bytes.fromhex(color['original_hex']),'Unlit empty steps; native active-step track color remains unchanged')
+- put(0x0819aa48,b'1.6K7\0',b'1.6.1\0','Visible experiment identifier')
++ put(0x0819aa48,b'1.6K7\0',b'1.7.1\0','Visible experiment identifier')
+  result=bytes(image)
+  assert restore(result,writes)==stock
+  for a,n in [(BASE,0x400),(0x080e0000,0x20000),(0x08100000,0x400)]:assert result[a-BASE:a-BASE+n]==stock[a-BASE:a-BASE+n]
+diff --git a/k16_work/bento_controls/conditions.py b/k16_work/bento_controls/conditions.py
+index d53fa1b..ace2003 100644
+--- a/k16_work/bento_controls/conditions.py
++++ b/k16_work/bento_controls/conditions.py
+@@ -62,6 +62,6 @@ def writes_for(stock,append):
+  data+=b'\xff'*(-len(data)%4)
+  add(append,bytes(data),b'','T2 appended native enum labels and editor adapters')
+  for a,name,old in [(0x0816282e,'show_piano','013b3360'),(0x0816509e,'show_drum','013b0b60'),(0x08165580,'set_drum','63291abf'),(0x08161b9c,'piano_reference','9df82530'),(0x081616fc,'piano_edit','9df81930')]:add(a,asm('b.w '+hex(symbols[name]),a),bytes.fromhex(old),'T2 condition UI value conversion')
+- add(0x0816ee2a,asm('movs r3,#135; str r3,[sp]',0x0816ee2a),bytes.fromhex('cdf80080'),'T2 extend native condition list count without changing other fields')
++ add(0x0816ee2a,asm('movs r3,#135; str r3,[sp]',0x0816ee2a),bytes.fromhex('64200090'),'T2 extend native condition list count without changing other fields')
+  add(0x0816f018,struct.pack('<I',TABLE),struct.pack('<I',0x081b0b74),'T2 native on-screen probability/condition labels')
+  return out
+diff --git a/k16_work/bento_controls/consumer.s b/k16_work/bento_controls/consumer.s
+index b9d98fb..05d2cb3 100644
+--- a/k16_work/bento_controls/consumer.s
++++ b/k16_work/bento_controls/consumer.s
+@@ -1,18 +1,20 @@
+ push.w {r0-r12, lr}
+ sub sp, #8
+-add.w r0, sp, #608
+-str r0, [sp]
++// 1.7.1 port (as 1.6.8): the native loop keeps the 24-byte event record at r6 and
++// switches on ldrb [r6]-0x11 (08144624).
++str r6, [sp]
+ mov r0, r4
+-mov r1, r5
+-mov r2, r6
+-mov r3, r7
++ldrb r1, [r6]
++ldr r2, [r6, #8]
++ldr r3, [r6, #12]
+ ldr r12, =0x081b4101
+ blx r12
+ cmp r0, #0
+ add sp, #8
+ pop.w {r0-r12, lr}
+ bne consumed
+-sub.w r3, r5, #17
++ldrb r3, [r6]
++subs r3, #0x11
+ push {r0, r1}
+ ldr r0, =@DISPATCH_STOCK@
+ str r0, [sp, #4]
+diff --git a/k16_work/bento_mods/AUDIT.json b/k16_work/bento_mods/AUDIT.json
+index 800ec40..9a1dc14 100644
+--- a/k16_work/bento_mods/AUDIT.json
++++ b/k16_work/bento_mods/AUDIT.json
+@@ -34,7 +34,7 @@
+     },
+     "consumer": {
+       "address": "0x08144624",
+-      "original": "a5f11103"
++      "original": "3378113b"
+     }
+   },
+   "source_sha256": {
+diff --git a/k16_work/bento_mods/profiles/bento-1.6.1.json b/k16_work/bento_mods/profiles/bento-1.6.1.json
+index 738035c..9fc4a7e 100644
+--- a/k16_work/bento_mods/profiles/bento-1.6.1.json
++++ b/k16_work/bento_mods/profiles/bento-1.6.1.json
+@@ -10,7 +10,7 @@
+     },
+     "consumer": {
+       "address": "0x08144624",
+-      "original": "a5f11103"
++      "original": "3378113b"
+     }
+   },
+   "symbols": {

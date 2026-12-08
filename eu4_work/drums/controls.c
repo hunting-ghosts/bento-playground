@@ -20,7 +20,7 @@ typedef struct {u32 active,old_mode;} MixerLights;
 typedef struct {u32 target,owner,held,used;} LockUI;
 #define LOCK_UI ((volatile LockUI *)0x24048d60u)
 static void mixer_pad_mode(Ptr m,u32 enabled){
- Event e={0x10c,0,enabled,0,0};
+ Event e={EV171(0x10c),0,enabled,0,0};
  FN(NATIVE_MIXER_PAD_MODE,void(*)(Ptr,Event*))(m,&e);
 }
 static void flush_pad_lights(Ptr m){
@@ -28,7 +28,7 @@ static void flush_pad_lights(Ptr m){
 }
 static u32 get(Ptr obj,u32 key){return FN(NATIVE_GET_PROPERTY,u32(*)(Ptr,u32))(obj,key);}
 static void nav(Ptr m,u32 page){FN(NATIVE_NAVIGATE,void(*)(Ptr,u32,u32,u32,u32))(m,page,0,0,0);}
-static void button(Ptr m,u32 id){Event e={0x73,0,id,0,0};FN(NATIVE_BUTTON_EVENT,void(*)(Ptr,Event*))(m,&e);}
+static void button(Ptr m,u32 id){Event e={EV171(0x73),0,id,0,0};FN(NATIVE_BUTTON_EVENT,void(*)(Ptr,Event*))(m,&e);}
 static Ptr instrument(Ptr m,u32 track,u32 *h){
  if(!FN(NATIVE_FIND_TRACK,u32(*)(Ptr,u32,u32*))(m,track,h))return 0;
  Ptr obj=0;
@@ -69,7 +69,7 @@ static void tracks(Ptr m,u32 track,u32 seq){
 static void mixer(Ptr m,u32 track,u32 mute){
  u32 h=0;Ptr obj=instrument(m,track,&h);if(!obj)return;
  u32 key=mute?NKEY(0x13d):NKEY(0x13e);
- Event e={0xd3,h,key,!get(obj,key),0};
+ Event e={EV171(0xd3),h,key,!get(obj,key),0};
  FN(NATIVE_TRACK_PROPERTY_EVENT,void(*)(Ptr,Event*))(m,&e);
  mixer_pad_mode(m,1);flush_pad_lights(m);
 }
@@ -82,7 +82,7 @@ static void drum_mute(Ptr m,u32 pad,u32 selected){
   Ptr child=0;
   if(!((u32(*)(Ptr,u32,Ptr*))W((Ptr)W(obj,0),0x18))(obj,i,&child))return;
   if(!child || (type(child)!=1 && type(child)!=2) || get(child,0x73)!=pad)continue;
-  Event e={0xcf,W(child,0x10),NKEY(0x1e0),!get(child,NKEY(0x1e0)),0};
+  Event e={EV171(0xcf),W(child,0x10),NKEY(0x1e0),!get(child,NKEY(0x1e0)),0};
   FN(NATIVE_PROPERTY_EVENT,void(*)(Ptr,Event*))(m,&e);
   flush_pad_lights(m);return;
  }

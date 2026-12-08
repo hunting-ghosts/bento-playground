@@ -36,9 +36,9 @@ KIT_CONTEXT void kit_seq_nav(void);
 KIT_CONTEXT void kit_seq_periodic(void);
 KIT_LOCK int kit_seq_toolbar(void*);
 void kit_seq_header_reset(void*); /* R6.2: main text */
-KIT_EVENT int kit_seq_event(void*,void*);
+int kit_seq_event(void*,void*); /* exp30: main text, so the pad filler may use the .kitevent cave (its fixed contents outgrew it after outliner changes) */
 KIT_INPUT int kit_seq_dispatch(unsigned,unsigned,const unsigned*);
-KIT_EVENT int kit_seq_increment(void*);
+int kit_seq_increment(void*); /* exp29: main text (the .kitevent cave was full after outliner changes) */
 KIT_DRAW unsigned kit_seq_touch_context(void*);
 int kit_seq_touch(void*,int); /* R6.2: main text */
 KIT_DRAW int kit_seq_value_hit(void*,void*);

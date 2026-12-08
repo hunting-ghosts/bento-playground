@@ -1,6 +1,6 @@
 """R6.16b/c: without an armed ratchet the ratchet code is inert, on the real path.
 
-Owner (hardware, b7d1b93 = R6.16 mono roll): Perform-page chords on a
+Maintainer (hardware, b7d1b93 = R6.16 mono roll): Perform-page chords on a
 multisample track gave short notes instead of the patch's sustain and the
 Bento crashed several times; no ratchet was set anywhere. b0ec1a9 was fine.
 In b7d1b93 the sampler voice start (every chord voice) ran rt_voice, which

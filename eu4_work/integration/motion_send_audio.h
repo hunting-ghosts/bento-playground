@@ -5,7 +5,12 @@
 #include "melodic_send_shared.h"
 #include "lock_api.h"
 static MelSends *motion_sends(){return state();}
+#ifdef M7C_MULTI /* 1.7.1 m7core.bin: our gain helper is a link symbol (tools/port171/m7core/apisyms/own_api.h) */
+#include "own_api.h"
+static u32 motion_gain(int value){return FN(OWN_LOCK_GAIN,u32(*)(int))(value);}
+#else
 static u32 motion_gain(int value){return NFN(0x080d33c0,u32(*)(int))(value);}
+#endif
 static int motion_base(u32 bits){
  if(!bits)return 0;int lo=0,hi=1000;
  while(lo<hi){int mid=(lo+hi)/2;if(motion_gain(mid)<bits)lo=mid+1;else hi=mid;}

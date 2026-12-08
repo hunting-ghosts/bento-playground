@@ -585,9 +585,8 @@ class Tests(unittest.TestCase):
         self.assertEqual(p.e.h(p.slot(6, 2)+0x9c), 2)
         self.assertEqual(p.call("kit_seq_step_focus", -1), 0)
         p.call("drum_panel_rows", 0xaf, 1)
-        p.footer(0x1068)
+        p.call("drum_panel_rows", 0xaf, 8)  # exp10: no Synth/Mix tabs; Down returns the focus to the faders
         self.assertEqual(p.call("kit_seq_step_focus", -1), 0)
-        p.footer(0x1067)
         p.call("drum_panel_rows", 0xaf, 1)
         p.e.w(MODEL, PROJECT+0x1000)
         p.call("kit_seq_periodic")
@@ -609,7 +608,9 @@ class Tests(unittest.TestCase):
             p.paint()
             p.save(out/("stepstrip-"+name.lower()+"-top-focus.png"))
             group = p.e.r(VIEW+0x38+0x2c)
-            self.assertEqual(p.e.r(group+0x39c), 0)  # R6.3 (owner): Up never focuses the engine row
+            self.assertEqual(p.e.r(group+0x39c), 1)  # exp10: Up = the Mix header (no engine row any more)
+            p.call("drum_panel_rows", 0xaf, 8)
+            self.assertEqual(p.e.r(group+0x39c), 0)  # Down = back on the faders
             p.seqmode()
             p.pad_event(0, True)
             self.assertEqual(p.e.r(group+0x39c), 0)
@@ -639,7 +640,8 @@ class Tests(unittest.TestCase):
             p.paint(False)
             p.u.hook_del(hook)
             self.assertNotIn("Velocity", texts)
-            self.assertIn(engine, texts)  # R6.3: Metal shows the same engine row (Run 16: name, no "ENGINE" title)
+            self.assertNotIn(engine, texts)  # exp10: no engine row; the Mix header comes back in the strip's place
+            self.assertIn("Level", texts)
             self.assertEqual(p.e.r(group+0x39c), 0)
 
     def test_native_held_row_pixels_are_visible_on_other_drum_engines(self):
@@ -665,7 +667,7 @@ class Tests(unittest.TestCase):
 
     def test_native_header_shifts_tabs_and_keeps_kit_left_of_battery(self):
         p = Fixture()
-        # R6.3 (owner): no Pads/Steps footer button (Left+Right toggles it);
+        # R6.3: no Pads/Steps footer button (Left+Right toggles it);
         # the native tabs stay where they are.
         for _ in range(3):
             p.header()
@@ -730,7 +732,7 @@ class Tests(unittest.TestCase):
     def test_native_footer_finger_toggles_without_changing_notes_or_base(self):
         p = Fixture()
         before, base = p.notes(), bytes(p.u.mem_read(0x24043500, 0x880))
-        # R6.3 (owner): Left+Right together toggles; neither arrow acts alone.
+        # R6.3: Left+Right together toggles; neither arrow acts alone.
         for enabled in (1, 0, 1):
             p.call("kit_seq_dispatch", 0xaf, 0, 0)
             p.call("kit_seq_dispatch", 0xaf, 9, 0)
@@ -934,7 +936,7 @@ class Tests(unittest.TestCase):
         self.assertNotEqual(p.e.r(pads), 0)
         # The native flush shows word +8 for the playhead: it must be visible
         # and differ from both a lit and an empty step.
-        # R6.4 (owner): only the track's own colours: a step dim, the playing
+        # R6.4: only the track's own colours: a step dim, the playing
         # step and a held pad bright (no white playhead, no other hue).
         colour = p.e.r(pads)
         bright = p.e.r(pads+3*16+8)
@@ -950,7 +952,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(p.e.r(MODEL+0x144), 999)
 
     def test_exp3_one_shot_instrument_pages_send_track_colours_not_the_native_white(self):
-        # P168 exp3 (owner, for a while: on the INST page of a one-shot track the selected pad is bright
+        # P168 exp3 (for a while: on the INST page of a one-shot track the selected pad is bright
         # white). Oracle: what reaches the native pad-light flush body (081257F8) through our flush hook.
         # The native painter marks the selected pad in white (00888888, native 081258E0); on both
         # Instrument pages of a one-shot track (7 and 8) the flush must send the track's own colours.

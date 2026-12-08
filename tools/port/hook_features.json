@@ -8,7 +8,7 @@
   {"match": "^Playground palette / release identity|^Visible experiment identifier", "feature": "identity and palette"},
   {"match": "^Reserve \\d+ bytes", "feature": "RAM reservation"},
   {"match": "^(UI )?startup branch$|^consumer branch$|^input branch$", "feature": "core plumbing (startup, input, button consumer)"},
-  {"match": "^Launch native layout", "feature": "Playground Launch screen", "note": "owner decision for 1.6.8: take the native Launch pad lighting and drop our overlapping routines (review which of the five view slots that covers)"},
+  {"match": "^Launch native layout", "feature": "Playground Launch screen", "note": "maintainer decision for 1.6.8: take the native Launch pad lighting and drop our overlapping routines (review which of the five view slots that covers)"},
   {"match": "^CH6 chord pad audition", "feature": "chord pad audition (CH6)"},
   {"match": "^CH6 piano-grid lanes", "feature": "piano-grid lanes (CH6)"},
   {"match": "^CH1 |^CH5 ", "feature": "chord composer (CH1/CH5)"},

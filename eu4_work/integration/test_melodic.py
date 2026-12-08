@@ -73,7 +73,7 @@ class Tests(unittest.TestCase):
   self.assertEqual(p.on_times(),[i for i in range(16) if (i%7*3)%7<3])
   self.assertLessEqual(p.r(p.audioseq+0x238),1)
  def test_free_snap_mode_uses_native_unscaled_time_and_repeats(self):
-  # P17 (owner on P16: only the first notes played). Without step-relative timing
+  # P17 (on P16: only the first notes played). Without step-relative timing
   # (clip +38 clear) notes are absolute ticks: the UI writes a 1/16 step as 240
   # (preview unit bits = Step Len 10 + 1) and M7 steps at the Step Len.
   p=Mel(notes=[]);p.melodic(60);p.w(EU+28,p.r(EU+28)|11<<20);p.generate(1,4);p.generate(2,2);p.sync()
@@ -92,7 +92,7 @@ class Tests(unittest.TestCase):
   kinds=[(pk[0],struct.unpack_from('<I',pk,12)[0]) for pk in p.emitted if pk[0] in (0x12,0x13)]
   self.assertEqual(kinds,[(0x12,60),(0x13,60),(0x12,60)]);self.assertEqual(p.r(p.audioseq+0x238),1)
  def test_native_events_suppressed_by_pitch_only(self):
-  # P9 (owner): rows are real clip notes again (CH3); M7 plays a row's own
+  # P9: rows are real clip notes again (CH3); M7 plays a row's own
   # notes on the row cycle, so the native player skips that pitch only.
   p=Mel(notes=[]);p.melodic(60);p.generate(1,8);p.generate(2,3);p.sync();p.render(0)
   self.assertEqual(p.call(AA['live_skip'],p.audioseq,0,60),1);self.assertEqual(p.call(AA['live_skip'],p.audioseq,0,61),0)
@@ -119,7 +119,7 @@ class Tests(unittest.TestCase):
   p=Mel(notes=[]);p.melodic(60,gate=8)
   for k,v in [(1,8),(2,3)]:self.assertEqual(p.call(UU['live_generate'],EU,k,v),1)
   self.assertEqual(p.at(60),[0, 3, 6, 8, 11, 14]);p.sync()
-  # P19 (owner video: M7 melodic playback was silent on hardware): the row's notes
+  # P19 (M7 melodic playback was silent on hardware): the row's notes
   # are ordinary clip notes; M7 neither plays nor suppresses them.
   for start in range(0,8*6000,1024):p.render(start,min(1024,8*6000-start))
   self.assertEqual(p.on_times(),[]);self.assertEqual(p.call(AA['live_skip'],p.audioseq,0,60),0)

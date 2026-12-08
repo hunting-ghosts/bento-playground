@@ -30,7 +30,7 @@ HOOKS={
             args='r0=[sp+0xC] r1=[sp+0x114] r2=[sp+0x10] (original sp; adapter adds its own push)'),
   v168=dict(site=0x0813ca4e,guard='45 9b 73 22'.replace(' ',''),displaced='ldr r3,[sp,#0x114]; movs r2,#0x73',resume=0x0813ca52,consumed=None,
             args='identical stack slots'),
-  status='ported (same adapter, new site); Undo-during-recording path not covered (owner test)'),
+  status='ported (same adapter, new site); Undo-during-recording path not covered (device test)'),
 }
 HOOKS['mod_rows']=dict(why='CH11 synth pad rows in the native Mod Matrix (after the native one-shot rows)',
  evidence='same builder frame (0x354) and slot +0x338, identical matrix view fields +8A000+C44/C4D/C50/CCC/DBC/E04 (1.6.8 also reads +DC5); '
@@ -38,7 +38,7 @@ HOOKS['mod_rows']=dict(why='CH11 synth pad rows in the native Mod Matrix (after 
           '(more track types), the row type is now in fp.',
  v161=dict(site=0x0814ce80,guard='039e0f2e',displaced='ldr r6,[sp,#0xc]; cmp r6,#0xf',resume=None,consumed=None,args='bl site; r0=r4, r1=original sp'),
  v168=dict(site=0x0814eaea,guard='ddf80cb0',displaced='ldr.w fp,[sp,#0xc]',resume=None,consumed=None,args='bl site; r0=r4, r1=original sp; native cmp.w fp,#0xf follows'),
- status='ported (adapter displaces only the load); owner test: Mod Matrix with drum synth pads')
+ status='ported (adapter displaces only the load); device test: Mod Matrix with drum synth pads')
 HOOKS['header_actions']=dict(why='persistent header custom actions (Select/Chord) with visibility sync: entry wrapper with prologue replay',
  evidence='same arguments (r0 obj, r1, r2, r3) and r0 result fed to seq_toolbar; 1.6.8 pushes one register fewer (r4-r9,lr) and its '
           'frame is 0xC; the replay stub must use the 1.6.8 prologue. Inside, MODEL+B19C -> +C2F0 (native only).',
@@ -69,7 +69,7 @@ for key,a161,a168,why in [('chord_press_track',0x08084918,0x0808537e,'track pres
  HOOKS[key]=dict(why='chord pad audition / transpose: '+why,
   v161=dict(site=a161,guard_asm='bl 0x0809eca0',displaced='bl 0x0809eca0',resume=None,consumed=None,args='r0 router, r1 record'+(', r2=r4 pad' if 'press' in key else '')),
   v168=dict(site=a168,guard_asm='bl 0x0809f8a0',displaced='bl 0x0809f8a0',resume=None,consumed=None,args='same registers'),
-  status='ported (same adapter, new site); owner test: chord pads, transpose, arp')
+  status='ported (same adapter, new site); device test: chord pads, transpose, arp')
 if __name__=='__main__':
  import sys,capstone
  B=0x08040000;imgs={'v161':open(sys.argv[1],'rb').read(),'v168':open(sys.argv[2],'rb').read()}

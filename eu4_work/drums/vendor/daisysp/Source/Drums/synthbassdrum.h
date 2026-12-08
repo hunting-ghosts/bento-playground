@@ -45,6 +45,7 @@ class SyntheticBassDrumClick
     float Process(float in);
 
   private:
+    friend class SyntheticBassDrum; /* Bento: ProcessBlock keeps this state in registers */
     float lp_;
     float hp_;
     Svf   filter_;
@@ -70,7 +71,7 @@ class SyntheticBassDrumAttackNoise
     /** Get the next sample. */
     float Process();
 
-  private:
+  private: friend class SyntheticBassDrum;
     float lp_;
     float hp_;
 };
@@ -108,6 +109,9 @@ class SyntheticBassDrum
         \param trigger True triggers the BD. This is optional.
     */
     float Process(bool trigger = false);
+    /* Bento (18 Nov: cheaper drum synths): Process() for n samples with the state in registers and the
+       noise generator state passed in. Same statements, same order. */
+    void ProcessBlock(float *__restrict out, unsigned n, unsigned &rng, float *punch_env = 0, float punch = 0);
 
     /** Trigger the drum */
     void Trig();

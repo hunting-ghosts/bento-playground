@@ -231,7 +231,7 @@ static Target *target(Recorder *s,void *w,NmClock *c){
  if(!node(s->seq,1)){message(s,"! NO MEMORY");return 0;}
  u32 check[3]={0};
  if(dest==2||!route(h,key,at,check)||(check[1]&65535)!=lane+9){
-  u32 e[5]={0xd1,h,key|1u<<16,(lane+9)|(at<<16),(u32)amount};
+  u32 e[5]={NEV(0xd1),h,key|1u<<16,(lane+9)|(at<<16),(u32)amount};
   NFN(0x081403ec,int(*)(void*,void*))(MODEL,e);
   if(!route(h,key,at,check)||(check[1]&65535)!=lane+9){message(s,"! ROUTE FAILED");return 0;}
  }
@@ -242,7 +242,7 @@ static Target *target(Recorder *s,void *w,NmClock *c){
  s->lanes|=1u<<lane;nm_rebuild(s->seq,s->owner);return t;
 }
 int nm_model_event(void *event){
- Recorder *s=state(0);if(!s||!s->enabled||!s->pending||!event||(H(event,0)!=0xcf&&H(event,0)!=0xd0))return 0;
+ Recorder *s=state(0);if(!s||!s->enabled||!s->pending||!event||(H(event,0)!=EV171(0xcf)&&H(event,0)!=EV171(0xd0)))return 0;
  void *w=(void*)s->pending;s->pending=0;
  if(W(event,4)!=W(w,0x34)||W(event,8)!=H(w,0x9c))return 0;
  u32 owner=0,seq=0,row=16;
@@ -353,7 +353,7 @@ void nm_header_after(void *v){
  ui_slot_set(w,LENGTH_KEY,(int)n);
 }
 int nm_view_event(void *v,void *e){
- Recorder *s=state(0);if(!s||B(v,0x125dac)!=2||H(e,0)!=0xcf||W(e,8)!=LENGTH_KEY)return 0;
+ Recorder *s=state(0);if(!s||B(v,0x125dac)!=2||H(e,0)!=EV171(0xcf)||W(e,8)!=LENGTH_KEY)return 0;
  u32 lane=W(v,0x125d34),seq=W(v,0x11cd00),n=W(e,12);Meta *m=meta(s,seq,0);
  if(lane>=4||!m||!n||n>256){message(s,"! LENGTH");return 1;}
  if(s->enabled){message(s,"! MOTION ON");return 1;}

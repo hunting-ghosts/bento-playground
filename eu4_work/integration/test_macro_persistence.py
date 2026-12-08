@@ -248,8 +248,8 @@ class PersistenceTests(unittest.TestCase):
    p.w(slot(1)+0x34,FILT1)
    p.perform();p.arm(0);p.leave()
    if turning: # knobs never map: the macro stays as it is
-    p.turn(1,4000);p.change(0x33,800);self.assertEqual(p.readout(),'MAP M1 3/3')
-   else:p.tap(1);self.assertEqual(p.readout(),'! FULL 3/3')
+    p.turn(1,4000);p.change(0x33,800);self.assertEqual(p.readout(),'Map M1 3/3')
+   else:p.tap(1);self.assertEqual(p.readout(),'! Full 3/3')
    self.assertEqual(bytes.fromhex(self.save(p))[2],3)
 
  def test_repeated_rejected_project_loads_reuse_preservation_storage(self):

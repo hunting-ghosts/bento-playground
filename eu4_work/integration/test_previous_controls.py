@@ -15,7 +15,7 @@ def event(self,*args,**kwargs):
  self.w(0x3001fe2c,self.r(0x3001fe2c)+1000)
  return original(self,*args,**kwargs)
 m.Fixture.event=event
-# P17 (owner plan): the hold-INST shortcut on SEQ is removed; INST on SEQ is the
+# P17 (plan): the hold-INST shortcut on SEQ is removed; INST on SEQ is the
 # stock press (nothing consumed, no return). Its K16 assertions are replaced.
 for name in [n for n in dir(m.Tests) if n.startswith('test_inst_hold') or n in ('test_inst_reselect_current_sound_counts_as_choice','test_inst_selection_before_hold_is_not_counted','test_inst_invalid_cell_does_not_count_as_choice')]:delattr(m.Tests,name)
 def test_p17_inst_on_seq_is_stock(self):

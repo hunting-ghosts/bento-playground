@@ -1,5 +1,5 @@
-/* R6.6 Berlin-school transpose, audio core (M7). Owner decisions:
- * project doc claude/Bento_R6_6_Plan_2026-11-07.md.
+/* R6.6 Berlin-school transpose, audio core (M7). Maintainer decisions:
+ * design note Bento_R6_6_Plan_2026-11-07.md.
  *
  * - tr_press/tr_release sit between the CH6 pad-module post sites and
  *   chord_press/chord_release. While the selected track's Transpose is On
@@ -33,7 +33,7 @@ extern "C" __attribute__((used,retain)) int tr_press(void *router,u32 *rec,u32 p
  if(t->mode[i]){off=tr_degree(t,(int)p,0)-tr_degree(t,(int)t->base,0);}
  else off=(int)p-(int)t->base;
  if(off<-48)off=-48;if(off>48)off=48;
- /* R6.10 (owner: transposed but the pad did not light): the swallowed press
+ /* R6.10 (transposed but the pad did not light): the swallowed press
     never reached chord_start's P21 publish, so the M4 knew no pitch for that
     pad. Publish it the same way, before offserial tells the M4 to redraw. */
  if(!slot&&pad<16){EuBank *b=(EuBank*)EC->pointer;ChordPub *pp=&b->chord_pub;pp->pitch[pad]=(u8)(0x80|p);pp->serial+=2;clean((u32)pp,32);}

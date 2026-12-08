@@ -127,7 +127,7 @@ class Tests(unittest.TestCase):
   self.assertIn(OWN+1312,writes);self.assertEqual(writes[-3:],[PUB,OWN+1312,PUB])
   p.w(PUB,p.r(PUB)|1);self.assertEqual(p.keys()[0],0)
  def test_euclid_pad_select_publishes_pitch_without_sounding(self):
-  # R5 (owner): in melodic Euclid a pad only chooses the row's pitch.
+  # R5: in melodic Euclid a pad only chooses the row's pitch.
   p=Pads();p.w(0x24041fc0+24,1) # EuControl.reserved[2], written by M4's chord_pad_silence
   self.assertEqual(p.press(8),[]);self.assertEqual(p.pub(8),0x80|48)
   p.mail([0,4,7]);self.assertEqual(p.press(10),[]);self.assertEqual(p.pub(10),0x80|50) # chord mode too

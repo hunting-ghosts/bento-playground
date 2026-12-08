@@ -64,12 +64,13 @@ class Audio(Fixture):
   words=[e for e in entries]
   return (sum(bool(e[2]) for e in words),sum(bool(e[8] or e[9]) for e in words),sum(bool(e[6] or e[7]) for e in words))
 class Tests(unittest.TestCase):
- def test_r66_no_selection_shows_transpose_and_mode_on_encoders_7_8(self):
-  # R6.6/R6.7b (owner): Berlin-school transpose on the free encoders 7/8 of the
+ def test_r66_transpose_and_mode_off_the_seq_view_still_drive_the_pads(self):
+  # R6.6/R6.7b: Berlin-school transpose on the free encoders 7/8 of the
   # Seq view (native Sequence tab 1), whatever is selected.
   p=Page();p.select_ids([p.ids()[0]]);p.u.mem_write(p.view+0x125dac,b'\x01');p.call(0x081599bc,p.view);keys=p.keys()
-  self.assertEqual(keys[6:8],[0x9d,0x9e]);self.assertEqual((p.title(6),p.title(7)),('Transpose','Mode'))
-  p.event(0x9d,1);p.event(0x9e,1);keys=p.keys()
+  # exp29: Transpose / Mode moved to the Perform page (perf_ui.c); the Seq view's encoders 7/8 are empty
+  self.assertEqual(keys[6:8],[0,0])
+  p.call(UU['tr_set'],p.owner,0,1);p.call(UU['tr_set'],p.owner,1,1);keys=p.keys()   # as the Perform page sets them
   bank=p.r(0x24041fc0+4);arp=p.r(bank+28);self.assertTrue(arp)
   tr=p.r(arp+60);self.assertEqual(p.r(tr),0x31505254)
   owner=p.r(tr+8);self.assertTrue(owner)
@@ -87,7 +88,7 @@ class Tests(unittest.TestCase):
   pads=0x2002c000;p.u.mem_write(pads,bytes(256));self.assertEqual(p.call(UU['tr_lights'],pads),1)
   lit=[p.r(pads+i*16) for i in range(16)];self.assertTrue(lit[0] and lit[12]) # C pads (48, 60)
   self.assertEqual([i for i in range(16) if lit[i]],[0,12]);self.assertNotEqual(lit[0],0)
-  p.event(0x9d,0);p.call(UU['tr_tick']);self.assertEqual(p.r(tr+4),0)
+  p.call(UU['tr_set'],p.owner,0,0);p.call(UU['tr_tick']);self.assertEqual(p.r(tr+4),0)
   self.assertEqual(p.keys()[4],N.NKEY(0x177)) # Bars stays on encoder 5
   p.u.mem_write(p.view+0x125dac,b'\0');p.call(0x081599bc,p.view);self.assertNotEqual(p.keys()[6],0x9d) # Event tab: locks
  def test_one_shot_event_condition_keeps_note_probability_and_lock_values(self):
@@ -118,7 +119,8 @@ class Tests(unittest.TestCase):
    self.assertEqual(p.text(p.r(r+0xb4*32+4)),'Filter 2')
    self.assertEqual(p.text(p.r(r+0xb5*32+4)),'Resonance 2')
  def test_event_encoders_7_and_8_are_locks_and_native_first_six_stay(self):
-  p=Page();self.assertEqual(p.keys(),[N.NKEY(0x17e),N.NKEY(0x181),N.NKEY(0x185),N.NKEY(0x182),N.NKEY(0x183),N.NKEY(0x184),0x32,0x33]);self.assertIn('Filter',p.title(6));self.assertIn('Resonance',p.title(7))
+  p=Page();self.assertEqual(p.keys(),[N.NKEY(0x185),N.NKEY(0x183),N.NKEY(0x184),N.NKEY(0x181),N.NKEY(0x182),0x9f,0x32,0x33]); # exp30: Note | Velocity | Prob | Start | Length | Ratchet | Lock 1 | Lock 2
+  self.assertIn('Filter',p.title(6));self.assertIn('Resonance',p.title(7))
  def test_two_locks_are_note_owned_and_keep_ids_pitches_and_other_notes(self):
   p=Page();before=p.events();undo=len(p.undo);p.event(0x32,500);p.event(0x33,750)
   self.assertEqual(p.call(UU['locks_slot'],p.word(),0),0x510405dc);self.assertEqual(p.call(UU['locks_slot'],p.word(),1),0x510502ee)
@@ -163,7 +165,7 @@ class Tests(unittest.TestCase):
   self.assertEqual(p.events(),before);self.assertEqual(p.keys()[6:],[2,4]);p.event(2,-6000);p.event(4,-500)
   self.assertEqual(p.call(UU['locks_slot'],p.word(),0),0x51010384);self.assertEqual(p.call(UU['locks_slot'],p.word(),1),0x510301f4)
  def test_no_note_selection_does_not_mutate_and_has_clear_prompt(self):
-  # R6.7b (owner): transpose lives in the Seq view; the Event tab keeps its prompt.
+  # R6.7b: transpose lives in the Seq view; the Event tab keeps its prompt.
   p=Page();p.select_ids([]);before=p.events();p.event(0x32,500);self.assertEqual(p.events(),before);self.assertEqual(p.label(6),'Select note')
  def test_sequence_and_euclidean_banks_keep_their_encoders(self):
   p=Page();p.u.mem_write(p.view+0x125dac,b'\x01');p.call(0x081599bc,p.view);self.assertNotEqual(p.keys()[6:], [0x32,0x33])

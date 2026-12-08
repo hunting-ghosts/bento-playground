@@ -145,6 +145,7 @@ class Svf
     inline float Peak() { return out_peak_; }
 
   private:
+    friend class SyntheticBassDrum; /* Bento: the Kick block renderer reads the click filter state */
     float sr_, fc_, res_, drive_, freq_, damp_;
     float notch_, low_, high_, band_, peak_;
     float input_;

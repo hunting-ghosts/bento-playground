@@ -1,4 +1,4 @@
-"""Run 18 (owner FINAL 13 Nov; design/native/native_kit.png, native_pad.png, design/oneshot_inst_v4.png): one-shot INST.
+"""Run 18 (FINAL 13 Nov; design/native/native_kit.png, native_pad.png, design/oneshot_inst_v4.png): one-shot INST.
 Real flash footer templates (Bank = Kit view page 07, Sample Dashboard = Pad view page 08, Waveform = WAV page 11)
 through device_header_prepare and the native header apply; the native bank view (ctor 081505D8) for the footer label;
 INST through fx_dispatch; the model events the Kit action posts. Emulator evidence only."""
@@ -83,17 +83,17 @@ class Footers(unittest.TestCase):
         self.assertEqual(slots, [None, None, (KIT, 'Kit', 1), (PAD, 'Pad', 0), (REC, 'Recording', 0), (MUTE, 'Mute', 0)])
         slots, title = p.footer(1, 7, 'LoFi Kit: One-Shots', recording=True)
         self.assertEqual(slots[2:5], [(KIT, 'Kit', 0), (PAD, 'Pad', 0), (REC, 'Recording', 1)])
-        for i in range(2, 6):  # no tab dividers on these footers (the mockup)
-            self.assertEqual(p.u.mem_read(render.ROOT + N.ROOT_TABS + i * 0xd0 + 0xce, 1), b'\0')
+        for i in range(2, 6):  # run 21: a thin divider between adjacent toggles, always (none left of the first)
+            self.assertEqual(p.u.mem_read(render.ROOT + N.ROOT_TABS + i * 0xd0 + 0xce, 1), b'\0' if i == 2 else b'\1')
 
     def test_pad_and_wav_footers_and_drum_synth_pad(self):
         p = Shot()
         slots, title = p.footer(2, 8, 'LoFi Kit: Pad 3')
         self.assertEqual(slots, [None, None, (KIT_ACTION, 'Kit', 0), (DASH, 'Pad', 1), (WAV, 'WAV', 0), None])
-        self.assertEqual(title, 'LoFi Kit: Pad 3')
+        self.assertEqual(title, 'LoFi Kit: 03')  # run 21: '<Kit>: <NN> <sample>'
         slots, title = p.footer(3, 0x11, 'LoFi Kit: WAV 3')
         self.assertEqual(slots, [None, None, (KIT_ACTION, 'Kit', 0), (DASH, 'Pad', 0), (WAV, 'WAV', 1), None])
-        self.assertEqual(title, 'LoFi Kit: Pad 3')  # one label for the Pad views
+        self.assertEqual(title, 'LoFi Kit: 03')  # one label for the Pad views
         slots, title = p.footer(2, 8, 'LoFi Kit: Pad 1', drum=True)
         self.assertEqual(slots[2:5], [(KIT_ACTION, 'Kit', 0), (SYNTH, 'Pad', 1), (MIX, 'Mix', 0)])
         slots, title = p.footer(2, 8, 'LoFi Kit: Pad 1', drum=True, mix=True)
@@ -102,17 +102,20 @@ class Footers(unittest.TestCase):
     def test_other_track_types_keep_the_native_footer(self):
         p = Shot(); p.types[0] = 15
         slots, title = p.footer(2, 8, 'Keys: Zone 1')
-        self.assertEqual(slots[4:], [(DASH, 'Dashboard', 1), (WAV, 'WAV', 0)])
+        if N.FW168:  # exp12: Multisample gets MATRIX and Motion, its native tabs move left
+            self.assertEqual(slots[2:], [(DASH, 'Dashboard', 1), (WAV, 'WAV', 0), (0x1058, 'Matrix', 0), (MOTION, 'Motion', 0)])
+        else:
+            self.assertEqual(slots[4:], [(DASH, 'Dashboard', 1), (WAV, 'WAV', 0)])
         self.assertEqual(title, 'Keys: Zone 1')
 
     def test_kit_label_names_kit_pad_and_sample_in_one_line(self):
         p = Shot(); p.bank(2)
-        self.assertEqual(p.footer(1, 7, 'LoFi Kit: One-Shots')[1], 'LoFi Kit: Pad 3: Rim_2_LoFi')
+        self.assertEqual(p.footer(1, 7, 'LoFi Kit: One-Shots')[1], 'LoFi Kit: 03 Rim_2_LoFi')  # run 21: two digits, no 'Pad', no second colon
         p.w(BANK_VIEW + 0x6B34, 15)
         title = p.footer(1, 7, 'LoFi Kit: One-Shots')[1]
-        self.assertEqual(title, 'LoFi Kit: Pad 16: A_Very_Long_S'); self.assertLessEqual(len(title), 31)
+        self.assertEqual(title, 'LoFi Kit: 16 A_Very_Long_Sa'); self.assertLessEqual(len(title), 31)  # cut to fit left of the buttons (<= 300 px)
         p = Shot(); p.bank(0, loaded=False)
-        self.assertEqual(p.footer(1, 7, 'LoFi Kit: One-Shots')[1], 'LoFi Kit: Pad 1')  # nothing loaded: no sample part
+        self.assertEqual(p.footer(1, 7, 'LoFi Kit: One-Shots')[1], 'LoFi Kit: 01')  # nothing loaded: no sample part
 
 
 class Actions(unittest.TestCase):
@@ -153,7 +156,7 @@ class Actions(unittest.TestCase):
 
     def test_footer_label_tap_loads(self):
         p = Shot(); p.bank(2); p.footer(1, 7, 'LoFi Kit: One-Shots')
-        x0 = p.e.r(render.ROOT + (0x240 if N.BENTO_FW != 168 else 0x258))
+        x0 = p.e.r(render.ROOT + (0x240 if N.BENTO_FW < 168 else 0x258))
         p.w(POINT + 64, x0 + 20); p.w(POINT + 68, 10)
         self.assertEqual(p.call('oneshot_label_tap', POINT + 64), 1)
         self.assertEqual(p.bank_events, [LOAD])               # the bank's own Load (3F)

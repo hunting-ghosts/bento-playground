@@ -14,13 +14,19 @@ OUT=Path(os.environ['BENTO_FX_CANDIDATE']);IMAGE=(OUT/'bento1.bin').read_bytes()
 BASELINE=Path(os.environ['BENTO_K16_IMAGE']).read_bytes();MAN=json.loads((OUT/'manifest.json').read_text())
 # MPU A/B opt-in: exactly these two guarded writes, nothing else, widen M4 region 1 to 08000000/2 MB
 MPU_AB=[w for w in MAN['writes'] if w.get('reason','').startswith('MPU A/B:')]
+# SD-card extension (docs/ext/DESIGN.md, 1.6.8): M4 MPU region 7 = SRAM4 38000000 / 64 KB executable, nothing else
+MPU_EXT=[w for w in MAN['writes'] if w.get('reason','').startswith('ext: M4 MPU region 7')]
+MPU_M7=[w for w in MAN['writes'] if w.get('reason','').startswith('exp30 Snare tearing: M7 MPU region 9')] # exp30: 1.6.8 only
 assert MPU_AB in ([],[dict(address=0x08114dbe,size=4,original_hex='4ff00163',replacement_hex='4ff00063',reason='MPU A/B: M4 MPU region 1 base 08100000 -> 08000000'),
                        dict(address=0x08114dc4,size=2,original_hex='1323',replacement_hex='1423',reason='MPU A/B: M4 MPU region 1 size 1 MB -> 2 MB')]),MPU_AB
 # R6.11 bank-1 M4 code: only with the widened MPU, only inside the checked
 # stock-zero caves (16-byte zero guard before each), original bytes all zero.
 BANK1_CAVES=[(0x080d5960,0x080d6000),(0x080dbcd0,0x080dc000),(0x080d0510,0x080d0800),(0x080d1180,0x080d1400),(0x080d1f20,0x080d2000),(0x080d2140,0x080d2400),(0x080d3190,0x080d33c0)]
 # 1.6.8 layout: five more small pads (zero with a 16-byte zero guard in stock 1.6.1 and 1.6.8; unused by the 1.6.1 link)
-BANK1_CAVES+=[(0x080db8b0,0x080db9f0),(0x080d2060,0x080d20f0),(0x080d1e70,0x080d1ef0),(0x080d0190,0x080d01f0),(0x080d02a0,0x080d02f0)]
+BANK1_CAVES+=[(0x080d0f54,0x080d0ff0),(0x080db8b0,0x080db9f0),(0x080d2060,0x080d20f0),(0x080d1e70,0x080d1ef0),(0x080d0190,0x080d01f0),(0x080d02a0,0x080d02f0)]
+# drum-eco (18 Nov): tail of the Kick reservation (Kick bounded below 080DA510 by kick_build; zero in stock 1.6.1/1.6.8)
+BANK1_CAVES+=[(0x080da520,0x080da630)]
+BANK1_CAVES+=[(0x080f8a00,0x08100000)] # exp13: disk-mode sector tail
 BANK1=[w for w in MAN['writes'] if w.get('reason','').startswith('Bank-1 M4:')]
 assert not BANK1 or MPU_AB,'bank-1 M4 code without the widened M4 MPU'
 for w in BANK1:
@@ -28,7 +34,7 @@ for w in BANK1:
  assert w['original_hex']==bytes(w['size']).hex(),hex(w['address'])
 def baseline_with_mpu_ab():
  b=bytearray(BASELINE)
- for w in MPU_AB:a=w['address']-BASE;assert b[a:a+w['size']].hex()==w['original_hex'];b[a:a+w['size']]=bytes.fromhex(w['replacement_hex'])
+ for w in MPU_AB+MPU_EXT+MPU_M7:a=w['address']-BASE;assert b[a:a+w['size']].hex()==w['original_hex'];b[a:a+w['size']]=bytes.fromhex(w['replacement_hex'])
  return bytes(b)
 BASE=0x08040000
 def without_diagnostics():
@@ -227,6 +233,12 @@ class Tests(unittest.TestCase):
    if core==4 and MPU_AB:
     self.assertEqual(want[1],(0x08100000,0x03020027)) # stock: 1 MB executable, full access
     want[1]=(0x08000000,0x03020029)                     # A/B: 2 MB, same attributes
+   if core==4 and MPU_EXT:
+    self.assertEqual(len(MPU_EXT),2);self.assertEqual(want[7],(0x1ff0f000,0x13030019)) # stock: system ROM window 8 KB XN
+    want[7]=(0x38000000,0x0305001f)                     # ext: SRAM4 64 KB, AP full, executable, S=1 C=0 B=1
+   if core==7 and MPU_M7:
+    self.assertEqual(len(MPU_M7),1);self.assertEqual(want[9],(0x60000000,0x13050019)) # stock: FMC NE1 8 KB, Device S, XN, RW
+    want[9]=(0x60000000,0x13050039)                     # exp30: same attributes, 512 MB (no speculative M7 reads into the FMC)
    self.assertEqual((p.regions,p.control),(want,old.control))
    for a in range(0x24040000,0x24042000,32):self.assertTrue(p.allowed(a),hex(a))
    code=(UI_CODE_START,BASE+len(IMAGE)) if core==4 else (0x080dc000,0x080e0000)
@@ -267,7 +279,7 @@ class Tests(unittest.TestCase):
   self.assertEqual(bytes(p.u.mem_read(0x24040000,0x1440)),bytes(0x1440))
   self.assertEqual(bytes(p.u.mem_read(0x240416c0,0x340)),bytes(0x340))
   mail=b'\xa5'*0x280
-  if N.BENTO_FW==168:mail=mail[:0x26c]+bytes(12)+mail[0x278:] # P168 exp8: the M7 startup clears the three XY words after FxMail
+  if N.BENTO_FW>=168:mail=mail[:0x26c]+bytes(12)+mail[0x278:] # P168 exp8: the M7 startup clears the three XY words after FxMail
   self.assertEqual(bytes(p.u.mem_read(0x24041440,0x280)),mail)
   self.assertEqual(bytes(p.u.mem_read(0x24041a00,0x600)),b'\xa5'*0x600)
  def test_new_ui_code_contains_no_floating_point_instructions(self):
@@ -326,7 +338,7 @@ class Tests(unittest.TestCase):
    motion=json.loads(motion_manifest.read_text())
    for w in motion['writes']:
     self.assertFalse(0x080e0000<=w['address']<0x08100000) # P22b: never the 080E0000 program sector
-  for a,n in [(BASE,0x400),(0x080e0000,0x20000),(0x08100000,0x400),(0x08114d74,0x180),(0x0804fa00,0x200)]:
+  for a,n in [(BASE,0x400),(0x080e0000,0x080f8a00-0x080e0000),(0x08100000,0x400),(0x08114d74,0x180),(0x0804fa00,0x200)]:
    self.assertEqual(IMAGE[a-BASE:a-BASE+n],baseline_with_mpu_ab()[a-BASE:a-BASE+n])
   for a in [0x08040588,0x080a3bdc,0x080a3e94]:self.assertEqual(struct.unpack_from('<I',IMAGE,a-BASE)[0],0x24040000)
 if __name__=='__main__':unittest.main(verbosity=2)

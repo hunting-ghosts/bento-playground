@@ -51,14 +51,19 @@ class Synth(Kick):
 import math
 ROOT_OBJ=0x2002c000;VOICE=0x20030000;HANDLE=0x77
 class Analog(Synth):
- def __init__(self,analog=True,sync=0,glide=0):
+ def __init__(self,analog=True,sync=0,glide=0,wavetable=0,frames=64,divider=None):
+  # exp9: wavetable = values[2], the oscillators that stay native (bit0 WT1, bit1 WT2).
   super().__init__()
   self.u.mem_write(KNOBS,bytes(0x900));self.w(KNOBS,0x35424e4b);self.w(KNOBS+4,2)
-  if analog:e=KNOBS+32;self.w(e,2);self.w(e+4,HANDLE);self.u.mem_write(e+8,bytes([sync,glide,0,0,0,0,0,13]))
+  if analog:e=KNOBS+32;self.w(e,2);self.w(e+4,HANDLE);self.u.mem_write(e+8,bytes([sync,glide,wavetable,0,0,0,0,13]))
+  self.frames=frames;self.divider=divider
   self.u.mem_write(ROOT_OBJ,bytes(0x100));self.w(ROOT_OBJ+12,HANDLE)
   self.u.mem_write(VOICE,bytes(0xb88))
   for o in (0x7a4,0x994):self.call(0x08081520,VOICE+o)
-  self.out=0x20025000;self.w(self.out,64);self.w(self.out+4,64);self.w(self.out+8,0x20028000);self.w(self.out+12,0x20029000)
+  self.out=0x20025000;self.w(self.out,self.frames);self.w(self.out+4,self.frames);self.w(self.out+8,0x20028000);self.w(self.out+12,0x20029000)
+  if self.frames>128:self.w(self.temp,self.frames) # the scratch buffer's capacity (device: 2N = 256)
+  if self.divider:
+   for o in (0x7a4,0x994):self.f(VOICE+o+0x108,self.divider) # device: 2N frames at 96 kHz, divider 2
  def osc(self,i):return VOICE+(0x7a4 if i==0 else 0x994)
  def tune(self,i,hz,cents=0):
   # Native pitch (0804F5E0): 32.7032 Hz x 2^octaves; note 60 adds 3 octaves = middle C.
@@ -67,10 +72,10 @@ class Analog(Synth):
  def shape(self,i,v):self.f(self.osc(i)+0x2c,v)
  def level(self,i,v):self.f(self.osc(i)+0xf4,v)
  def block(self,which=(0,1)):
-  self.u.mem_write(0x20028000,bytes(256))
+  self.u.mem_write(0x20028000,bytes(4*self.frames))
   self.call(SYMS['kick_analog_enter'],ROOT_OBJ,VOICE);handled=[]
   for i in which:self.call(SYMS['kick_analog_osc'],self.osc(i),self.temp,self.out);handled.append(self.u.reg_read(UC_ARM_REG_R0))
-  return handled,list(struct.unpack('<64f',self.u.mem_read(0x20028000,256)))
+  return handled,list(struct.unpack('<%df'%self.frames,self.u.mem_read(0x20028000,4*self.frames)))
  def run(self,blocks,which=(0,1)):
   o=[]
   for _ in range(blocks):o+=self.block(which)[1]
@@ -130,4 +135,42 @@ class Tests(unittest.TestCase):
   sub=p.f(VOICE+0x4c+4);self.assertLess(sub,0)                                # sub follows (negative offset)
   for _ in range(400):p.block((0,))
   self.assertAlmostEqual(p.f(p.osc(0)+0x1e8),plain[0],delta=.01);self.assertAlmostEqual(p.f(VOICE+0x4c+4),0,delta=.001)
+class Exp9(unittest.TestCase):
+ """exp9: a Type per oscillator, sine/triangle, chunked sync at device blocks, glide time on the device."""
+ def test_type_per_oscillator_leaves_the_wavetable_one_native(self):
+  self.assertEqual(Analog(wavetable=1).block()[0],[0,1])
+  self.assertEqual(Analog(wavetable=2).block()[0],[1,0])
+  self.assertEqual(Analog(wavetable=3).block()[0],[0,0])
+  self.assertEqual(Analog(wavetable=0).block()[0],[1,1])
+ def test_leaving_analog_gives_the_native_kernel_area_back_zeroed(self):
+  p=Analog();p.block();self.assertEqual(p.r(p.osc(0)+0x10c),0x4f4c4e41)
+  p.u.mem_write(KNOBS+32+10,b'\1');p.w(KNOBS+4,4) # WT1 -> Wavetable (new serial)
+  self.assertEqual(p.block()[0],[0,1]);self.assertEqual(bytes(p.u.mem_read(p.osc(0)+0x10c,0xc0)),bytes(0xc0))
+  self.assertEqual(p.r(p.osc(1)+0x10c),0x4f4c4e41) # WT2 still Analog
+ def test_waveform_zero_is_a_sine_and_48_a_triangle(self):
+  def one(shape):
+   p=Analog();p.tune(0,375);p.level(1,0);p.shape(0,(shape+.5)/255);o=p.run(40,(0,))[1280:1280+1024] # 8 cycles of 128
+   m=max(abs(x) for x in o);return [x/m for x in o]
+  def harmonic(o,k):
+   c=sum(x*math.cos(2*math.pi*k*i/128) for i,x in enumerate(o));s_=sum(x*math.sin(2*math.pi*k*i/128) for i,x in enumerate(o));return math.hypot(c,s_)/len(o)*2
+  sine,tri,saw=one(0),one(48),one(93)
+  self.assertLess(harmonic(sine,2)+harmonic(sine,3),.01*harmonic(sine,1)) # pure
+  self.assertLess(harmonic(tri,2),.01*harmonic(tri,1));self.assertAlmostEqual(harmonic(tri,3)/harmonic(tri,1),1/9,delta=.02) # odd, 1/n^2
+  self.assertAlmostEqual(harmonic(saw,2)/harmonic(saw,1),.5,delta=.05) # saw: 1/n
+ def test_hard_sync_holds_over_a_whole_device_block(self):
+  # BE4.22 B1 in bento_enhanced: the device renders 256 frames; events covered only 128 before exp9.
+  def err(sync):
+   p=Analog(sync=sync,frames=256,divider=2.0);p.tune(0,375);p.tune(1,375,7400);p.level(0,0);o=p.run(12)[1024:]
+   period=256 # 375 Hz at the divided rate: 2 x 128 samples
+   second=[i for i in range(len(o)-period) if (i//128)%2==1] # the second half of every block
+   return sum(abs(o[i]-o[i+period]) for i in second)/len(second)
+  self.assertLess(err(1),.05);self.assertGreater(err(0),.2)
+ def test_glide_time_counts_the_oscillator_rate(self):
+  # BE4.41 Q0 in bento_enhanced: at divider 2 the same blocks are half the time; the slide must last as long.
+  def blocks(divider):
+   p=Analog(glide=50,divider=divider);p.w(p.osc(0)+0x10,48);p.block((0,));p.block((0,));p.w(p.osc(0)+0x10,60)
+   for b in range(4000):
+    p.block((0,))
+    if abs(p.f(VOICE+0x7a4+0x10c+0x90))<.0005:return b
+  self.assertAlmostEqual(blocks(2.0)/blocks(1.0),2,delta=.05)
 if __name__=='__main__':unittest.main(verbosity=2)

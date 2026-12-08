@@ -34,6 +34,9 @@ class Panel:
         self.hooks = [self.u.hook_add(UC_HOOK_CODE, self.service, begin=a, end=a)
                       for a in (0x08133f7c, 0x0813390e, 0x08133614, 0x0813130c, 0x08134800)]
         self.hooks.append(no_card_carrier(self.u))
+        if N.BENTO_FW >= 168:  # exp54: FIXTURE_EXT=1 runs the drum page overlay (port/ext_fixture.py)
+            import sys as _sys; _sys.path.insert(0, str(Path(__file__).resolve().parent/'port')); import ext_fixture; _sys.path.pop(0)
+            ext_fixture.attach(self.u)
         self.e.call(0x08153560, VIEW)
         self.e.call(0x081639a8, 0)
         self.context()
@@ -69,8 +72,9 @@ class Panel:
                              for name in ("Kick", "Snare", "HiHat", "Clap", "Tom", "Syncussion")]
 
     def select_view(self, mix):
-        self.u.mem_write(POINT, struct.pack("<4I", 0x1068 if mix else 0x1067, 0, 0, 0))
-        self.call("seq_nav_global", 0x30024b00, POINT)
+        # exp10: one page; Up makes the Mix header active, Down the synth body (was the Synth/Mix footer tabs).
+        for code in (0xaf, 0xb0):
+            self.call("drum_panel_rows", code, 1 if mix else 8)
         self.header()
 
     def context(self):
@@ -185,12 +189,12 @@ class Tests(unittest.TestCase):
         state = 0x24043d20
         p.u.mem_write(state, bytes(20))
         p.header()
-        self.assertNotEqual(p.e.r(render.ROOT+0x34+N.HDR(0x74)+3*48+44), 0x1067)
+        self.assertEqual(p.e.r(render.ROOT+0x34+N.HDR(0x74)+3*48+44), 3)   # the native sample footer, not yet ours
         p.call("kick_ui_before", VIEW)
         p.call("kick_ui_after", VIEW)
-        for index, key in ((3, 0x1067), (4, 0x1068)):  # R6.3: Synth · Mix · Motion
+        # exp10: the footer is the title + Motion; the Synth/Mix tabs are gone (slots 3/4 empty)
+        for index, key in ((3, 0), (4, 0), (5, 0x1076)):
             self.assertEqual(p.e.r(render.ROOT+0x34+N.HDR(0x74)+index*48+44), key)
-            self.assertEqual(p.u.mem_read(render.ROOT+N.ROOT_TABS+index*0xd0+0x30, 1), b"\0")
         applications = []
         hook = p.u.hook_add(UC_HOOK_CODE, lambda *args: applications.append(1),
                             begin=0x0817faf8, end=0x0817faf8)
@@ -266,6 +270,9 @@ class Tests(unittest.TestCase):
         x, top = p.button(0)
         p.e.w(POINT, x)
         p.e.w(POINT+4, 480-top)
+        # exp10: row 2 is hidden (no engine row); it claims no touch unless a held step shows its strip there
+        self.assertEqual(p.call("drum_panel_point", VIEW+0x4828, POINT, POINT+16), 0)
+        p.u.mem_write(VIEW+0x4828+0x30, b"\0")
         self.assertEqual(p.call("drum_panel_point", VIEW+0x4828, POINT, POINT+16), 1)
         self.assertEqual(p.e.r(POINT+16), VIEW+0x4828)
 
@@ -298,7 +305,7 @@ class Tests(unittest.TestCase):
 
     def test_attack_encoder_is_continuous_and_does_not_change_mode(self):
         p = Panel()
-        # Owner: one slow full encoder turn (160000 raw units) sweeps the
+        # one slow full encoder turn (160000 raw units) sweeps the
         # whole native range of every drum/Syncussion control.
         for slot in (VIEW+0x38+0x38+0x468, VIEW+0x38+0x38):
             span = (p.e.r(slot+0x454)-p.e.r(slot+0x450))*p.e.r(slot+0x88)
@@ -327,7 +334,7 @@ class Tests(unittest.TestCase):
         finally:
             p.u.hook_del(hook)
 
-    def test_native_track_colour_reaches_faders_and_symbols_and_invalidates_cache(self):
+    def test_native_track_colour_reaches_the_curves_and_invalidates_cache(self):
         p = Panel()
         fills = []
         def capture(u, address, size, data):
@@ -357,11 +364,11 @@ class Tests(unittest.TestCase):
                     self.assertEqual(fills, [])
                     continue
                 previous = colour
-                # Run 15: Metal uses the shared drum fader (track-colour fill and handle stripe on all 8)
-                self.assertEqual(sum(r[2:] == (30, 2) and c == colour for r, c in fills), 8)
-                self.assertEqual(sum(r[2] == 8 and c == (colour & 15) | 0x80 for r, c in fills), 8)
-                self.assertTrue(any(c == colour and r[1] >= 402 and r[1]+r[3] <= 442
-                                    for r, c in fills), track)
+                # exp13 (drum page D): Metal's four tiles draw their curves in the selected track's colour (no faders)
+                self.assertGreater(sum(c == colour for r, c in fills), 100)
+                self.assertFalse(any(r[2:] == (30, 2) for r, c in fills))
+                # exp10: no engine symbols or engine name at the top any more (the Mix header is native)
+                self.assertFalse(any(c == colour and r[1] >= 402 for r, c in fills), track)
             p.paint()
             p.save(CANDIDATE/"screens/syncussion-colour-symbols.png")
         finally:
@@ -371,7 +378,13 @@ class Tests(unittest.TestCase):
         p = Panel()
         group = p.e.r(VIEW+0x38+0x2c)
         self.assertEqual(p.e.r(group+0x204), 3)
-        self.assertEqual(p.e.r(group+0x208+16), 333)
+        p.paint()
+        # exp10: no box while the synth body is active; on the header it covers the 73 px Mix row (drawn as lines)
+        self.assertEqual(p.u.mem_read(group+0x208+0x30, 1), b"\1")
+        p.select_view(True)
+        p.call("kick_ui_after", VIEW)
+        self.assertNotEqual(p.u.mem_read(group+0x208+0x30, 1), b"\1")
+        self.assertEqual(p.e.r(group+0x208+16), 73)
 
     def test_mix_uses_native_encoder_keys_and_restores_sample_visibility(self):
         p = Panel()
@@ -405,15 +418,15 @@ class Tests(unittest.TestCase):
         for offset in (0x38, 0x2430):
             self.assertEqual(p.u.mem_read(VIEW+offset+0x30, 1), b"\0")
 
-    def test_footer_tabs_are_scoped_to_active_syncussion_editor(self):
+    def test_up_down_rows_are_scoped_to_active_syncussion_editor(self):
+        # exp10: Up/Down choose the drum page row only on the drum synth page (Synth/Mix tabs are gone)
         p = Panel()
         for page in (2, 7, 0xb, 0x11, 0x17, 0x1a):
             p.u.mem_write(0x30024b00+0x12c, bytes([page]))
-            p.u.mem_write(POINT, struct.pack("<4I", 0x1068, 0, 0, 0))
-            self.assertEqual(p.call("drum_panel_navigation", 0x30024b00, POINT), 0)
+            self.assertEqual(p.call("drum_panel_rows", 0xaf, 1), 0)
         p.u.mem_write(0x30024b00+0x12c, b"\x08")
         p.u.mem_write(VIEW+0x30, b"\1")
-        self.assertEqual(p.call("drum_panel_navigation", 0x30024b00, POINT), 0)
+        self.assertEqual(p.call("drum_panel_rows", 0xaf, 1), 0)
 
     def test_returning_to_sample_restores_real_dashboard_wav_template(self):
         p = Panel()

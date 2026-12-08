@@ -1,4 +1,4 @@
-"""Run 17 (owner, 13 Nov, saturator FINAL): the 1.6.8 Track FX saturator, measured through the C ABI of the
+"""Run 17 (13 Nov, saturator FINAL): the 1.6.8 Track FX saturator, measured through the C ABI of the
 TF_SATURATOR build (libtrack_fx_sat.so) against the unchanged previous DSP (libtrack_fx.so).
 clip_enabled packs On (bit 0), Mode (bit 1: 0 Soft, 1 Hard) and Level (bits 8-15, int8 dB); Drive d dB is
 clip_ceiling_db = -d (track_fx.h). Host evidence only."""
@@ -15,7 +15,7 @@ def load(name):
     for f in ['tf_bank_bytes','tf_record_bytes']:getattr(lib,f).restype=N
     lib.tf_defaults.argtypes=[C.POINTER(Settings)];return lib
 OLD=load('libtrack_fx.so');SAT=load('libtrack_fx_sat.so')
-def pack(on=1,hard=0,level=0):return (on&1)|(hard&1)<<1|(level&255)<<8
+def pack(on=1,hard=0,level=0,raw=0):return (on&1)|(hard&1)<<1|(raw&1)<<2|(level&255)<<8 # run 21: raw = Auto gain Off
 class Bank:
     def __init__(self,lib):
         self.lib=lib;self.raw=C.create_string_buffer(lib.tf_bank_bytes()+64);self.p=(C.addressof(self.raw)+31)&~31;assert lib.tf_init(self.p,48000)
@@ -27,9 +27,9 @@ class Bank:
         l=np.array(x,dtype='float32',copy=True);r=(-l).copy() if right else None
         for i in range(0,len(l),block):assert self.lib.tf_process(self.p,track,l.ctypes.data+i*4,None if r is None else r.ctypes.data+i*4,min(block,len(l)-i))
         return (l,r) if right else l
-def sat(x,drive,hard=0,level=0,settle=True):
+def sat(x,drive,hard=0,level=0,settle=True,raw=0):
     """Settled saturator output for x: the parameter smoothing (20 ms) has finished before x is measured."""
-    b=Bank(SAT);assert b.config(clip_enabled=pack(1,hard,level),clip_ceiling_db=-drive)
+    b=Bank(SAT);assert b.config(clip_enabled=pack(1,hard,level,raw),clip_ceiling_db=-drive)
     if settle:b.process(np.zeros(9600,'float32'),right=False)
     return b.process(x,right=False)
 def harmonics(y,f0=1000,rate=48000,n=12):
@@ -97,7 +97,7 @@ class Tests(unittest.TestCase):
         self.assertGreater(float(y[0]),.49);self.assertLess(float(np.abs(np.diff(y)).max()),.01);self.assertAlmostEqual(float(y[-1]),.5*10**(-12/20),places=3)
     def test_invalid_packed_values_and_ranges_fail_atomically(self):
         b=Bank(SAT)
-        for word,c in ((pack(1,0,13),-1),(pack(1,0,-13),-1),(pack(1)|4,-1),(pack(1)|1<<16,-1),(pack(1),-24.5),(pack(1),.5)):
+        for word,c in ((pack(1,0,13),-1),(pack(1,0,-13),-1),(pack(1)|8,-1),(pack(1)|1<<16,-1),(pack(1),-24.5),(pack(1),.5)): # run 21: bit 2 is Auto Off now, bit 3 stays invalid
             self.assertEqual(b.config(clip_enabled=word,clip_ceiling_db=c),0,(hex(word),c))
         self.assertEqual(b.config(clip_enabled=pack(1,1,-12),clip_ceiling_db=-24),1)
     def test_record_keeps_mode_level_and_drive(self):
@@ -105,6 +105,22 @@ class Tests(unittest.TestCase):
         r=C.create_string_buffer(SAT.tf_record_bytes());assert SAT.tf_save(b.p,r,len(r))
         c=Bank(SAT);self.assertEqual(SAT.tf_load(c.p,r,len(r)),1);s=Settings();assert SAT.tf_get_settings(c.p,3,C.byref(s))
         self.assertEqual((s.clip_enabled,s.clip_ceiling_db),(pack(1,1,-7),-20.0))
+    def test_auto_gain_off_removes_only_the_compensation(self):
+        # Run 21 (item 9): Auto On (bit 2 clear, every older word) is the exact previous output; Auto Off is the
+        # same curve without the 1/Drive compensation (more Drive = louder), Level still applied after it.
+        x=tone(1000,.25,amp=.8)
+        for drive in (0,6,12,24):
+            for hard in (0,1):
+                on=sat(x,drive,hard,0);off=sat(x,drive,hard,0,raw=1)
+                np.testing.assert_allclose(off,on/np.float32(10**(-drive/20)),rtol=2e-5,atol=1e-6)
+                if drive:self.assertGreater(rms(off),rms(on)*1.5)
+                else:self.assertEqual(off.tobytes(),on.tobytes())
+        np.testing.assert_allclose(sat(x,12,0,-6,raw=1),sat(x,12,0,0,raw=1)*np.float32(10**(-6/20)),rtol=2e-5,atol=1e-6)
+    def test_record_keeps_auto_off(self):
+        b=Bank(SAT);assert b.config(track=2,clip_enabled=pack(1,0,3,1),clip_ceiling_db=-9)
+        r=C.create_string_buffer(SAT.tf_record_bytes());assert SAT.tf_save(b.p,r,len(r))
+        c=Bank(SAT);self.assertEqual(SAT.tf_load(c.p,r,len(r)),1);s=Settings();assert SAT.tf_get_settings(c.p,2,C.byref(s))
+        self.assertEqual(s.clip_enabled,pack(1,0,3,1))
     def test_disabled_saturator_ignores_mode_and_level(self):
         x=tone(700,.2,amp=.9);b=Bank(SAT);assert b.config(clip_enabled=pack(0,1,-12),clip_ceiling_db=-24)
         y=b.process(x,right=False);self.assertEqual(y.tobytes(),x.tobytes()) # bypass, track asleep

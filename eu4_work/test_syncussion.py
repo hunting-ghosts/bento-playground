@@ -10,7 +10,7 @@ from unicorn.arm_const import UC_ARM_REG_R0, UC_ARM_REG_LR, UC_ARM_REG_PC
 from unicorn import UC_HOOK_CODE
 
 DEFAULT = (78, 55, 50, 65, 35, 30, 0)
-FIRMWARE_DEFAULT = (78, 55, 50, 65, 0, 30, 0)  # R6.5 (owner): Metal Sweep Range default 0
+FIRMWARE_DEFAULT = (78, 55, 50, 65, 0, 30, 0)  # R6.5: Metal Sweep Range default 0
 KEYS = [N.NKEY(0x1a0), N.NKEY(0x1a1), N.NKEY(0x1a2), N.NKEY(0x1a4), N.NKEY(0x1a5), N.NKEY(0x1a6), N.NKEY(0x1a9)]
 
 
@@ -43,7 +43,7 @@ def controls():
 
 class Tests(unittest.TestCase):
     def test_pad_engine_is_fixed_metal_whatever_the_stored_switches(self):
-        # R6.3 (owner): Syncussion retired on pads; engine 15 is "Metal" with
+        # R6.3: Syncussion retired on pads; engine 15 is "Metal" with
         # fixed switches (B Metallic, sweep down, triangle LFO, no S&H).
         outputs = []
         for mode in range(6):

@@ -11,6 +11,25 @@ static const char attack_name[]="Attack";
 #endif
 #include "../drums/mod_matrix.h"
 #include "ui_native.h"
+#if BENTO_FW>=168
+/* exp54 (6 Dec: flash room for the 1.7.1 port): the drum synth edit page (layout, encoders, title, header rows,
+ * focus box) runs from the SD-card extension's code overlay OVL_DSY (tools/ext/port/drumsyn.c, a copy of the 1.6.8
+ * code below); the image keeps small stubs that call it through ext_pg (port/ext_ui.c, hook 8) and these helpers,
+ * exported under unique names so the overlay calls them. The sound side (KNOBS, save/load, Undo copies, the M7
+ * engines) stays here unchanged. Without ext.bin a drum synth pad shows the native sample page. The 1.6.1 build keeps
+ * the old code (#else branches). */
+int ext_pg(u32,u32,u32,u32,u32);
+#define init kick_init
+#define registry kick_registry
+#define entry kick_entry
+#define update kick_update
+#define attack_value kick_attack_value
+#define motion_value kick_motion_value
+#define drum_stale kick_drum_stale
+#define KX __attribute__((used,retain,noinline))
+#else
+#define KX static
+#endif
 #define MODEL ((void*)0x30024b00u)
 #define PAD_KEY NKEY(0x1aau)
 #define LOAD_KEY NKEY(0x1adu)
@@ -30,7 +49,7 @@ static const char *label(u32 m,u32 i){
 #endif
  return m==3?snare_labels[i]:m==5?hat_labels[i]:m==7?clap_labels[i]:m==9?tom_labels[i]:names[i];}
 static const unsigned short top[8]={2,NKEY(0x1a0),NKEY(0x1a1),NKEY(0x1a2),NKEY(0x1a4),NKEY(0x1a5),NKEY(0x1a6),NKEY(0x1a9)};
-/* Mix: Level, Pitch, Pan, Overdrive, Delay, Reverb, Filter, Resonance (owner). */
+/* Mix: Level, Pitch, Pan, Overdrive, Delay, Reverb, Filter, Resonance. */
 static const unsigned short bottom[8]={2,3,4,0xe5,0x36,0x37,0x32,0x33};
 #ifdef BENTO_SYNCUSSION
 int kick_ui_supported(void*);
@@ -38,14 +57,20 @@ void kick_ui_after(void*);
 static int panel_model(u32 m){return (m>=1&&m<=9&&(m&1u))||m==15;}
 static u32 panel_mix(void){return (U->active>>8)&1u;}
 /* Held steps have their own transient row focus, never a selector focus. */
-static u32 panel_engine_row(void){return !panel_mix()&&(kit_seq_holding()?kit_seq_step_focus(-1):(U->active&0x200u)!=0);}
+/* exp10: the engine row is gone; row 2 (v+4828) only shows a held step's strip (synth row active), in the header's place. */
+static u32 panel_engine_row(void){return !panel_mix()&&kit_seq_holding()&&kit_seq_step_focus(-1);}
+static u32 panel_strip(void){return !panel_mix()&&kit_seq_holding();}
+u32 pg_drum_header(int set);
 void drum_panel_hold_reset(void){U->active&=~0x200u;}
 static __attribute__((noinline,section(".panel"))) void panel_layout(void*);
+void drum_panel_focus_fix(void);
 static int panel_visible(void){
  void *v=(void*)U->view;
  return U->magic==0x3756494bu&&panel_model(U->active>>16)&&v&&
   B(MODEL,0x12c)==8&&W(v,0)==0x0819e624u&&!B(v,0x30)&&kick_ui_supported(v)==(int)(U->active>>16);
 }
+int drum_page_visible(void){return panel_visible();} /* exp13: the drum page's footer (fx_ui.c oneshot_footer, ms_matrix) */
+#if BENTO_FW<168 /* exp54: 1.6.8 = tools/ext/port/drumsyn.c */
 static __attribute__((noinline)) void panel_header_refresh(void){
  void *root=(void*)0x30034d48u;
  if(W(root,0)!=0x081b3680u||!panel_visible())return;
@@ -55,11 +80,14 @@ static __attribute__((noinline)) void panel_header_refresh(void){
  for(u32 i=0;i<sizeof(snapshot);i++)snapshot[i]=current[i];
  extern int drum_panel_toolbar(void*,void*);
  drum_panel_toolbar(MODEL,snapshot);kit_seq_toolbar(snapshot);
+ {extern int oneshot_footer(void*);oneshot_footer(snapshot);} /* exp14: the footer label follows the selected pad (it stayed on "01 Kick") */
  int changed=0;for(u32 i=0;i<sizeof(snapshot);i++)if(snapshot[i]!=current[i]){changed=1;break;}
  if(!changed)return;
  B(root,NOFF_ROOT_LAYOUT)=1;
  NFN(0x0817faf8,void(*)(void*,void*))(root,snapshot);
 }
+#endif
+/* exp54: stays here (every frame's header pass calls it; in the overlay it would swap the slot every frame) */
 __attribute__((section(".pad2"))) int drum_panel_toolbar(void *model,void *out){
  (void)model;if(!out||!panel_visible())return 0;
  kit_seq_header_reset(out);
@@ -68,23 +96,9 @@ __attribute__((section(".pad2"))) int drum_panel_toolbar(void *model,void *out){
  for(u32 i=0;i<4;i++)if(B(out,NOFF_HDR(0x74)+i*48+0x21)){B(out,NOFF_HDR(0x74)+i*48+0x21)=0;changed=1;}
  /* R6.3: the native WAV tab in slot 5 gives way to Motion (Synth · Mix · Motion). */
  if(!B(out,NOFF_HDR(0x74)+5*48+0x20)){B(out,NOFF_HDR(0x74)+5*48+0x20)=1;changed=1;}
- extern int header_fixed_tab(void*,unsigned,unsigned,const char*,int);
- return changed|header_fixed_tab(out,3,0x1067u,"Synth",!panel_mix())|
-  header_fixed_tab(out,4,0x1068u,"Mix",panel_mix()!=0);
-}
-int drum_panel_navigation(void *model,void *event){
- (void)model;u32 code=H(event,0);
- if((code!=0x1067u&&code!=0x1068u)||!panel_visible())return 0;
- u32 mix=code==0x1068u;if(mix==panel_mix())return 1;
- kit_seq_step_focus(0);
- U->active=(U->active&~256u)|(mix<<8);
- extern void drum_panel_cancel_touch(void);drum_panel_cancel_touch();
- void *v=(void*)U->view,*group=(void*)W((u8*)v+0x38,0x2c);
- NFN(0x08152144,void(*)(void*))(v);
- if(group)NFN(0x08170c86,void(*)(void*,u32))(group,mix);
- kick_ui_after(v);
- B(v,0x31)=1;B((void*)0x30034d48u,NOFF_ROOT_LAYOUT)=1;
- return 1;
+ /* exp10: one page - the Synth/Mix tabs go, the footer is the title + Motion. */
+ for(u32 i=3;i<5;i++){u8 *r=(u8*)out+NOFF_HDR(0x74)+i*48;if(!r[0x20]){for(u32 j=0;j<48;j++)r[j]=j==0x20;changed=1;}}
+ return changed;
 }
 #endif
 #define zero ui_zero
@@ -99,7 +113,7 @@ static void diag(u32,u32,u32,u32,u32);static u32 diag_slot(u32);static DiagLog *
 #define DIAG(t,a,b,c,e) ((void)0)
 #endif
 int drum_menu_event(void *event);
-/* P11 (owner: drum synths loaded from the card show the sample page; the
+/* P11 (drum synths loaded from the card show the sample page; the
  * synth page only via the burger menu). The file name/folder test (drum_path)
  * misses the path form the device stores, so a pad's file is also recognised
  * by its content: our carrier (48 kHz mono 16-bit, 144019 + id - 1 frames,
@@ -141,7 +155,7 @@ static u32 carrier_open(const char *path,int *opened){
  for(u32 i=0;i<32;i++){u32 v=H(b,44+2*i),want=(0xb1e70a5cu>>i)&1u?1u:0xffffu;if(v!=want)return 0;}
  return id;
 }
-/* HiHat silence (owner, 4 November): a carrier NAME alone made the UI show the
+/* HiHat silence (4 November): a carrier NAME alone made the UI show the
  * engine page, while M7 plays only a byte-verified carrier and otherwise the
  * near-silent file. A named file that opens but fails verification is marked
  * STALE (cached per file node): the reserved Drum Synths copy is rewritten, a
@@ -169,14 +183,14 @@ static void card_check(CardBox *b){
    extern const char *const drum_files[];char fs[48];u32 n=0;const char *a="\\Drum Synths\\";
    while(*a)fs[n++]=*a++;for(const char *q=drum_files[file_index(named)];*q&&n<47;)fs[n++]=*q++;fs[n]=0;
    drum_ensure(fs,drum_frames(file_index(named)));
-   NFN(0x08104c00,void(*)(const char*))("Drum synth file outdated: choose its engine again");
+   NFN(0x08104c00,void(*)(const char*))("Old drum file: choose engine again");
    m=named|DRUM_STALE;
   }else m=named;
  }
  b->result=m;b->state=2;
 }
 static u32 drum_file_model(u32 file,const char *path){return drum_file_state(file,path)&0xffu;}
-static int drum_stale(void *v){
+KX int drum_stale(void *v){
  if(!v||!W(v,0x87c4))return 0;char path[256];path[0]=0;NFN(0x0813390e,int(*)(void*,void*,u32,char*))(MODEL,(u8*)v+0x87c4,0x81,path);
  return (drum_file_state(W(v,0x87c4),path)&DRUM_STALE)!=0;
 }
@@ -187,7 +201,7 @@ __attribute__((used,retain)) int kick_ui_supported(void *v){
  char path[256];path[0]=0;NFN(0x0813390e,int(*)(void*,void*,u32,char*))(MODEL,(u8*)v+0x87c4,0x81,path);
  return (int)drum_file_model(W(v,0x87c4),path);
 }
-static int registry(u32 model){
+KX int registry(u32 model){
  u32 r=*(volatile u32*)0x30031484u;if(!r)return 0;
  for(u32 i=0;i<10;i++){
   u32 key=i<7?kick_keys[i]:i==7?PAD_KEY:i==8?LOAD_KEY:CLICK_KEY;void *d=(void*)(r+key*32);
@@ -215,15 +229,15 @@ static int registry(u32 model){
 #endif
  }return 1;
 }
-/* R4 (owner: Syncussion crash/init after reload): KNOBS lives in RAM that a
+/* R4 (Syncussion crash/init after reload): KNOBS lives in RAM that a
  * reset can preserve, but native handles (counter 30000088, only increasing)
  * and the native heap restart at boot. An entry whose handle was not yet
  * issued in this boot is from an earlier one and would alias a new pad, as
  * its pointers would alias reused heap blocks: all of it is dropped then (as
  * a magic mismatch; nothing is freed, that heap is gone). Stateless: nothing
  * is written while the table is current. */
-static void init(void){
- /* R6.3 (owner 7 Nov, engine switch silent/crash): the R4 rule "an entry whose
+KX void init(void){
+ /* R6.3 (7 Nov, engine switch silent/crash): the R4 rule "an entry whose
   * handle was not yet issued is stale -> wipe the whole table" is gone. The
   * device log showed the table wiped mid-session, and this RAM is cleared at
   * every boot anyway (verified 7 Nov), so only a missing magic means stale. */
@@ -248,7 +262,7 @@ static SyncAttack *sync_attack(int create){
  zero(s,sizeof(*s));s->magic=SYNC_ATTACK_MAGIC;
  __asm__ volatile("dsb" ::: "memory");KNOBS->reserved[0]=(u32)s;return s;
 }
-static u32 attack_value(KickKnob *e){SyncAttack *s=sync_attack(0);return s?s->values[e-KNOBS->entries]:0;}
+KX u32 attack_value(KickKnob *e){SyncAttack *s=sync_attack(0);return s?s->values[e-KNOBS->entries]:0;}
 #endif
 /* Native Save/Undo copies have new handles. Keep their frozen sound settings
  * outside the live 128-slot audio mailbox, until the native cell is destroyed. */
@@ -268,7 +282,7 @@ static __attribute__((noinline,section(".pad3"))) KickKnob *existing(u32 handle)
  if(KNOBS->magic==KNOBS_MAGIC)for(u32 i=0;i<128;i++){KickKnob *e=&KNOBS->entries[i];if(e->sequence&&e->handle==handle)return e;}
  return 0;
 }
-static __attribute__((noinline,section(".kitlock"))) KickKnob *drum_saved(u32 handle,u32 *click,u32 *attack){
+static __attribute__((noinline)) KickKnob *drum_saved(u32 handle,u32 *click,u32 *attack){ /* exp19: out of the full .kitlock cave */
  KickKnob *e=existing(handle);
  if(e){*click=CLICKS[e-KNOBS->entries];*attack=0;
 #ifdef BENTO_SYNCUSSION
@@ -278,9 +292,9 @@ static __attribute__((noinline,section(".kitlock"))) KickKnob *drum_saved(u32 ha
  }
  DrumCopy *s=drum_copy(handle);if(!s)return 0;*click=s->click;*attack=s->attack;return &s->knob;
 }
-static KickKnob *entry(u32 handle,u32 model);
+KX KickKnob *entry(u32 handle,u32 model);
 static void knob_clear(KickKnob *e);
-/* R4 (owner: sounds return to init as soon as a project is saved): a native
+/* R4 (sounds return to init as soon as a project is saved): a native
  * copy that becomes the playing cell has a new handle, and M7 plays defaults
  * for a handle without a KNOBS entry. The copy also gets a live entry (filled
  * from its snapshot by entry/drum_copy_restore), but only in a free slot,
@@ -289,7 +303,7 @@ static __attribute__((noinline,section(".bankentry"))) void copy_mirror(DrumCopy
  if(existing(s->knob.handle))return;
  for(u32 i=0;i<128;i++)if(!KNOBS->entries[i].sequence){entry(s->knob.handle,MOD_ENGINE(s->knob.reserved));return;}
 }
-/* P168 exp3 (owner: settings gone after save / power cycle / load). The device
+/* P168 exp3 (settings gone after save / power cycle / load). The device
  * never writes or plays the nodes a project file was read into: the worker
  * reads the file into its load store, the model gets a COPY of that store
  * (native 0812D68E, completion 0813EF04), and Save writes another copy
@@ -368,7 +382,7 @@ static __attribute__((noinline,section(".stepstrings"))) void drum_copy_restore(
  if(s->attack){SyncAttack *a=sync_attack(1);if(a)a->values[e-KNOBS->entries]=(u8)s->attack;}
 #endif
 }
-static KickKnob *entry(u32 handle,u32 model){
+KX KickKnob *entry(u32 handle,u32 model){
  KickKnob *chosen=0;u32 age=0;
  for(u32 i=0;i<128;i++){KickKnob *e=&KNOBS->entries[i];if(e->sequence && e->handle==handle){if(MOD_ENGINE(e->reserved)==model)return e;chosen=e;break;}if(!e->sequence && !chosen)chosen=e;}
  if(!chosen)for(u32 i=0;i<128;i++){KickKnob *e=&KNOBS->entries[i];u32 a=KNOBS->serial-e->sequence;if(!chosen || a>age){age=a;chosen=e;}}
@@ -385,7 +399,7 @@ static KickKnob *entry(u32 handle,u32 model){
  drum_copy_restore(chosen,model);
  __asm__ volatile("dsb" ::: "memory");chosen->sequence=serial;KNOBS->serial=serial;return chosen;
 }
-static void update(KickKnob *e,u32 index,u32 value){
+KX void update(KickKnob *e,u32 index,u32 value){
 #ifdef BENTO_SYNCUSSION
  SyncAttack *s=index==8?sync_attack(1):0;if(index==8&&!s)return;
 #endif
@@ -410,10 +424,11 @@ __attribute__((noinline,section(".stepstrings"))) int drum_motion_range(u32 hand
  if(tag&&tag!=model)return 0;
  *low=mod_low(model,(u32)j);return mod_span(model,(u32)j);
 }
-static __attribute__((noinline,section(".stepstrings"))) u32 motion_value(KickKnob *e,u32 key,u32 base){
+KX __attribute__((noinline,section(".stepstrings"))) u32 motion_value(KickKnob *e,u32 key,u32 base){
  extern int motion_capture_get(void*,u32,void*);u32 value,handle=e->handle;
  return motion_capture_get(&handle,key,&value)?value:base;
 }
+#if BENTO_FW<168 /* exp54: 1.6.8 = tools/ext/port/drumsyn.c (OVL_DSY) */
 static u32 pad(void *v){u32 n=0;ui_get((u8*)v+0x87bc,0x73,&n);return n<16?n:0;}
 static void rows(void *v,int custom){
  u32 handle=W(v,0x87bc);u32 model=custom?kick_ui_supported(v):0;
@@ -430,7 +445,12 @@ static void rows(void *v,int custom){
 #ifdef BENTO_SYNCUSSION
 static const unsigned short panel_hidden[]={0x7f30,0x7e60,0x8000,0x803c,0x8078,0x715c,0x710c,0x8284,0x8244,0x8204,0x8194,0x8124};
 #endif
+#endif
 __attribute__((used,retain)) void kick_ui_before(void *v){
+#if BENTO_FW>=168
+ kit_seq_bind(v);init();ext_pg(32,(u32)v,0,0,0); /* exp54: the drum synth page (OVL_DSY) */
+}
+#else
 #ifdef BENTO_DRUM_DIAG
  init(); /* a stale reset clears the log pointer: run it first */
  {DiagLog *d=diag_log(1);u32 h=W(v,0x87bc),m=kick_ui_supported(v),o=h^(m<<24)^((u32)v<<4);if(d&&d->last_o!=o){d->last_o=o;KickKnob *x=existing(h);diag(4,(u32)v,h,m|(B(MODEL,0x12c)<<8)|(B(v,0x87cc)<<16),(x?MOD_ENGINE(x->reserved):0xffu)|(diag_slot(h)<<8));}}
@@ -446,7 +466,7 @@ __attribute__((used,retain)) void kick_ui_before(void *v){
   for(u32 i=0;i<12;i++)B(v,panel_hidden[i]+0x30)=(U->wave>>(8+i))&1u;
   extern void drum_panel_cancel_touch(void);drum_panel_cancel_touch();
  }
- u32 keep=U->active&0x200u;if(!panel_model(model)||model==15)keep=0;
+ u32 keep=0;
  if(model&&(U->active>>16)!=model)U->active=0;
 #else
  u32 keep=0;
@@ -454,7 +474,7 @@ __attribute__((used,retain)) void kick_ui_before(void *v){
  int active=model && registry(model);
  if(active){
   if(!U->active || U->view!=(u32)v){
-   U->view=(u32)v;U->active=1u|(model<<16)|keep;U->third=B(v,0x4828+0x30);U->wave=B(v,0x71c0+0x30);
+   U->view=(u32)v;U->active=1u|(model<<16)|keep|(pg_drum_header(-1)<<8); /* exp10: first open = synth, then the last choice */U->third=B(v,0x4828+0x30);U->wave=B(v,0x71c0+0x30);
 #ifdef BENTO_SYNCUSSION
    for(u32 i=0;i<12;i++)U->wave|=(u32)(B(v,panel_hidden[i]+0x30)!=0)<<(8+i);
 #endif
@@ -484,11 +504,14 @@ __attribute__((used,retain)) void kick_ui_before(void *v){
  if(W(title,8)!=50||W(title,16)!=216){int r[4]={6,50,318,216};FN(W((void*)W(title,0),0x20),void(*)(void*,void*))(title,r);}
  NFN(0x0817e85e,void(*)(void*,const char*))(title,"Filename");}
 }
+#endif
+#if BENTO_FW<168
 static __attribute__((section(".pad2"))) void text_value(void *bar,u32 index,u32 value,int percent){
  char text[16];u32 at=0;if(value>=1000)text[at++]='0'+value/1000%10;if(value>=100)text[at++]='0'+value/100%10;if(value>=10)text[at++]='0'+value/10%10;text[at++]='0'+value%10;
  if(percent)text[at++]='%';else{text[at++]=' ';text[at++]='H';text[at++]='z';}text[at]=0;
  NFN(0x08170656,void(*)(void*,u32,const char*))(bar,index,text);
 }
+#endif
 #ifdef BENTO_SYNCUSSION
 __attribute__((used,retain)) int drum_panel(void *bar,u32 *values){
  if(!U->active||!U->view)return 0;void *v=(void*)U->view;
@@ -503,15 +526,16 @@ __attribute__((used,retain)) int drum_panel(void *bar,u32 *values){
 }
 /* R6.4: the engine row, if the drum screen is up (direct touch routing). */
 void *drum_panel_row(void){void *b=U->view?(u8*)U->view+0x4828:0;return b&&drum_panel(b,0)==2?b:0;}
+#if BENTO_FW<168
 const char *drum_panel_label(u32 model,u32 index){return index==7?click_name:index==8?attack_name:label(model,index);} /* run 15: 8 = Metal's Attack column */
 int kick_ui_event(void*,const void*);
 static __attribute__((noinline,section(".panel"))) void panel_layout(void *v){
  for(u32 row=0;row<3;row++)if(W((u8*)v+0x38+row*0x23f8,0)!=0x081b2838u)return;
  for(u32 row=0;row<3;row++){
   void *bar=(u8*)v+0x38+row*0x23f8;
-  /* Mix takes the switch row's place at its full height (owner). */
+  /* Mix takes the switch row's place at its full height. */
   int r[4]={6,row==0?49:row==1?407:382,1268,row==0?333:row==1?73:90}; /* R6.5: Mix strip at the native header strip position (top, 73 px) */
-  B(bar,0x30)=row==0?0:row==1?!panel_mix():panel_mix();
+  B(bar,0x30)=(u8)(row&&(row==1)==panel_strip()); /* exp10: the Mix row is the header; a held step's strip takes its place */
   if(W(bar,8)!=(u32)r[1]||W(bar,16)!=(u32)r[3])
    FN(W((void*)W(bar,0),0x20),void(*)(void*,void*))(bar,r);
  }
@@ -520,45 +544,63 @@ static __attribute__((noinline,section(".panel"))) void panel_layout(void *v){
   int r[4]={6,8,780,39};
   FN(W((void*)W(title,0),0x20),void(*)(void*,void*))(title,r);
  }
- void *group=(void*)W((u8*)v+0x38,0x2c);
- if(group&&W(group,0x204)==3){
-  u32 selected=panel_mix()?1u:panel_engine_row()?2u:0u;
-  if(W(group,0x39c)!=selected)NFN(0x08170c86,void(*)(void*,u32))(group,selected);
-  void *bar=(u8*)v+0x38+selected*0x23f8,*box=(u8*)group+0x208;
-  if(W(box,8)!=W(bar,8)||W(box,16)!=W(bar,16)){
-   int r[4]={(int)W(bar,4),(int)W(bar,8),(int)W(bar,12),(int)W(bar,16)};
-   FN(W((void*)W(box,0),0x20),void(*)(void*,void*))(box,r);
-  }
- }
+ drum_panel_focus_fix();
 }
 /* R6.3: the native control group moves its white box to the row a finger
  * touches; the engine row is not a focus area, so it goes straight back. */
 __attribute__((noinline)) void drum_panel_focus_fix(void){
  void *v=(void*)U->view;if(!v||U->magic!=0x3756494bu||B(MODEL,0x12c)!=8)return;
  void *group=(void*)W((u8*)v+0x38,0x2c);if(!group||W(group,0x204)!=3)return;
+ /* exp10: the Mix row is the header; a held step's strip (row 2) takes its place while the synth row is active. */
+ for(u32 row=0;row<3;row++){u8 *b=(u8*)v+0x38+row*0x23f8,hide=(u8)(row&&(row==1)==panel_strip());if(B(b,0x30)!=hide){B(b,0x30)=hide;B(v,0x31)=1;}}
  u32 want=panel_mix()?1u:panel_engine_row()?2u:0u;
  if(W(group,0x39c)!=want){NFN(0x08170c86,void(*)(void*,u32))(group,want);B(v,0x31)=1;}
- /* R6.5 (owner: a full-width rectangle above the footer after touching the
-  * lower third): a native release shrinks the focus box (+208) to a 70 px strip
-  * at the bottom; keep it on the whole selected row. */
- void *box=(u8*)group+0x208,*bar=(u8*)v+0x38+want*0x23f8;
- if(W(box,8)!=W(bar,8)||W(box,16)!=W(bar,16)||W(box,4)!=W(bar,4)||W(box,12)!=W(bar,12)){
-  int r[4]={(int)W(bar,4),(int)W(bar,8),(int)W(bar,12),(int)W(bar,16)};
+ /* exp10 (drum_mix.png): the active header gets open-sided white lines (the SectionGroup draws its box +208 as
+  * lines, playground_ui.c sg_children); the synth body has none (box hidden with 1, which no other rule changes). The
+  * header labels are dimmed while the synth row is active. R6.5: the box covers the whole selected row. */
+ u8 *box=(u8*)group+0x208;void *bar=(u8*)v+0x38+want*0x23f8;
+ if(!want)B(box,0x30)=1;else if(B(box,0x30)==1)B(box,0x30)=0;
+ int r[4]={(int)W(bar,4),(int)W(bar,8)-(want==1?4:0),(int)W(bar,12),(int)W(bar,16)}; /* header lines at y 4 and 76 (the device cuts rows 0-3, fxv_ui.c) */
+ if(W(box,8)!=(u32)r[1]||W(box,16)!=(u32)r[3]||W(box,4)!=(u32)r[0]||W(box,12)!=(u32)r[2]){
   FN(W((void*)W(box,0),0x20),void(*)(void*,void*))(box,r);B(v,0x31)=1;}
+ u8 *mix=(u8*)v+0x2430;u8 ink=want==1?0xf2u:UI_LABEL;
+ /* exp20 (the screen tears while a Snare sounds, since exp10 - the build this loop came in): the loop compared
+    our colour with what the label holds NOW and asked for a repaint of the whole header on every difference. Whenever
+    the native bar puts its own colour back on a label (it restyles a slot whose value it refreshes), that became a
+    repaint on every UI tick. The colour is still corrected, but a repaint is asked only when OUR choice changed
+    (drum_ink_state = the choice last applied); a label the native code restyled is picked up by the next normal
+    paint. */
+ u32 now=want==1?2u:1u,changed=0;
+ for(u32 k=0;k<8;k++)for(u32 j=0;j<2;j++){u8 *l=mix+0x38+k*0x468+(j?0x3c8:0xa8);if(B(l,0x53)!=ink){B(l,0x53)=ink;B(l,0x5c)=1;changed=1;}}
+ {extern u32 drum_ink_state(int);if(changed&&drum_ink_state(-1)!=now)B(mix,0x31)=1;drum_ink_state((int)now);}
 }
 __attribute__((section(".pad2"))) int drum_panel_rows(u32 code,u32 index){
  if((code!=0xaf&&code!=0xb0)||(index!=1&&index!=8)||!panel_visible())return 0;
  if(code==0xb0)return 1;
  if(!panel_mix()&&kit_seq_holding()){kit_seq_step_focus(index==1);return 1;}
- /* R6.3 (owner): only the fader rectangle exists; Up/Down no longer focus the engine row. */
- U->active&=~0x200u;
+ /* exp10: Up = the Mix header, Down = the synth body; the choice is remembered (pg_drum_header). */
+ u32 mix=index==1;if(mix!=panel_mix()){kit_seq_step_focus(0);U->active=(U->active&~256u)|(mix<<8);pg_drum_header((int)mix);}
+ {extern void drum_panel_cancel_touch(void);drum_panel_cancel_touch();}
  void *v=(void*)U->view;panel_layout(v);
  B(v,0x31)=1;B(v,0x38+0x31)=1;B(v,0x4828+0x31)=1;B((void*)0x30034d48u,NOFF_ROOT_LAYOUT)=1;
  return 1;
 }
+#else
+/* exp54: the focus box, Up / Down and the layout are in OVL_DSY (tools/ext/port/drumsyn.c) */
+void drum_panel_focus_fix(void){void *v=(void*)U->view;if(!v||U->magic!=0x3756494bu||B(MODEL,0x12c)!=8)return;ext_pg(35,0,0,0,0);}
+__attribute__((section(".pad2"))) int drum_panel_rows(u32 code,u32 index){
+ if((code!=0xaf&&code!=0xb0)||(index!=1&&index!=8)||!panel_visible())return 0;
+ if(code==0xb0)return 1;
+ ext_pg(36,code,index,0,0);return 1;
+}
+#endif
 #endif
 __attribute__((used,retain)) void kick_ui_after(void *v){
  if(!U->active || U->view!=(u32)v){kit_seq_after(v);return;}
+#if BENTO_FW>=168
+ if(!ext_pg(37,(u32)v,0,0,0))kit_seq_after(v); /* exp54: title, encoders, layout (OVL_DSY); it ends with kit_seq_after itself */
+}
+#else
  u32 model=kick_ui_supported(v);if(!model)return;
  KickKnob *e=entry(W(v,0x87bc),model);void *bar=(u8*)v+0x38;
 #ifdef BENTO_SYNCUSSION
@@ -613,13 +655,14 @@ __attribute__((used,retain)) void kick_ui_after(void *v){
  NFN(0x081689f8,void(*)(void*,u32,u32,u32,u32))((u8*)v+0x710c,0,e->values[1]*10,0,0);
  kit_seq_after(v);
 }
+#endif
 __attribute__((used,retain)) int kick_ui_event(void *v,const void *event){
  if(kit_seq_event(v,(void*)event))return 1;
-#ifdef BENTO_SYNCUSSION
- if(drum_panel_navigation(MODEL,(void*)event))return 1;
-#endif
- if(H(event,0)!=0xcf)return 0;
+ if(H(event,0)!=EV171(0xcf))return 0;
  u32 model=kick_ui_supported(v);if(!model)return 0;
+#if BENTO_FW>=168
+ init();return ext_pg(38,(u32)v,(u32)event,model,0); /* exp54: knob, Pad and Engine turns (OVL_DSY) */
+#else
  u32 key=W(event,8);int value=(int)W(event,12);init();
  for(u32 i=0;i<8;i++)if(key==(i==7?CLICK_KEY:kick_keys[i])){
 #ifdef BENTO_SYNCUSSION
@@ -650,6 +693,7 @@ __attribute__((used,retain)) int kick_ui_event(void *v,const void *event){
 #endif
  if((u32)value!=model_slot(model)||drum_stale(v)){u32 cell=W(v,0x87bc);DIAG(5,cell,model,(u32)value,pad(v));if(!drum_assign(pad(v),&cell,(u32)value))NFN(0x08104c00,void(*)(const char*))("Drum: assign failed");NFN(0x08152144,void(*)(void*))(v);}return 1;}
  return 0;
+#endif
 }
 int kick_base_value(void *v,u32 key,int *value){
  u32 model=kick_ui_supported(v);
@@ -667,6 +711,19 @@ int kick_base_value(void *v,u32 key,int *value){
  }
  return ui_get((u8*)v+0x87bc,key,value);
 }
+/* exp15 (drum synth parameters as macro targets). A macro target on a drum synth knob is the pad's cell
+ * (the slot's node) with the knob key; its value lives in our KNOBS entry, not in a native property, so the macro
+ * reads and writes it here (set: the same clamp and update as a knob turn on the drum page). */
+int drum_macro_value(u32 handle,u32 key,int *value,int set){
+ KickKnob *e=existing(handle);if(!e||!value)return 0;u32 model=MOD_ENGINE(e->reserved);
+ for(u32 i=0;i<7;i++)if(key==kick_keys[i]){
+  if(i>=drum_count(model))return 0;
+  if(!set){*value=(int)e->values[i];return 1;}
+  int lo=i==0&&drum_family(model)==1?25:0,hi=i==0&&drum_family(model)==1?180:100,v=*value;if(v<lo)v=lo;if(v>hi)v=hi;
+  update(e,i,(u32)v);return 1;
+ }
+ return 0;
+}
 /* Versioned attributes on the pad's existing params element. They do not
  * consume native automation lanes or change any original property value. */
 static const char *const attrs[7]={"bento_kick_v1_tune","bento_kick_v1_decay","bento_kick_v1_tone","bento_kick_v1_impact","bento_kick_v1_sweep","bento_kick_v1_sweep_decay","bento_kick_v1_dirt"};
@@ -675,7 +732,7 @@ static void analog_load(void *node,void *object);
 extern void macro_save(void*,void*);extern void macro_load(void*,void*);extern int macro_increment(void*,int);
 __attribute__((used,retain)) void kick_ui_save(void *object,void *params){
  macro_save(object,params); /* P27 */
-#if BENTO_FW==168
+#if BENTO_FW>=168
  {extern void xy_save(void*,void*) __attribute__((weak));if(xy_save)xy_save(object,params);} /* P168 exp8: XY send state on the Master track */
 #endif
  if(object && params && B(object,4)==18){analog_save(object,params);return;}
@@ -693,7 +750,7 @@ __attribute__((used,retain)) void kick_ui_save(void *object,void *params){
 }
 __attribute__((used,retain)) void kick_ui_load(void *node,void *object){
  macro_load(node,object); /* P27 */
-#if BENTO_FW==168
+#if BENTO_FW>=168
  {extern void xy_load(void*,void*) __attribute__((weak));if(xy_load)xy_load(node,object);} /* P168 exp8 */
 #endif
  if(node && object && B(object,4)==18){analog_load(node,object);return;}
@@ -752,6 +809,7 @@ __attribute__((used,retain)) int kick_ui_increment(void *slot,int delta){
   for(u32 i=0;i<7;i++)if(key==kick_keys[i])synth=1;
   return synth?drum_turn(slot,delta):delta;
  }
+ {extern void motion_display_base(void*);motion_display_base(slot);} /* exp14: a turn starts from the stored value, not the shown Motion value */
  extern void motion_capture_begin(void*,int);motion_capture_begin(slot,0);
  delta=encoder_speed_delta(slot,delta);
  if(macro_increment(slot,delta))return 0; /* P27: macro strip owns the encoders */
@@ -836,17 +894,21 @@ __attribute__((used,retain)) u32 mod_edit(void *model,void *event){
  return NFN(0x08133388,u32(*)(void*,void*))(model,event);
 }
 
-/* A1 "Analog": a native Wavetable track (type 18) whose WT1/WT2 play analog
- * oscillators on M7. The track's handle gets a KickKnob entry with engine 13;
- * values[0] is Sync (0 off). It is created from the native instrument menu
- * (action 1052 in the free ninth cell) and saved on the track's params as
- * bento_analog / bento_analog_sync / bento_analog_glide (values[1], 0..100).
- * Stock firmware sees a Wavetable track. */
+/* A1 / exp9 "Analog" oscillators on native Wavetable tracks (type 18).
+ * exp9 (16 Nov): Analog is a Type per oscillator (Wavetable / Analog),
+ * as in romanjeff/bento_enhanced BE4.40 (GPL-3.0; idea and page layout, no code
+ * copied here); the separate "Virtual Analog" instrument menu entry is gone.
+ * The track's handle gets a KickKnob entry with engine 13: values[0] Sync
+ * (0 off), values[1] Glide 0..100, values[2] the oscillators that stay
+ * WAVETABLE (bit0 OSC1, bit1 OSC2; 0 = both Analog, as every A1 track saved
+ * before exp9). Saved on the track's params as bento_analog /
+ * bento_analog_sync / bento_analog_glide and bento_analog_osc (the Analog
+ * oscillators, 0..3; missing = 3). Stock firmware sees a Wavetable track. */
 #define ANALOG 13u
-#define ANALOG_ACTION 0x1052u
 void analog_registry(void);
-const char analog_label[] __attribute__((used,retain))="Analog";
+const char analog_label[] __attribute__((used,retain))="Virtual Analog"; /* run 21 item 11b: both oscillators Analog read "Virtual Analog" */
 static KickKnob *analog_entry(u32 handle){KickKnob *e=existing(handle);return e && MOD_ENGINE(e->reserved)==ANALOG?e:0;}
+static u32 analog_mask(KickKnob *e){return e?(~(u32)e->values[2])&3u:0;} /* the Analog oscillators */
 static __attribute__((noinline,section(".stepdraw"))) void knob_clear(KickKnob *e){
  u32 serial=(KNOBS->serial+2u)&~1u;if(!serial)serial=2;
  e->sequence=serial|1u;__asm__ volatile("dsb" ::: "memory");e->handle=0;e->reserved=0;
@@ -854,12 +916,18 @@ static __attribute__((noinline,section(".stepdraw"))) void knob_clear(KickKnob *
 }
 static void analog_clear(u32 handle){KickKnob *e=analog_entry(handle);if(e)knob_clear(e);}
 static void analog_mark(u32 handle,u32 sync){if(!handle)return;init();KickKnob *e=entry(handle,ANALOG);if(e->values[0]!=(sync?1:0))update(e,0,sync?1:0);}
-__attribute__((used,retain)) int analog_track(u32 handle){return analog_entry(handle)!=0;}
+__attribute__((used,retain)) int analog_track(u32 handle){return analog_mask(analog_entry(handle))==3u;} /* both oscillators Analog */
+static void analog_types(u32 handle,u32 mask){
+ if(!handle)return;KickKnob *e=analog_entry(handle);
+ if(!e){if(!mask)return;analog_mark(handle,0);e=analog_entry(handle);if(!e)return;}
+ u32 v=(~mask)&3u;if(e->values[2]!=v)update(e,2,v);
+}
 static void analog_save(void *object,void *params){
  u32 click,attack;KickKnob *e=drum_saved(W(object,0x10),&click,&attack);if(!e||MOD_ENGINE(e->reserved)!=ANALOG)return;
  void *a=NFN(0x08109cdc,void*(*)(void*,const char*))(params,"bento_analog");if(a)NFN(0x0810958e,void(*)(void*,u32))(a,1);
  a=NFN(0x08109cdc,void*(*)(void*,const char*))(params,"bento_analog_sync");if(a)NFN(0x0810958e,void(*)(void*,u32))(a,e->values[0]);
  a=NFN(0x08109cdc,void*(*)(void*,const char*))(params,"bento_analog_glide");if(a)NFN(0x0810958e,void(*)(void*,u32))(a,e->values[1]);
+ a=NFN(0x08109cdc,void*(*)(void*,const char*))(params,"bento_analog_osc");if(a)NFN(0x0810958e,void(*)(void*,u32))(a,analog_mask(e));
 }
 static void analog_load(void *node,void *object){
  u32 handle=W(object,0x10);if(!handle)return;init();
@@ -871,25 +939,19 @@ static void analog_load(void *node,void *object){
  analog_mark(handle,sync);
  u32 glide=0;a=NFN(0x08109c64,void*(*)(void*,const char*))(params,"bento_analog_glide");if(a && NFN(0x08109566,int(*)(void*,void*))(a,&glide))glide=0;
  if(glide>100)glide=100;KickKnob *e=analog_entry(handle);if(e && e->values[1]!=glide)update(e,1,glide);
+ u32 osc=3;a=NFN(0x08109c64,void*(*)(void*,const char*))(params,"bento_analog_osc");if(a && NFN(0x08109566,int(*)(void*,void*))(a,&osc))osc=3;
+ if(e){u32 v=(~osc)&3u;if(e->values[2]!=v)update(e,2,v);} /* pre-exp9 projects: both Analog */
 }
 #define current_track ui_current_track
 __attribute__((weak,noinline,section(".text.sls"))) u32 ui_current_track(void){u32 t=0;return ui_owner(&t)?t:0;}
-/* Instrument menu handler (view vtable 0819E52C, native 0814ECD4). */
+/* Instrument menu handler (view vtable 0819E52C, native 0814ECD4): choosing
+ * Wavetable again starts with two Wavetable oscillators (exp9: no menu entry). */
 __attribute__((used,retain)) u32 analog_menu_event(void *view,void *event){
- u32 code=H(event,0);
- if(code==ANALOG_ACTION){
-  /* Same as the native Wavetable action (0814EF4E), then mark the track. */
-  u32 index=0;ui_get((void*)0x30030164u,0x131,&index);
-  u32 ev[5]={0x42,0,6,index,0};NFN(0x0816fc34,void(*)(void*,void*))(view,ev);
-  u32 t=current_track();if(t && ui_type(&t)==18){analog_registry();analog_mark(t,0);}
-  u32 nav[5]={0x16,0,0,0,0};NFN(0x0816fc34,void(*)(void*,void*))(view,nav);
-  ui_commit();return 0;
- }
- if(code==NUI(0x102a)){u32 t=current_track();if(t)analog_clear(t);}
+ if(H(event,0)==NUI(0x102a)){u32 t=current_track();if(t)analog_clear(t);}
  return NFN(0x0814ecd4,u32(*)(void*,void*))(view,event);
 }
 
-/* D1: drum synths without files to copy (owner, 2026-10-24).
+/* D1: drum synths without files to copy (2026-10-24).
  * The firmware writes the five synth marker WAVs itself (only when missing)
  * and loads one onto the pad through the native "file onto pad" function the
  * recorder uses (08139DE0: model, track index, &cell or &0, pad, path, 0).
@@ -903,7 +965,7 @@ static const char drum_label[]="Drum Synth";
 static const char drum_dir[]="Drum Synths";
 __attribute__((used)) const char *const drum_files[]={"Kick.wav","Snare.wav","HiHat.wav","Clap.wav","Tom.wav"
 #ifdef BENTO_SYNCUSSION
- ,"Metal.wav" /* R6.6 (owner: browser showed Syncussion); run 14: "Syncussion Melodic.wav" retired */
+ ,"Metal.wav" /* R6.6 (browser showed Syncussion); run 14: "Syncussion Melodic.wav" retired */
 #endif
 };
 static u32 drum_frames(u32 engine){return engine>=5?144023u+2u*engine:144019u+2u*engine;}
@@ -911,7 +973,7 @@ static void fs_zero(u32 *f){for(u32 i=0;i<22;i++)f[i]=0;}
 static int fs_write(void *f,const void *data,u32 n){u32 done=0;return !NFN(0x08120604,u32(*)(void*,const void*,u32,u32*))(f,data,n,&done)&&done==n;}
 
 #ifdef BENTO_DRUM_DIAG
-/* Diagnostic build only (owner 7 Nov: drum crash / engine switch). A ring of
+/* Diagnostic build only (7 Nov: drum crash / engine switch). A ring of
  * short lines on the native heap, rewritten to SD "Drum Synths/diag.txt" after
  * every event, so the last lines survive a crash. Title shows the live state. */
 static __attribute__((noinline,section(".kitinput"))) void diag_resume(DiagLog *d){
@@ -942,7 +1004,7 @@ static __attribute__((noinline,section(".stepui"))) void diag(u32 tag,u32 a,u32 
  u32 file[22];fs_zero(file);if(NFN(0x08120148,u32(*)(void*,const char*,u32))(file,fs,10))return;
  fs_write(file,d,sizeof(*d));NFN(0x08120974,u32(*)(void*))(file);
 }
-static __attribute__((noinline,section(".kitlock"))) u32 diag_slot(u32 handle){
+static __attribute__((noinline)) u32 diag_slot(u32 handle){ /* exp19: out of the full .kitlock cave */
  for(u32 i=0;i<16;i++){u32 a=0x24042010u+i*0xecu;if(W((void*)a,0)&&W((void*)a,4)==handle)return 1;}return 0;
 }
 #endif
@@ -959,7 +1021,7 @@ static void ui_watchdog_main(void){volatile u32 *w=(volatile u32*)0x3000f624u;w[
 /* An existing file must be exactly our marker; a missing or altered one is
  * (re)written. Only our reserved "Drum Synths/<engine>.wav" names reach this:
  * the UI picks the page by that name, so a changed copy otherwise shows the
- * engine page but plays as a silent sample and refuses selection (owner). */
+ * engine page but plays as a silent sample and refuses selection. */
 __attribute__((used,retain)) int drum_ensure(const char *path,u32 frames){
  u32 file[22],h[11];u8 buffer[512];drum_header(h,frames);fs_zero(file);
  if(!NFN(0x08120148,u32(*)(void*,const char*,u32))(file,path,1)){
@@ -992,7 +1054,10 @@ __attribute__((used,retain)) int drum_assign(u32 pad,u32 *cell,u32 engine){
  if(!NFN(0x08133960,int(*)(void*,u32,u32*))(MODEL,index,&track)||!track)return 0;
  u32 type=ui_type(&track);
  if(type!=14)return 0; /* run 14: one-shot tracks only (melodic Syncussion retired) */
- u32 target=cell&&*cell?*cell:drum_cell(track,pad);
+ /* exp28 (coordinator, verified cause of "the first insert does nothing"): the pad editor's handle (W(v,0x87BC)) can
+    name a cell that a cut or unload removed; stock 0813B514 then skips the load silently. Use it only while it is still
+    a live child of the track, otherwise the pad's current cell. */
+ u32 target=drum_cell(track,pad);if(cell&&*cell){u32 c=0;for(u32 i=0;i<128&&ui_child(&track,i,&c);i++)if(c==*cell){target=c;break;}}
  /* exp7: the file thread verifies every carrier once per boot; until it has (posted/running), no card work here */
  u32 card=CARD->install;if(card==1||card==2||(card!=3&&!drum_ensure(fs,drum_frames(engine))))return 0;
  DIAG(6,target,engine,pad,type);
@@ -1029,6 +1094,7 @@ static __attribute__((section(".steptext"))) void drum_action(void){
 __attribute__((used,retain)) int drum_menu_event(void *event){
  {extern int pg_launch_action(void*);if(pg_launch_action(event))return 1;} /* P168 exp3: Launch footer actions at the model event entry (called from analog_model_event) */
  u32 code=H(event,0);
+ if(code==NUI(0x1041u)||code==NUI(0x1042u)){extern void pg_double_event(void*);pg_double_event(event);return 0;} /* exp10: Double Seq copies automation; exp14: Double/Halve, one-shot pad cycles follow */
  if((code>=0xf0&&code<=0x100)||(code>=0x100c&&code<=0x100e)){drum_menus(drum_menu_mode());return 0;}
  if(code==DRUM_ACTION){drum_action();return 0;}
  return 0;
@@ -1057,9 +1123,38 @@ __attribute__((used,retain)) void card_poll(void){
  if(b->state==1)card_check(b);
  b->on_file=0;
 }
+/* exp26 (exp25 on hardware: the extension never loaded, no "ext:" line): the idle wait above is only reached when
+ * the file thread has no stream work, which the device apparently never has (the emulator's tests called card_poll
+ * directly). The file thread reports to the native watchdog (081082E8) before EVERY job (08112B78) and after every queue
+ * wait (08112BF6); both calls now go through file_tick, so the extension loader (and its hook 4) runs on every pass of
+ * the file thread's loop, between jobs, on the thread that owns the card. */
+__attribute__((used,retain)) void file_tick(void *watchdog){
+#if BENTO_FW>=168
+ {extern void ext_poll(void);ext_poll();} /* ext loader: once per boot, then hook 4 (port/ext_ui.c) */
+#endif
+ NFN(0x081082e8,void(*)(void*))(watchdog);
+}
+/* exp26 (crackle analysis: stock repaints the whole screen into the SDRAM frame buffer, and pages that
+ * follow live values - e.g. the Wavetable INST wave position - repaint on every frame; prime suspect for crackles and
+ * the Snare tearing through SDRAM/AXI contention with the M7): the app's frame paint (1.6.1 08163560: query 0816E010
+ * "anything to paint?" into two flags, then clear + paint all + swap) asks here. Sequencer pages (Steps/Seq/Euclid/
+ * Chord 27, piano roll 17, Launch 1E, Song/Scene 20/21) keep every repaint; on every other page at most one full
+ * repaint per 40 ms (25/s): a request sooner is kept (never dropped) and drawn by the first frame after the 40 ms, with
+ * the state of that moment. 240487E0 = time of the last repaint, 240487E4 = pending flags (K16 clears both at boot). */
+__attribute__((used,retain)) void paint_gate(void *root,u8 *f){
+ NFN(0x0816e010,void(*)(void*,u8*))(root,f);
+ volatile u32 *g=(volatile u32*)0x240487e0u;u32 now=W((void*)0x3001fe2cu,0),p=B((void*)0x30024b00u,0x12c),want=f[0]|(u32)f[1]<<1|g[1];
+ if(!want)return;
+ if(!(p==0x17u||p==0x27u||p==0x1eu||p==0x20u||p==0x21u)&&now-g[0]<40u){g[1]=want;f[0]=f[1]=0;return;}
+ f[0]=(u8)(want&1u);f[1]=(u8)(want>>1&1u);g[1]=0;g[0]=now;
+}
 /* The native call it replaces: xQueueReceive(queue, item, 10) of the idle file thread (08112BF0). */
 __attribute__((used,retain)) u32 card_idle_wait(void *queue,void *item,u32 ticks){
- card_poll();return NFN(0x0812236e,u32(*)(void*,void*,u32))(queue,item,ticks);
+ card_poll();
+#if BENTO_FW>=168
+ {extern int diag_flush_due(void);extern void bb_card(void);if(diag_flush_due())bb_card();} /* exp27: CPU Log lines every 60 s while idle (diag_ui.c) */
+#endif
+ return NFN(0x0812236e,u32(*)(void*,void*,u32))(queue,item,ticks);
 }
 __attribute__((used,retain,section(".steptext"))) void drum_menu_tick(void){
  /* Only once the native menus exist (built at boot by 081412EC). */
@@ -1090,16 +1185,27 @@ __attribute__((used,retain)) u32 drum_view_event(void *view,void *event){
 static int analog_pane(void *w,u32 *idx){
  u8 *p=(u8*)W(w,0x2c);if(!p||W(p,0)!=WAVE_VIEW)return 0;
  if((u8*)w==p+0x3550)*idx=0;else if((u8*)w==p+NOFF_SYNTH_KNOB2)*idx=1;else return 0;
- u32 t=current_track();return t&&ui_type(&t)==18&&analog_entry(t);
+ u32 t=current_track();return t&&ui_type(&t)==18&&(analog_mask(analog_entry(t))>>*idx&1u); /* exp9: this oscillator's Type */
 }
 static u32 wave_shape(void *w,u32 idx){
  u8 *p=(u8*)W(w,0x2c);
  u32 v=W(p,NOFF_SYNTH_VALUES+idx*4);return v>255?255:v;
 }
-/* Integer only (UI core code stays free of floating point). */
+/* Integer only (UI core code stays free of floating point). exp9 Waveform
+ * 0..255 (the M7 map, analog.h): 0..4 sine, ..44 sine > triangle, ..52
+ * triangle, ..90 triangle > saw, ..96 saw, ..176 saw > square, ..255 square
+ * narrows to an 8% pulse. The sine is drawn as two parabolas. */
 __attribute__((used,retain)) int analog_wave_value(u32 shape,u32 q){
- int blend=shape*2>256?256:(int)shape*2,width=512-(shape>128?(int)((shape-128)*3373/1000):0);
- int saw=(int)(q&1023)*2-1024,pulse=(int)(q&1023)<width?1024:-1024;return (saw*(256-blend)+pulse*blend)/256;
+ int x=(int)(q&1023),s=(int)(shape>255?255:shape);
+ int saw=x*2-1024,u=x<512?512-x:x-512; /* u: distance from the peak, 0..512 */
+ int tri=1024-u*4,sine=u<256?1024-u*u/64:(512-u)*(512-u)/64-1024;
+ if(s<=4)return sine;
+ if(s<44)return sine+(tri-sine)*(s-4)/40;
+ if(s<=52)return tri;
+ if(s<90)return tri+(saw-tri)*(s-52)/38;
+ if(s<=96)return saw;
+ int blend=s>=176?256:(s-96)*16/5,width=512-(s>176?(s-176)*5418/1000:0);
+ int pulse=x<width?1024:-1024;return (saw*(256-blend)+pulse*blend)/256;
 }
 static void wave_draw(void *w,u32 shape,u32 surface){
  int x=(int)W(w,4),y=(int)W(w,8),wd=(int)W(w,12),ht=(int)W(w,16);if(wd<40||ht<20)return;
@@ -1150,7 +1256,15 @@ __attribute__((used,retain)) void analog_wave_paint(void *w,void *ctx){
  * entry (081403EC) so the native model never stores the private key. */
 #define ANALOG_SYNC_KEY NKEY(0x1d1u)
 #define ANALOG_GLIDE_KEY NKEY(0x142u)
-static const char analog_sync_name[]="Sync",analog_glide_name[]="Glide",analog_shape_name[]="Shape";
+/* exp9 Type of OSC1 / OSC2 (Wavetable / Analog): keys BF and DD, empty after
+ * the native registry construction on 1.6.8 and unused elsewhere in the repo
+ * (romanjeff's keys 18B/1A4/132/1A7/1AB/1B7 are ours on 1.6.8: not used). */
+#define POSITION_TITLE 0x0818d5b8u
+#define ANALOG_TYPE1_KEY NKEY(0xbfu)
+#define ANALOG_TYPE2_KEY NKEY(0xddu)
+static const char analog_type_name[]="Type",analog_mixed_name[]="Wave/Pos";
+static const char *const analog_type_names[2]={"Wavetable","Analog"};
+static const char analog_sync_name[]="Sync",analog_glide_name[]="Glide",analog_shape_name[]="Waveform"; /* run 21 item 11a: the analog oscillator Position control reads "Waveform" (display only; keys unchanged) */
 static void analog_descriptor(u32 key,const char *name,u32 type,u32 hi){
  u32 r=*(volatile u32*)0x30031484u;if(!r)return;void *d=(void*)(r+key*32);
  if(H(d,0)==key && W(d,4)==(u32)name)return;
@@ -1159,14 +1273,45 @@ static void analog_descriptor(u32 key,const char *name,u32 type,u32 hi){
 }
 __attribute__((used,retain)) void analog_registry(void){
  analog_descriptor(ANALOG_SYNC_KEY,analog_sync_name,6,1);analog_descriptor(ANALOG_GLIDE_KEY,analog_glide_name,10,1000);
+ u32 r=*(volatile u32*)0x30031484u;if(!r)return;
+ for(u32 key=ANALOG_TYPE1_KEY;;key=ANALOG_TYPE2_KEY){
+  analog_descriptor(key,analog_type_name,7,0);void *d=(void*)(r+key*32);
+  if(W(d,4)==(u32)analog_type_name){W(d,8)=(u32)analog_type_names;W(d,12)=2;}
+  if(key==ANALOG_TYPE2_KEY)break;
+ }
+}
+static int analog_key(u32 key){return key==ANALOG_SYNC_KEY||key==ANALOG_GLIDE_KEY||key==ANALOG_TYPE1_KEY||key==ANALOG_TYPE2_KEY;}
+/* The Position control's name: Waveform when both oscillators are Analog. */
+static void analog_position_name(u32 mask){
+ u32 r=*(volatile u32*)0x30031484u;void *position=r?(void*)(r+0xc9*32):0;
+ if(!position || H(position,0)!=0xc9)return;u32 n=W(position,4);
+ if(n!=POSITION_TITLE && n!=(u32)analog_shape_name && n!=(u32)analog_mixed_name)return;
+ W(position,4)=mask==3?(u32)analog_shape_name:mask?(u32)analog_mixed_name:POSITION_TITLE;
 }
 __attribute__((used,retain)) int analog_get(u32 key,void *out){
- if((key!=ANALOG_SYNC_KEY && key!=ANALOG_GLIDE_KEY) || !out)return 0;analog_registry();
+ if(!analog_key(key) || !out)return 0;analog_registry();
  KickKnob *e=analog_entry(current_track());
- W(out,0)=!e?0:key==ANALOG_SYNC_KEY?(e->values[0]?1:0):(u32)e->values[1]*10;return 1;
+ W(out,0)=key==ANALOG_TYPE1_KEY?analog_mask(e)&1u:key==ANALOG_TYPE2_KEY?analog_mask(e)>>1:!e?0:key==ANALOG_SYNC_KEY?(e->values[0]?1:0):(u32)e->values[1]*10;return 1;
+}
+/* exp9: Analog Type / Glide / Sync edits (CF), private: the native model never stores these keys. */
+static __attribute__((noinline)) int analog_cf(void *event){
+u32 key=W(event,8);if(H(event,0)!=EV171(0xcf) || !analog_key(key))return 0;
+ u32 t=current_track();
+ if(t && ui_type(&t)==18 && (key==ANALOG_TYPE1_KEY||key==ANALOG_TYPE2_KEY)){
+  u32 bit=key==ANALOG_TYPE1_KEY?1u:2u,m=analog_mask(analog_entry(t));m=W(event,12)?m|bit:m&~bit;
+  analog_types(t,m);analog_position_name(m);ui_commit();return 1;
+ }
+ KickKnob *e=analog_entry(t);
+ if(!e && t && ui_type(&t)==18){analog_mark(t,0);e=analog_entry(t);if(e)update(e,2,3);} /* Glide / Sync set before any Analog oscillator */
+ if(e){
+  if(key==ANALOG_SYNC_KEY)analog_mark(t,W(event,12)?1:0);
+  else{int v=(int)W(event,12);if(v<0)v=0;if(v>1000)v=1000;u32 g=((u32)v+5)/10;if(e->values[1]!=g)update(e,1,g);}
+  ui_commit();
+ }
+ return 1;
 }
 __attribute__((used,retain,section(".text.bank1c"))) int analog_model_event(void *model,void *event){ /* R6.14: in a bank-1 cave */
- /* R6.10 (owner: Seq burger on the Proj page): native 0813430C opens the menu
+ /* R6.10 (Seq burger on the Proj page): native 0813430C opens the menu
     whose id is the event code (F0..100); set this page's burger right before. */
  if(event){unsigned c=*(volatile unsigned short*)event;if(c>=0xf0u&&c<=0x100u){extern void seq_nav_menus_tick(void);seq_nav_menus_tick();}}
  if(kit_seq_event(0,event))return 1;
@@ -1175,34 +1320,23 @@ __attribute__((used,retain,section(".text.bank1c"))) int analog_model_event(void
  extern int perf_ratchet_event(void*);if(perf_ratchet_event(event))return 1; /* R6.14 Ratchet amount (macro target) */
  extern int seq_nav_global(void*,void*);if(seq_nav_global(model,event))return 1;
  if(drum_menu_event(event))return 1;
- (void)model;u32 key=W(event,8);if(H(event,0)!=0xcf || (key!=ANALOG_SYNC_KEY && key!=ANALOG_GLIDE_KEY))return 0;
- u32 t=current_track();KickKnob *e=analog_entry(t);
- if(e){
-  if(key==ANALOG_SYNC_KEY)analog_mark(t,W(event,12)?1:0);
-  else{int v=(int)W(event,12);if(v<0)v=0;if(v>1000)v=1000;u32 g=((u32)v+5)/10;if(e->values[1]!=g)update(e,1,g);}
-  ui_commit();
- }
- return 1;
+ (void)model;return analog_cf(event);
 }
 /* A1 page details, applied when the native synth page builder (0815F52C)
  * copies its control-key table (memcpy at 0815F5AE granular, 0815F68E
  * wavetable). An Analog track gets Glide in WT1's empty fourth slot and Sync
  * in WT2's; Position reads "Shape". Text setters resolve the current track
  * when called, before or after this key copy; no cross-track text buffers. */
-#define POSITION_TITLE 0x0818d5b8u
 __attribute__((used,retain,section(".pad2"))) void analog_pane_text(void *widget,const char *text){
  u32 t=current_track();
- if(t&&analog_entry(t))text=(u32)text==0x0818cb94u?"Analog":"Saw > Square > Pulse";
+ if(t&&analog_track(t))text=(u32)text==0x0818cb94u?analog_label:"Sine > Saw > Pulse";
  NFN(0x0817e85e,void(*)(void*,const char*))(widget,text);
 }
+/* exp9: every Wavetable page row gets Type (fourth control) and, fifth,
+ * Glide (OSC1 row) / Sync (OSC2 row); they act on the Analog oscillators. */
 __attribute__((used,retain)) void analog_page_keys(unsigned short *dst,const unsigned short *src,u32 bytes,u32 wavetable){
  for(u32 i=0;i<bytes/2;i++)dst[i]=src[i];
- u32 t=wavetable?current_track():0;int analog=t && analog_entry(t);
- u32 r=*(volatile u32*)0x30031484u;void *position=r?(void*)(r+0xc9*32):0;
- if(analog){
-  analog_registry();dst[3]=ANALOG_GLIDE_KEY;dst[8+3]=ANALOG_SYNC_KEY;
-  if(position && H(position,0)==0xc9)W(position,4)=(u32)analog_shape_name;
- }else{
-  if(position && H(position,0)==0xc9 && W(position,4)==(u32)analog_shape_name)W(position,4)=POSITION_TITLE;
- }
+ u32 t=wavetable?current_track():0;
+ if(t){analog_registry();dst[3]=ANALOG_TYPE1_KEY;dst[4]=ANALOG_GLIDE_KEY;dst[8+3]=ANALOG_TYPE2_KEY;dst[8+4]=ANALOG_SYNC_KEY;}
+ analog_position_name(t?analog_mask(analog_entry(t)):0);
 }

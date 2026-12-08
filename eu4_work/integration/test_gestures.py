@@ -1,4 +1,4 @@
-"""R6 TRACKS single press (owner spec): on the Tracks page a short TRACKS press opens
+"""R6 TRACKS single press (spec): on the Tracks page a short TRACKS press opens
 Track FX; from any other page TRACKS stays native. Native page construction is tested separately."""
 import sys as _s,pathlib as _p;_s.path.insert(0,str(next(p for p in _p.Path(__file__).resolve().parents if (p/'eu4_work/integration/native_ids.py').exists())/'eu4_work/integration'));import native_ids as N # 1.6.8 port: version-dependent native offsets
 import unittest
@@ -60,7 +60,7 @@ class Tests(unittest.TestCase):
   p.root(0x17,[],0);p.press(10,6000) # native INST opens the instrument at its first tab
   p.root(0x09,GRAIN,0);p.tick(6100);self.assertEqual(p.taps,[0xee,0xee])
  def test_mixer_cycle_is_level_track_pan_delay_reverb_on_the_mixer_page(self):
-  # R6.4 (owner): Track is an overlay on the Mixer page; MIXER cycles in place.
+  # R6.4: Track is an overlay on the Mixer page; MIXER cycles in place.
   p=Tabs()
   for lit,want in ((0,0x1087),(1,N.NUI(0x109)),(2,N.NUI(0x10a)),(3,N.NUI(0x10b)),(4,N.NUI(0x108))):
    p.taps.clear();p.root(0x1f,MIX,lit);p.press(5,5000+lit*1000);self.assertEqual(p.taps,[want],lit)

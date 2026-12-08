@@ -72,7 +72,7 @@
   "tracks_button": {
     "logical_id": 2,
     "raw_mask": "0x2000",
-    "evidence": "Owner D2 readout A=1 B=2 C=3 D=1, no pad notes, 2026-10-18",
+    "evidence": "Maintainer D2 readout A=1 B=2 C=3 D=1, no pad notes, 2026-10-18",
     "previous_incorrect_logical_id": 5
   }
 }

@@ -58,7 +58,7 @@ static int scratch(Euclid *e){
  if(allocated!=p||!heap_span(allocated,allocated+BYTES))return 0;
  e->scratch=allocated;return 1;
 }
-/* P19 (owner video on P18: melodic Euclid silent while inserted chords play).
+/* P19 (on P18: melodic Euclid silent while inserted chords play).
    Melodic rows are played by the native sequencer like any clip notes: the
    row's cycle (Length) repeats across the whole clip, so a 16-step row in a
    32-step clip writes two cycles. Drum rows keep their own M7 clock. */
@@ -106,12 +106,12 @@ __attribute__((used)) int eu_apply(Euclid *e,void *m){
  }
  if(create)NFN(0x08136544,void(*)(void*,void*,void*))(m,&e->seq,temp);
  W(m,NOFF_MODEL_CHANGED)=1;
- u32 event[5]={0xc7,e->seq,0,0,0};
+ u32 event[5]={NEV(0xc7),e->seq,0,0,0};
  NFN(0x08173272,void(*)(void*,void*))((u8*)m+0x160,event);
  return EU_OK;
 }
 void eu_return(Euclid *e,void *m){
- if(!current(e,m)){u32 event[5]={0x73,0,11,0,0};NFN(0x08142afc,void(*)(void*,void*))(m,event);return;}
+ if(!current(e,m)){u32 event[5]={NEV(0x73),0,11,0,0};NFN(0x08142afc,void(*)(void*,void*))(m,event);return;}
  for(u32 i=0;i<4;i++)W(m,0x13c+i*4)=e->context[i];
  NFN(0x081420ec,void(*)(void*,u32,u32,u32,u32))(m,0x27,0,0,0);
 }
@@ -129,7 +129,7 @@ int eu_velocity(Euclid *e,void *m){
  if(!changed)return EU_SAME;
  NFN(0x081338dc,void(*)(void*,void*))(m,&e->seq);
  NFN(0x08136544,void(*)(void*,void*,void*))(m,&e->seq,temp);
- W(m,NOFF_MODEL_CHANGED)=1;u32 event[5]={0xc7,e->seq,0,0,0};NFN(0x08173272,void(*)(void*,void*))((u8*)m+0x160,event);
+ W(m,NOFF_MODEL_CHANGED)=1;u32 event[5]={NEV(0xc7),e->seq,0,0,0};NFN(0x08173272,void(*)(void*,void*))((u8*)m+0x160,event);
  return EU_OK;
 }
 
@@ -144,7 +144,7 @@ int eu_repitch(Euclid *e,void *m,u32 pitch){
  for(u32 i=0;i<count;i++){if(!read(c,i,n))return EU_INVALID;if(!match(e,n))continue;H(n,16)=(u16)pitch;add(temp,n);moved++;}
  if(!moved)return EU_SAME;
  NFN(0x081338dc,void(*)(void*,void*))(m,&e->seq);NFN(0x08136544,void(*)(void*,void*,void*))(m,&e->seq,temp);
- W(m,NOFF_MODEL_CHANGED)=1;u32 event[5]={0xc7,e->seq,0,0,0};NFN(0x08173272,void(*)(void*,void*))((u8*)m+0x160,event);return EU_OK;
+ W(m,NOFF_MODEL_CHANGED)=1;u32 event[5]={NEV(0xc7),e->seq,0,0,0};NFN(0x08173272,void(*)(void*,void*))((u8*)m+0x160,event);return EU_OK;
 }
 
 /* CH3: apply a melodic row's gate to its existing notes (one undo gesture). */
@@ -155,10 +155,10 @@ int eu_gate_notes(Euclid *e,void *m){
  for(u32 i=0;i<count;i++){if(!read(c,i,n))return EU_INVALID;int s=slot_u(n,eu_unit(e));if(!match(e,n)||s<0||(u32)s>=span_of(e,m)||n[2]==len)continue;n[2]=len;add(temp,n);changed++;}
  if(!changed)return EU_SAME;
  NFN(0x081338dc,void(*)(void*,void*))(m,&e->seq);NFN(0x08136544,void(*)(void*,void*,void*))(m,&e->seq,temp);
- W(m,NOFF_MODEL_CHANGED)=1;u32 event[5]={0xc7,e->seq,0,0,0};NFN(0x08173272,void(*)(void*,void*))((u8*)m+0x160,event);return EU_OK;
+ W(m,NOFF_MODEL_CHANGED)=1;u32 event[5]={NEV(0xc7),e->seq,0,0,0};NFN(0x08173272,void(*)(void*,void*))((u8*)m+0x160,event);return EU_OK;
 }
 
-/* P20 (owner plan: Clear acts on the selection). Deletes one drum pad's notes at
+/* P20 (plan: Clear acts on the selection). Deletes one drum pad's notes at
  * the selected steps (bit n = step n, 960 per step in the one-shot view) in one
  * native bulk delete (one undo step). Returns the number of notes removed. */
 u32 *eu_shared_scratch(void);
@@ -171,6 +171,34 @@ __attribute__((used,retain)) int eu_clear_steps(u32 seq,u32 pad,const u32 *bits,
   if(B(n,0)!=1||H(n,2)!=pad||st<0||(u32)st>=MAX_STEPS||!(bits[(u32)st/32]&(1u<<((u32)st&31))))continue;add(temp,n);hit++;}
  if(!hit)return 0;
  NFN(0x08136fb4,void(*)(void*,void*,void*))(m,&seq,temp);empty(temp);
- W(m,NOFF_MODEL_CHANGED)=1;u32 ev[5]={0xc7,seq,0,0,0};NFN(0x08173272,void(*)(void*,void*))((u8*)m+0x160,ev);
+ W(m,NOFF_MODEL_CHANGED)=1;u32 ev[5]={NEV(0xc7),seq,0,0,0};NFN(0x08173272,void(*)(void*,void*))((u8*)m+0x160,ev);
  return (int)hit;
+}
+
+/* exp14 (19 Nov: after Double/Halve Seq the Step Count, the one-shot step view and the playback disagreed). A
+   one-shot pad with its own cycle (Step Count in the Seq view = the pad's cycle, not the sequence length) keeps that
+   cycle through the native Double/Halve, which only change the sequence. This makes the pad follow: Double copies the
+   pad's steps 0..c-1 to c..2c-1 (cleared first), Halve drops steps new..c-1. Notes are copied whole (velocity,
+   condition, the lock pair in +20), new ids from the native allocator. Returns 1 when the notes are in place. */
+__attribute__((used,retain,noinline)) int eu_cycle_notes(u32 seq,u32 pad,u32 c,u32 next,void *m){
+ Euclid e;for(u32 i=0;i<sizeof(e)/4;i++)((u32*)&e)[i]=0;e.scratch=*eu_shared_scratch();
+ if(!scratch(&e)||!c||!next||c>MAX_STEPS||next>MAX_STEPS||pad>=16)return 0;*eu_shared_scratch()=e.scratch;
+ void *root=(void*)W(m,0),*node=0;if(!root||!NFN(0x0812dfe8,int(*)(void*,u32,void*))(root,seq,&node)||!node)return 0;
+ void *c0=(u8*)node+12,*temp=(void*)e.scratch;u32 count=W(c0,0x3000),n[6],lo=next>c?c:next,hi=next>c?next:c,drop=0,keep=0;
+ if(count>MAX_NOTES)return 0;empty(temp);
+ for(u32 i=0;i<count;i++){if(!read(c0,i,n))return 0;int st=slot(n);
+  if(B(n,0)!=1||H(n,2)!=pad||st<0)continue;
+  if((u32)st>=lo&&(u32)st<hi){add(temp,n);drop++;}else if((u32)st<c&&next>c&&(u32)st+c<next)keep++;}
+ if(count-drop+keep>MAX_NOTES)return 0;
+ if(drop)NFN(0x08136fb4,void(*)(void*,void*,void*))(m,&seq,temp);
+ empty(temp);
+ if(next>c&&keep){
+  count=W(c0,0x3000);
+  for(u32 i=0;i<count;i++){if(!read(c0,i,n))return 0;int st=slot(n);
+   if(B(n,0)!=1||H(n,2)!=pad||st<0||(u32)st>=c||(u32)st+c>=next)continue;
+   n[1]+=c*960u;n[3]=NFN(0x0812e070,u32(*)(void*,u32,void*))(root,seq,n);add(temp,n);}
+  NFN(0x08136544,void(*)(void*,void*,void*))(m,&seq,temp);empty(temp);
+ }
+ W(m,NOFF_MODEL_CHANGED)=1;u32 ev[5]={NEV(0xc7),seq,0,0,0};NFN(0x08173272,void(*)(void*,void*))((u8*)m+0x160,ev);
+ return 1;
 }

@@ -37,9 +37,9 @@ class Tests(unittest.TestCase):
  def test_header_action_toggles_euclid_bank_on_native_encoder_slots(self):
   p=PianoEu();self.assertEqual(p.event(0x1054),1);self.assertEqual(p.keys(),KEYS)
   for i,t in enumerate(TITLES):self.assertEqual(p.text(p.slot(i)+0x3c8+0x31),t)
-  self.assertEqual(p.values()[:3],[1,49,16]) # owner: default C3 = MIDI 48 (Bento naming)
+  self.assertEqual(p.values()[:3],[1,49,16]) # default C3 = MIDI 48 (Bento naming)
  def test_hits_write_real_c3_notes_from_the_start(self):
-  # P9 (owner): Euclid steps are real clip notes, selectable and editable.
+  # P9: Euclid steps are real clip notes, selectable and editable.
   p=PianoEu();p.event(0x1054);self.assertEqual(p.event(0xcf,N.NKEY(0x192),4),1)
   self.assertEqual(p.pitch(48),[0,4,8,12]);rec=self.record(p)
   self.assertEqual(p.r(rec+12)&1,1);self.assertEqual(p.r(rec+16)&0xff,48)
@@ -48,7 +48,7 @@ class Tests(unittest.TestCase):
   p.event(0xcf,N.NKEY(0x191),7);self.assertEqual(self.pad(p,0)[0]&255,6);self.assertEqual(p.pitch(48),tiled(7,4))
   p.event(0xcf,N.NKEY(0x193),1);self.assertEqual(p.pitch(48),tiled(7,4,1))
  def test_absolute_tick_clip_places_hits_on_steps_not_quarters(self):
-  # P17 (owner on P16: only the first notes played). Without step-relative timing
+  # P17 (on P16: only the first notes played). Without step-relative timing
   # the clip holds absolute ticks (960 per quarter), so a 1/16 step is 240.
   p=PianoEu(snap=0,grid=10);p.event(0x1054);p.event(0xcf,N.NKEY(0x192),4)
   starts=sorted(struct.unpack_from('<I',e,4)[0] for e in p.events() if struct.unpack_from('<H',e,16)[0]==48)
@@ -94,7 +94,7 @@ class Tests(unittest.TestCase):
  def test_burger_menu_keeps_undo_and_automation_without_retired_motion_settings(self):
   p=PianoEu();p.call(0x081412ec);out=header_fixture.Tests().header_data(p,page=0x17)
   p.call(UU['seq_toolbar'],p.model,out,0);p.call(UU['seq_nav_menus_tick']);menu=self.f9(p)
-  # R6 (owner spec): one burger for every sequencer; Automation/Euclidean are footer views.
+  # R6 (spec): one burger for every sequencer; Automation/Euclidean are footer views.
   self.assertEqual(menu,[(N.NUI(0x1041),'Double Seq'),(N.NUI(0x1042),'Halve Seq'),(N.NUI(0x102f),'Cut Seq'),(N.NUI(0x102e),'Copy Seq'),(N.NUI(0x1030),'Paste Seq'),(0x1086,'Clear'),(N.NUI(0x102d),'Clear Auto'),(0x1065,'Select All'),(N.NUI(0x1032),'Undo')])
   self.assertFalse({0x1062,0x1063,0x1064}&{c[0] for c in menu}) # P17: only in the Performance burger
   self.assertNotIn(0x1070,[c[0] for c in menu]);self.assertNotIn(0x1054,[c[0] for c in menu])
@@ -102,13 +102,13 @@ class Tests(unittest.TestCase):
   p=PianoEu();p.type=14;p.call(0x081412ec);out=header_fixture.Tests().header_data(p,page=0x17)
   p.call(UU['seq_toolbar'],p.model,out,0);self.assertIn((0x1051,'Select'),self.f9(p))
  def test_pad_press_on_an_empty_row_shows_the_note_before_any_hits(self):
-  # P22 (owner on P21: the Note showed Off until hits were inserted).
+  # P22 (on P21: the Note showed Off until hits were inserted).
   p=PianoEu();p.event(0x1054);p.event(0xcf,N.NKEY(0x190),2)
   fn=UU['chord_pad_pitch']&~1;p.u.hook_add(UC_HOOK_CODE,lambda u,a,n,d:p.ret(62),begin=fn,end=fn)
   e=0x2002e000;p.u.mem_write(e,struct.pack('<5I',0xb0,0,3,0,0));p.call(0x0815b548,p.view,e)
   self.assertEqual(p.values()[1],63);self.assertEqual(p.text(p.slot(1)+0x2c8),'D4') # MIDI 62, Bento naming; not "Off"
  def test_pad_press_in_euclid_sets_the_row_pitch_not_a_chord(self):
-  # P21 (owner on P20: a pad in Euclid inserted a chord).
+  # P21 (on P20: a pad in Euclid inserted a chord).
   p=PianoEu();p.event(0x1054);p.event(0xcf,N.NKEY(0x192),4);before=len(p.events())
   fn=UU['chord_pad_pitch']&~1;p.u.hook_add(UC_HOOK_CODE,lambda u,a,n,d:p.ret(62),begin=fn,end=fn)
   e=0x2002e000;p.u.mem_write(e,struct.pack('<5I',0xb0,0,3,0,0));p.call(0x0815b548,p.view,e)

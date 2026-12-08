@@ -7,6 +7,8 @@ SECTIONS {
  . = 0x080d2140; .bank1e : { *(.text.bank1e*) }
  . = 0x080d3190; .bank1f : { *(.text.bank1f*) }
  . = 0x080d5960; .bank1a : { *(.text.bank1a*) }
+ . = 0x080da520; .bank1n : { *(.text.bank1n*) } /* drum-eco: tail of the Kick reservation */
+ . = 0x080f8a00; .bank1t : { *(.text.bank1t*) } /* exp13: zero tail of the disk-mode program sector (e12ab tail=3cc71ed1) */
  . = 0x080dbcd0; .bank1b : { *(.text.bank1b*) }
  . = 0x081b3fc0; .pad6 : { *(.pad6) }
  . = 0x081b4a00; .panel : { *(.panel) }

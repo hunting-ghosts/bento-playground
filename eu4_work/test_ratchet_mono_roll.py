@@ -1,4 +1,4 @@
-"""R6.16c: the mono roll is back in the safe form (see test_ratchet_inert). R6.16 ratchet mono roll on the REAL native sampler path (owner, hardware 9 Nov:
+"""R6.16c: the mono roll is back in the safe form (see test_ratchet_inert). R6.16 ratchet mono roll on the REAL native sampler path (hardware 9 Nov
 Shapes inaudible; decision: hits 2..n of a note cut that note's previous hit).
 
 kick_native_path.Chain: the M7 player arms a note (rt_live, same arm() as the

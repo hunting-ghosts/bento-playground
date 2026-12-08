@@ -1,5 +1,5 @@
 /* Syncussion-inspired percussion, not an analog circuit emulation.
- * Run 14 (owner, 13 Nov, item 5b): specialised to the one configuration the firmware plays, engine 15 "Metal":
+ * Run 14 (13 Nov, item 5b): specialised to the one configuration the firmware plays, engine 15 "Metal":
  * mode B Metallic, sweep down, LFO wave off, sample & hold on (kick.cpp R6.4 switch word 1+6*2+18*0+54*1).
  * The other modes, sweep directions, LFO waves and the switch word are gone; every remaining expression is
  * the original one with those switches folded, so Metal stays bit-identical (host test against the six-mode

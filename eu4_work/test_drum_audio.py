@@ -18,17 +18,22 @@ ENGINES = (
 )
 
 
+NOISE_TAIL = (3, 7)  # exp11: engines whose old voice continues as a tail (noise: no slope to extrapolate)
 RANDOM, SEED = 0x24042004, 0x2545f491  # kick.cpp State.random; reseeded so new hits match
 
 
 class Tests(unittest.TestCase):
-    def continues(self, prev, last, first, fresh, tol=.002):
+    def continues(self, prev, last, first, fresh, tol=.002, block=None):
         """R6.11: the old voice's part of the first new sample (first minus the
         same retrigger with a silent old voice) continues the old waveform: it
         differs from the last old sample by at most the old waveform's own last
         step (slope continuation, bounded) plus tolerance. Replaces the R6.3
         "first sample equals last sample" check, which is the zero-slope kink."""
         old = first - fresh
+        if block:
+            # exp11: Snare and Clap keep their real old voice (noise) under the new hit; its next sample moves by
+            # at most what the old voice itself moved from sample to sample in its last block.
+            prev = last - max(abs(b - a) for a, b in zip(block, block[1:]))
         self.assertLess(abs(old - last), abs(last - prev) + abs(last) / 8 + tol,
                         (prev, last, first, fresh))
 
@@ -67,7 +72,7 @@ class Tests(unittest.TestCase):
         plain = capture(60)
         self.assertEqual(capture(60, 180, (12, 155), True), plain)
         self.assertEqual(capture(60, root_note=72), plain)
-        # Run 14 (owner, 13 Nov): a melodic Syncussion track left in a project plays the Metal engine (inharmonic
+        # Run 14 (13 Nov): a melodic Syncussion track left in a project plays the Metal engine (inharmonic
         # FM, so no zero-crossing pitch): the played note still sets the pitch, an octave per 12 notes, and it is
         # audible. Measured as the power-weighted spectral centroid (Hz) of the steady part.
         import numpy as np
@@ -136,14 +141,16 @@ class Tests(unittest.TestCase):
             p.f(p.root + 0x134, .3)
             p.f(p.root + 0x174, .5)
             self.native_finalize(p, path, .5)
+            self.old_block = block
             return block[-2], block[-1], self.native_block(p, frames)
         for model, defaults in ENGINES + ((15, (78, 100, 50, 65, 35, 30, 0)),):
             for path in (0, 1):
                 for frames in (64, 128):
                     with self.subTest(model=model, path=path, frames=frames):
                         prev, last, audio = scenario(model, defaults, path, frames, 1)
+                        block = self.old_block if model in NOISE_TAIL else None
                         fresh = scenario(model, defaults, path, frames, 0)[2]
-                        self.continues(prev, last, audio[0], fresh[0])
+                        self.continues(prev, last, audio[0], fresh[0], block=block)
                         self.assertTrue(all(math.isfinite(x) for x in audio))
 
     def native_block(self, p, frames):
@@ -174,17 +181,19 @@ class Tests(unittest.TestCase):
             p.u.mem_write(p.voice, b"\1")
             p.f(p.voice + 0xb8, 1)
             p.w(RANDOM, SEED)
+            self.old_block = block
             return block[-2], block[-1], self.native_block(p, frames)
         for model, values in ENGINES + ((15, (78, 55, 50, 65, 35, 30, 0)),):
             for frames in (64, 128):
                 with self.subTest(model=model, frames=frames):
                     prev, last, audio = scenario(model, values, frames, 1)
+                    block = self.old_block if model in NOISE_TAIL else None
                     fresh = scenario(model, values, frames, 0)[2]
-                    self.continues(prev, last, audio[0], fresh[0])
+                    self.continues(prev, last, audio[0], fresh[0], block=block)
                     self.assertTrue(all(math.isfinite(x) for x in audio))
 
     def test_recording_settings_survive_recycled_voice_with_changing_velocity(self):
-        # Initial visible values in the owner's 3 November recording.
+        # Initial visible values in the maintainer's 3 November recording.
         for frames in (64, 128):
             with self.subTest(frames=frames):
                 p = engine(15, (34, 44, 73, 43, 58, 30, 0))
@@ -234,6 +243,7 @@ class Tests(unittest.TestCase):
             p.f(p.voice + 0xb8, old_velocity)
             for _ in range(32):
                 p.render()
+            self.old_block = p.outputs()[0]
             prev, last = p.outputs()[0][-2:]
             self.replace_voice(p)
             p.w(RANDOM, SEED)
@@ -243,8 +253,9 @@ class Tests(unittest.TestCase):
         for model, values in ENGINES + ((15, (78, 55, 50, 65, 35, 30, 0)),):
             with self.subTest(model=model):
                 prev, last, audio = scenario(model, values, 1)
+                block = self.old_block if model in NOISE_TAIL else None
                 fresh = scenario(model, values, 0)[2]
-                self.continues(prev, last, audio[0], fresh[0], tol=1e-5)
+                self.continues(prev, last, audio[0], fresh[0], tol=1e-5, block=block)
                 self.assertTrue(all(math.isfinite(x) for x in audio))
 
     def test_short_and_long_decay_with_repeated_fast_and_spaced_hits(self):
@@ -271,7 +282,7 @@ class Tests(unittest.TestCase):
                             self.assertTrue(all(math.isfinite(x) and abs(x) <= 1
                                                 for x in audio))
 
-    # R6.11 click regression (owner 8 Nov: retriggering before the decay ends
+    # R6.11 click regression (8 Nov: retriggering before the decay ends
     # clicks, most on the Kick). Energy above 2 kHz (4-pole high-pass) of what
     # is left of the old voice after a retrigger, -0.3..+8 ms, must not exceed
     # twice that of a 5 ms cosine fade-out of the real old voice. R6.10 (hold
@@ -325,6 +336,10 @@ class Tests(unittest.TestCase):
                         e = self.above_2khz(act, w0, w1)
                         limit = 2 * self.above_2khz(fresh, w0, w1) + self.above_2khz(old, w0, w1) + 1e-10
                     else:
+                        if not any(old[t0 - 256:t0]):
+                            # perf1: the first hit already ended at -100 dB (synth voices end when inaudible), so
+                            # the second one is a plain new hit: there is no retrigger and no hand-over to click.
+                            continue
                         w0, w1 = t0 - 16, t0 + 384
                         left = [x - y for x, y in zip(act, fresh)]
                         fade = [old[i] if i < t0 else old[i] * .5 * (1 + math.cos(math.pi * (i - t0) / 240))
@@ -332,6 +347,22 @@ class Tests(unittest.TestCase):
                         e = self.above_2khz(left, w0, w1)
                         limit = 2 * self.above_2khz(fade, w0, w1) + 1e-10
                     self.assertLess(e, limit)
+
+    def test_perf1_synth_voices_end_once_inaudible_not_after_a_fixed_3_s(self):
+        """perf1 (17 Nov): a synth voice switches itself off once a whole block of its output stays below
+        -100 dB, instead of rendering for its fixed 3 s (2,250 blocks of 64 frames); it is audible before."""
+        for model, values in ((7, (40, 40, 50, 65, 40, 0, 0)), (5, (10, 70, 65, 65, 30, 0, 0)), (3, (10, 45, 50, 65, 70, 0, 0))):
+            with self.subTest(model=model):
+                p = engine(model, values)
+                p.start()
+                blocks, loud, last = 0, 0., ()
+                while p.u.mem_read(p.voice, 1)[0] and blocks < 2300:
+                    ok, last = p.render()
+                    loud = max(loud, max(abs(x) for x in last))
+                    blocks += 1
+                self.assertGreater(loud, 0.01)
+                self.assertLess(blocks, 1125)  # ended in under 1.5 s
+                self.assertLess(max(abs(x) for x in last), 1e-4)
 
     def test_bright_snare_keeps_rendering_without_clipping_or_nan_silencing(self):
         for tone in (85, 90, 100):

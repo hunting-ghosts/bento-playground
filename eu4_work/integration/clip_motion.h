@@ -7,12 +7,22 @@
 typedef struct {
  u32 handle,key,lane,route;
  int depth,current,source,remainder;
+ int base;u32 code,live; /* exp11: the base before the take, its event code, base moved live */
+ u32 latch_pos;int latch; /* exp12: the lane value the audio engine took at the start of this step (before our write) */
 } ClipMotionTarget;
+typedef struct {u32 handle,key,code;int base;} ClipMotionRestore;
+/* exp11/exp12 (17 Nov:exp11 still "much less"):
+ * while a take runs the turn also moves the base live, in every pass. The lane value the engine already took
+ * for the current step is subtracted from that live base, so what sounds is the knob, not knob + automation.
+ * A take ends 300 ms after the last turn (and at another parameter, Motion off): the bases go back (queued,
+ * sent from the UI tick, never from inside a model event) and the lane plays what was recorded. */
 typedef struct {
  u32 enabled,tree,owner,sequence,row,track,steps,snapshot,count,error;
  u32 pending,handle,key,time,echo;
  int before;
  ClipMotionTarget targets[4];
+ u32 live;int live_value; /* exp12: the value the native gets for the live base */
+ u32 nrestore;ClipMotionRestore restore[4]; /* kept by cm_enable */
 } ClipMotion;
 enum {CM_OK,CM_CLIP,CM_CHANGED,CM_PLAY,CM_ASSIGN,CM_ROUTE,CM_RANGE,CM_MEMORY,CM_TARGET};
 static u32 cm_now(void){return W((void*)0x3001fe2cu,0);}
@@ -36,11 +46,16 @@ __attribute__((noinline,section(".pad"))) static int cm_selected(u32 *owner,u32 
  }
  return 0;
 }
+__attribute__((noinline)) static void cm_park(ClipMotion *s){
+ for(u32 i=0;i<s->count;i++){ClipMotionTarget *t=s->targets+i;
+  if(t->live&&s->nrestore<4){ClipMotionRestore *r=s->restore+s->nrestore++;r->handle=t->handle;r->key=t->key;r->code=t->code;r->base=t->base;}
+  t->live=0;}
+}
 static void cm_end(ClipMotion *s){
- s->pending=s->snapshot=s->count=s->echo=0;
+ cm_park(s);s->pending=s->snapshot=s->count=s->echo=0;
 }
 static int cm_enable(ClipMotion *s,int on){
- cm_zero(s,sizeof(*s));if(!on)return 1;
+ cm_park(s);cm_zero(s,__builtin_offsetof(ClipMotion,nrestore));if(!on)return 1;
  if(!W(MODEL,0)||!cm_selected(&s->owner,&s->sequence,&s->row,&s->track,&s->steps)){
   s->error=CM_CLIP;return 0;
  }
@@ -77,7 +92,7 @@ static int cm_route(u32 handle,u32 key,u32 slot,u32 *out){
 __attribute__((noinline,section(".bankentry"))) static int cm_supported(u32 h,u32 key){
  u32 type=NFN(0x08133f7c,u32(*)(void*,u32*))(MODEL,&h);
  if(key==0x36||key==0x37)return type==1||type==2||(type>=15&&type<=20);
- if(type==1||type==2){
+ if(type==1||type==2||type==15){ /* exp15 (Motion on Multisample said "not a target"): the sampler's keys */
   extern int drum_motion_range(u32,u32,int*);
   int low=0;if(drum_motion_range(h,key,&low))return 1;
   static const u16 keys[]={0x1e,0x1f,0x21,0x32,0x33,0x4b,0x4c};
@@ -142,7 +157,7 @@ __attribute__((noinline,section(".pad"))) static int cm_inventory(ClipMotion *s,
  return 0;
 }
 __attribute__((noinline,section(".stepdraw"))) static void cm_set_route(u32 handle,u32 key,u32 slot,u32 source,int depth){
- u32 e[5]={0xd1,handle,key|1u<<16,source|slot<<16,(u32)depth};
+ u32 e[5]={NEV(0xd1),handle,key|1u<<16,source|slot<<16,(u32)depth};
  NFN(0x08133388,void(*)(void*,void*))(MODEL,e);
 }
 __attribute__((noinline,section(".stepstrings"))) static void cm_begin(ClipMotion *s,void *slot,int delta){
@@ -158,31 +173,45 @@ __attribute__((noinline,section(".stepstrings"))) static void cm_begin(ClipMotio
  }
  s->pending=(u32)slot;s->handle=h;s->key=key;s->before=(int)W(slot,0xa0);s->time=cm_now();
 }
+static int cm_write(ClipMotion *s,u32 code,int now,u32 lo,u32 hi);
 static int cm_event(ClipMotion *s,void *event){
- if(!s||!s->enabled||!event)return 0;
+ if(!s||!s->enabled||!event||s->live)return 0;
  u32 code=H(event,0);
  /* Native synth views send D0, then bubble the original CF to the model. */
  if(s->echo){
   s->echo=0;
-  if(code==0xcf&&W(event,4)==s->handle&&W(event,8)==s->key&&
-     (int)W(event,12)==s->before&&cm_now()-s->time<=100)return 1;
+  if(code==NEV(0xcf)&&W(event,4)==s->handle&&W(event,8)==s->key&&
+     (int)W(event,12)==s->before&&cm_now()-s->time<=100)return 0;
  }
- if(!s->pending||(code!=0xcf&&code!=0xd0)||W(event,4)!=s->handle||W(event,8)!=s->key){
-  if(code==0xcf||code==0xd0||code==0xd1||code==NUI(0x1032))cm_end(s);
+ if(!s->pending||(code!=NEV(0xcf)&&code!=NEV(0xd0))||W(event,4)!=s->handle||W(event,8)!=s->key){
+  if(code==NEV(0xcf)||code==NEV(0xd0)||code==NEV(0xd1)||code==NUI(0x1032))cm_end(s);
   return 0;
  }
  void *slot=(void*)s->pending;s->pending=0;
- int position=0;
- if(!cm_context(s,&position))return 1;
+ {int position=0;if(!cm_context(s,&position))return 1;}
  if(cm_now()-s->time>100||W(slot,0x34)!=s->handle||H(slot,0x9c)!=s->key||
     (int)W(slot,0xa0)!=s->before)return 0;
+ int r=cm_write(s,code,(int)W(event,12),W(slot,0x450),W(slot,0x454));
+ if(!r)W(event,12)=(u32)s->live_value;return r;
+}
+static int cm_write_body(ClipMotion *s,u32 code,int now,u32 lo,u32 hi);
+/* 1 = handled here (error, or lane only); 0 = recorded, let the turn move the base live.
+   exp12 (17 Nov: recording moves the display but the sound "much less"): the model events this write itself
+   causes (cm_set_route's D1, lane updates) are ours; seen as a foreign change they ended the take, and the base
+   went back on the next tick after every first event. */
+__attribute__((noinline)) static int cm_write(ClipMotion *s,u32 code,int now,u32 lo,u32 hi){
+ s->live=1;int r=cm_write_body(s,code,now,lo,hi);s->live=0;return r;
+}
+static int cm_write_body(ClipMotion *s,u32 code,int now,u32 lo,u32 hi){
+ int position=0;
+ if(!cm_context(s,&position))return 1;
  if(!cm_object(s,s->handle)){s->error=CM_TARGET;return 1;}
  /* WT Position is 0..255 on M4, but its M7 modulation input is normalized. */
  int low=0;extern int drum_motion_range(u32,u32,int*);
  u32 span=drum_motion_range(s->handle,s->key,&low);
  if(!span)span=s->key==0xc9?255:1000;
- if((int)W(slot,0x450)!=low||W(slot,0x454)!=(u32)low+span||
-    W(event,12)-(u32)low>span||(u32)s->before-(u32)low>span){s->error=CM_RANGE;return 1;}
+ if((int)lo!=low||hi!=(u32)low+span||
+    (u32)now-(u32)low>span||(u32)s->before-(u32)low>span){s->error=CM_RANGE;return 1;}
  u32 lane=4,route=0,free=3;int depth=0;
  for(u32 i=0;i<3;i++){
   u32 r[3]={0};if(!cm_route(s->handle,s->key,i,r)){if(free==3)free=i;continue;}
@@ -213,11 +242,12 @@ static int cm_event(ClipMotion *s,void *event){
    route=free;depth=1000;
   }
   t=s->targets+s->count;cm_zero(t,sizeof(*t));
-  t->handle=s->handle;t->key=s->key;t->lane=lane;t->route=route;t->depth=depth;
+  t->handle=s->handle;t->key=s->key;t->lane=lane;t->route=route;t->depth=depth;t->base=t->current=s->before;t->code=code;
+  t->latch_pos=~0u;
   t->source=NFN(0x081322f6,int(*)(void*,u32*,u32,u32))(MODEL,&s->sequence,lane,(u32)position);
  }
  int divisor=depth*(span==1000?1:(int)span);
- int numerator=((int)W(event,12)-s->before)*(span==1000?1000:1000000)+t->remainder;
+ int numerator=(now-s->before)*(span==1000?1000:1000000)+t->remainder;
  int value=t->source+numerator/divisor;
  if(value<-1000||value>1000){s->error=CM_RANGE;return 1;}
  int created=0;
@@ -241,6 +271,7 @@ static int cm_event(ClipMotion *s,void *event){
   }
   created=1;
  }
+ if(t->latch_pos!=(u32)position){t->latch_pos=(u32)position;t->latch=NFN(0x081322f6,int(*)(void*,u32*,u32,u32))(MODEL,&s->sequence,lane,(u32)position);}
  NFN(0x0813706c,void(*)(void*,u32*,u32,u32,int,u32))(MODEL,&s->sequence,lane,(u32)position,(int)value,!s->snapshot);
  void *node=0;
  if(!NFN(0x0812ea72,int(*)(void*,u32,void**,int))((void*)W(MODEL,0),s->sequence,&node,0)||
@@ -250,9 +281,30 @@ static int cm_event(ClipMotion *s,void *event){
   s->error=CM_MEMORY;return 1;
  }
  if(t==s->targets+s->count)s->count++;
- t->remainder=numerator%divisor;t->source=value;t->current=(int)W(event,12);
- if(code==0xd0){s->echo=1;s->before=t->current;}
- s->snapshot=1;s->error=CM_OK;return 1;
+ /* exp13 (18 Nov: recorded Motion sounds stepped): a lane Motion assigns plays with Slide on (native setter, as the lane view's Slide toggle) */
+ if(created&&!B(node,0x80e + lane))NFN(0x0813674e,void(*)(void*,u32*,u32,u32))(MODEL,&s->sequence,lane,1u);
+ t->remainder=numerator%divisor;t->source=value;t->current+=now-s->before;
+ /* the live base: the knob minus the automation the engine already applies at this step */
+ int live=t->current-(int)(((long long)t->latch*divisor)/(span==1000?1000:1000000));
+ s->live_value=live<low?low:live>low+(int)span?low+(int)span:live;
+ if(code==NEV(0xd0)){s->echo=1;s->before=s->live_value;}
+ s->snapshot=1;s->error=CM_OK;
+ t->live=1;return 0;
+}
+/* exp11: a macro turn on a target: 0 Motion off (post as always), 1 recorded (post live), 2 not posted. */
+__attribute__((noinline)) static int cm_macro(ClipMotion *s,u32 h,u32 key,int before,int now,u32 lo,u32 hi,u32 code){
+ if(!s||!s->enabled)return 0;
+ if(!cm_supported(h,key)){s->error=CM_TARGET;return 2;}
+ s->pending=s->echo=0;s->handle=h;s->key=key;s->before=before;s->time=cm_now();
+ return cm_write(s,code,now,lo,hi)?2:1;
+}
+void ui_commit(void);
+/* UI tick: the first wrap of a take ends live monitoring; queued bases go back. */
+__attribute__((noinline)) static void cm_tick(ClipMotion *s,u32 position){
+ (void)position;if(s->count&&cm_now()-s->time>300u)cm_end(s); /* exp12: the take ends when the hand rests */
+ for(u32 i=0;i<s->nrestore;i++){ClipMotionRestore *r=s->restore+i;u32 ev[5]={r->code,r->handle,r->key,(u32)r->base,0};
+  s->live=1;NFN(0x081403ec,int(*)(void*,void*))(MODEL,ev);s->live=0;}
+ if(s->nrestore){s->nrestore=0;ui_commit();}
 }
 static int cm_get(ClipMotion *s,void *handle,u32 key,void *out){
  if(!s||!s->enabled||!handle||!out)return 0;

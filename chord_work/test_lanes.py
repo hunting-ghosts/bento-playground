@@ -162,18 +162,18 @@ class Tests(unittest.TestCase):
   self.assertEqual(p.px(*p.mid(0,6)),BG);self.assertEqual(p.px(*p.mid(1,3)),BG)
   self.assertEqual(p.px(*p.mid(ROW(1),8)),BG) # nothing drawn at the unfolded row
  def test_snap_mode_uses_the_step_length_unit(self):
-  # Owner: a 3-step lane drew as 3 grid units. With Snap Mode on (+11CD10) one
+  # a 3-step lane drew as 3 grid units. With Snap Mode on (+11CD10) one
   # step is round(table[Step Len] x 960) grid ticks; 1/16 = 240.
   p=Lanes({0:(3,1)},step=1);v=p.view;p.w(v+0x11cd10,1);p.w(v+0x11cd14,10);p.surface();p.paint()
   tpc=p.r(p.g+0xa20);x=lambda t:p.colx(t//tpc)+(t-(t//tpc)*tpc)*(p.colx(t//tpc+1)-p.colx(t//tpc))//tpc
   y=(p.rowy(ROW(0))+p.rowy(ROW(0)+1))//2
   self.assertEqual(p.px(x(3*240)+3,y),BG);self.assertEqual(p.px(x(240)+(0 if 240%tpc else 1),y),BOX) # tail has no step line; box at step 1
  def test_w14_hw3_row_without_hits_is_not_running(self):
-  # Owner items 10/11: a row with zero hits shows no playhead, tail or tint.
+  # Maintainer items 10/11: a row with zero hits shows no playhead, tail or tint.
   p=Lanes({0:(6,0),2:(3,1)},step=4);p.surface();p.paint()
   self.assertEqual(p.px(*p.edge(ROW(0),4)),BG);self.assertEqual(p.px(*p.edge(ROW(2),1)),BOX)
  def test_w14_hw3_row_at_clip_length_has_no_own_playhead(self):
-  # Owner item 1: no separate playhead when the row runs with the clip.
+  # Maintainer item 1: no separate playhead when the row runs with the clip.
   p=Lanes({1:(16,4)},step=5);p.surface();p.paint()
   self.assertEqual(p.px(*p.edge(ROW(1),5)),BG)
 if __name__=='__main__':gc.disable();unittest.main(verbosity=2)

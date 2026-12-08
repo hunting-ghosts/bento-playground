@@ -57,7 +57,7 @@ class MotionPage(Page):
         for address in (0x0812ea72, 0x081338dc, 0x08133d84,
                         0x0813650c, 0x08136668, 0x08173272):
             self.u.hook_add(UC_HOOK_CODE, self.service, begin=address, end=address)
-        for address in (0x0813391a, 0x08131244, 0x0816fc34):
+        for address in (0x0813391a, 0x08131244, 0x0816fc34, 0x081403ec):  # exp11: + model post (base restore)
             self.u.hook_add(UC_HOOK_CODE, self.model, begin=address, end=address)
         for address in (0x081ff180, 0x081ff190, 0x081ff1a0,
                         0x0812e7dc, 0x0812e518, 0x0810b7d4):
@@ -217,6 +217,8 @@ class MotionPage(Page):
 
     def footer(self):
         self.page(0x1a)
+        # exp19 (22 Nov): the Motion button (and its status text) is on the Macro view only
+        self.u.mem_write(EV, struct.pack("<5I", 0x1072, 0, 0, 0, 0)); self.call(UU["perf_navigation"], EV)
         self.u.mem_write(OUT, bytes(N.HDR_SIZE))
         self.call(UU["perf_toolbar"], MODEL, OUT)
         return [struct.unpack("<H", self.u.mem_read(OUT + N.HDR(0x74) + i * 48 + 44, 2))[0]
@@ -225,6 +227,11 @@ class MotionPage(Page):
     def label(self):
         self.footer()
         self.call(UU["perf_readout"], OUT)
+        if N.BENTO_FW >= 168:  # run 22: the status is the Motion button's text (slot 5); the readout field stays free
+            assert self.text(OUT + N.HDR(0x196)) == "", "the readout field stays free"
+            record = OUT + N.HDR(0x74) + 5 * 48; text = self.text(record)
+            lit = self.u.mem_read(record + 0x21, 1)[0]
+            return "writing" if text == "Writing" else ("armed" if lit else "") if text == "Motion" else text
         return self.text(OUT + N.HDR(0x196)).removeprefix("Motion: ")
 
     def turn(self, delta, slot=SLOT, deliver=True):
@@ -342,15 +349,35 @@ class ClipMotionTests(unittest.TestCase):
                 p.toggle()
                 p.call(p.speed_symbols["motion_capture_begin"], SLOT, 1000)
                 p.u.mem_write(EV, struct.pack("<5I", 0xd0, FILTER, 0x33, 600, 0))
-                self.assertEqual(p.call(p.speed_symbols["motion_capture_event"], EV), 1)
+                # exp11: the take's first pass is heard live, so the recorded turn goes on to the native (0)
+                self.assertEqual(p.call(p.speed_symbols["motion_capture_event"], EV), 0)
                 p.u.mem_write(EV, struct.pack("<5I", 0xcf, FILTER, 0x33, 600, 0))
                 p.w(EV + field, value)
                 p.w(0x3001fe2c, p.r(0x3001fe2c) + delay)
                 match = field == 0 and value == 0xcf and not delay
-                self.assertEqual(p.call(p.speed_symbols["motion_capture_event"], EV),
-                                 int(match))
+                self.assertEqual(p.call(p.speed_symbols["motion_capture_event"], EV), 0)
                 self.assertEqual(p.effective(), 600 if match else None)
                 self.assertEqual(p.read(0, 0), 100)
+
+    def test_exp12_the_turn_is_heard_live_and_the_base_returns_when_the_hand_rests(self):
+        """exp12 (17 Nov: recording moved the display but the sound "much less"): every recorded turn goes on
+        to the native (0) with the live base (knob minus the lane value the engine already took for the step); the
+        take ends 300 ms after the last turn, the base is posted back and the lane plays."""
+        p = MotionPage()
+        p.toggle()
+        p.position(3)
+        base = p.r(SLOT + 0xa0)
+        p.call(p.speed_symbols["motion_capture_begin"], SLOT, 1000)
+        p.u.mem_write(EV, struct.pack("<5I", 0xcf, FILTER, 0x33, 600, 0))
+        self.assertEqual(p.call(p.speed_symbols["motion_capture_event"], EV), 0)
+        self.assertEqual(p.r(EV + 12), 600)  # a new lane: nothing applied at this step yet
+        self.assertEqual(p.effective(), 600)
+        p.position(1)  # a wrap no longer ends live monitoring
+        p.call(UU["perf_tick"])
+        self.assertNotIn((0xcf, FILTER, 0x33, base, 0), p.posted)
+        p.w(0x3001fe2c, p.r(0x3001fe2c) + 400)
+        p.call(UU["perf_tick"])
+        self.assertEqual(p.posted[-1], (0xcf, FILTER, 0x33, base, 0))  # the hand rests: the base goes back
 
     def test_native_synth_d0_then_cf_keeps_take_and_accumulates_across_steps(self):
         p = MotionPage()
@@ -386,7 +413,7 @@ class ClipMotionTests(unittest.TestCase):
             expected = events[-1][3]
             shown.append((p.effective(slot, 0xce), expected))
             self.assertEqual(p.read(0, step), expected - 500)
-            self.assertEqual(len(p.commands), step + 1)
+            self.assertEqual(len(p.commands), step + 2)  # exp13: + the native Slide command of the new lane (once)
         self.assertTrue(all(actual == expected for actual, expected in shown))
         self.assertEqual(p.undo, 1)
 
@@ -445,7 +472,7 @@ class ClipMotionTests(unittest.TestCase):
         p.call(0x08180198, root)
         p.footer()
         p.call(UU["device_header_prepare"], OUT)
-        self.assertEqual(p.text(OUT), "MOTION ON")
+        self.assertEqual(p.text(OUT), "Motion On")
         p.call(0x0817faf8, root, OUT)
         x, width, height = p.r(root + N.ROOT(0x240)), p.r(root + N.ROOT(0x248)), p.r(root + 0x10)
         self.assertGreater(width, 0)
@@ -453,7 +480,7 @@ class ClipMotionTests(unittest.TestCase):
         for page in (0x17, 0x0a, 2):
             p.page(page)
             p.call(UU["macro_readout"], OUT)
-            self.assertEqual(p.text(OUT), "MOTION ON")
+            self.assertEqual(p.text(OUT), "Motion On")
         for xpoint, ypoint in ((x + width + 1, height // 2),
                               (x + 1, height + 1)):
             p.w(point, xpoint)
@@ -478,10 +505,10 @@ class ClipMotionTests(unittest.TestCase):
                      begin=0x08104c08, end=0x08104c08)
         p.call(UU["macro_touch"], 2)
         p.call(UU["macro_readout"], OUT)
-        self.assertEqual(p.text(OUT), "MOTION ON")
+        self.assertEqual(p.text(OUT), "Motion On")
         self.assertEqual(p.call(p.speed_symbols["motion_active"], 1), 1)
         p.call(UU["macro_readout"], OUT)
-        self.assertEqual(p.text(OUT), "MAP M3 0/3")
+        self.assertEqual(p.text(OUT), "Map M3 0/3")
 
     def bind_cutoff(self, p, lane=0, slot=SLOT):
         p.call(0x08171c1c, slot, 0xce, 500, 1)
@@ -585,7 +612,7 @@ class ClipMotionTests(unittest.TestCase):
 
     def test_footer_preserves_tabs_and_project_save_load(self):
         p = self.armed()
-        self.assertEqual(p.footer(), [0x1071, 0x1072, 0x1074, 0x1075, 0x1073, 0x1076])  # exp6: four view tabs, Motion right; run 18: Tap beside it
+        self.assertEqual(p.footer(), [0, 0x1071, 0x1072, 0x1074, 0x1075, 0x1076])  # exp19: slot 0 empty, the four view tabs, Motion (Macro view)
         self.assertEqual(p.u.mem_read(OUT + N.HDR(0x74) + 5 * 48 + 0x21, 1), b"\1")
         p.u.mem_write(EV, struct.pack("<5I", 0x1075, 0, 0, 0, 0))
         p.call(UU["perf_navigation"], EV)
@@ -593,7 +620,7 @@ class ClipMotionTests(unittest.TestCase):
         p.call(UU["perf_toolbar"], MODEL, OUT)
         ids = [struct.unpack("<H", p.u.mem_read(OUT + N.HDR(0x74) + i * 48 + 44, 2))[0]
                for i in range(6)]
-        self.assertEqual(ids, [0x1071, 0x1072, 0x1074, 0x1075, 0x8f, 0x8b])  # exp6: the four tabs, then Save, Load
+        self.assertEqual(ids, [0, 0x1071, 0x1072, 0x1074, 0x1075, 0x8f])  # exp19: the four tabs, then Save (Load: burger)
         p.call(UU["perf_nav"], 0x17)
         p.page(0x17)
         p.turn(1000)
@@ -622,7 +649,7 @@ class ClipMotionTests(unittest.TestCase):
         p.call(0x0816a29a, button)
         p.footer_dispatch = False
         p.u.hook_del(hook)
-        self.assertEqual([event[0] for event in p.posted[-2:]], [0x7a, 0x1076])
+        self.assertEqual([event[0] & 0xffff for event in p.posted[-2:]], [0x7a, 0x1076])  # the code is the low half (the high half is never set by the native poster)
         p.footer()
         self.assertEqual(p.u.mem_read(OUT + N.HDR(0x74) + 5 * 48 + 0x21, 1), b"\1")
 
@@ -667,6 +694,7 @@ class ClipMotionTests(unittest.TestCase):
         self.assertEqual(p.assert_route_type, 1)
         self.assertEqual(p.read(0, 7), event[3] - 500)
         self.assertEqual(p.undo, 1)
+        self.assertEqual(p.u.mem_read(NODE + 0x80e, 1), b"\1")  # exp13: a lane Motion assigns slides
         packet = p.route_packets[-1]
         self.assertEqual(packet[0], 0x3f)
         self.assertEqual(struct.unpack_from("<3I2H", packet, 8),

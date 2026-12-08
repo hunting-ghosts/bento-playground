@@ -22,7 +22,7 @@ def compile_kick():
   if not extra or s[3] not in bounds or s[3]+s[5]>bounds[s[3]]:raise ValueError('Syncussion section outside declared application cave: '+hex(s[3])+' + '+hex(s[5]))
   EXTRA.append((s[3],e[s[4]:s[4]+s[5]]))
  alloc=[s for s in alloc if s[3]==CODE]
- if len(alloc)!=1 or alloc[0][3]!=CODE or CODE+alloc[0][5]+32>0x080da640:raise ValueError('Synth code must end before the R6.16 ratchet cave at 080DA640')
+ if len(alloc)!=1 or alloc[0][3]!=CODE or CODE+alloc[0][5]+32>0x080da510:raise ValueError('Synth code (+ its 32-byte marker) must end before the 16-byte guard of the bank-1 M4 pad at 080DA520 (drum-eco)')
  global SYMS
  SYMS.clear()
  for s in ss:

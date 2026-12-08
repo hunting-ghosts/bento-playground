@@ -135,7 +135,7 @@ class Tests(unittest.TestCase):
    else:p.ret(0)
   p.u.hook_add(UC_HOOK_CODE,it,begin=0x0810d2c0,end=0x0810d2c0)
  def test_seq_opens_euclidean_for_empty_pad_and_step_for_manual_hits(self):
-  # W14 HW3 item 15 (owner): empty pad or Euclid-generated hits open Euclidean;
+  # W14 HW3 item 15: empty pad or Euclid-generated hits open Euclidean;
   # recorded or step-entered hits open Step.
   for events,bank in [([],1),([(5,0)],1),([(5,0),(0,960*3)],0)]:
    p=Seq();p.w(p.view+0x11400,0);self.notes(p,events)
@@ -193,7 +193,7 @@ class Tests(unittest.TestCase):
     self.assertIn(('widget',slot,0,0,1),p.calls);self.assertIn(('title',slot+0x3c8,''),p.calls)
     self.assertIn(('value',p.v+0x38,i,''),p.calls)
  def test_seq_presses_stay_native_off_the_sequencer_and_cycle_views_on_it(self):
-  # R6 (owner spec): SEQ is native from other pages; on a sequencer page it switches views.
+  # R6 (spec): SEQ is native from other pages; on a sequencer page it switches views.
   p=Seq();page=bytes(p.u.mem_read(p.page+0x12c,1))
   p.u.mem_write(p.page+0x12c,b'\x02')
   for code,tick in [(0xaf,1000),(0xb0,1050)]:

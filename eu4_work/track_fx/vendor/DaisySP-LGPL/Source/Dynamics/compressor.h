@@ -161,6 +161,8 @@ class Compressor
     /** Gets the gain reduction in dB
     */
     float GetGain() { return fastlog10f(gain_) * 20.0f; }
+    /** BENTO perf1: no gain reduction (and no makeup) right now. */
+    bool Idle() const { return gain_==1.0f; }
 
     // BENTO T1: deterministic unity state and silence-safe detector start.
     void ResetState() { gain_=1.0f; gain_rec_=0.0f; slope_rec_=0.0f; }

@@ -55,8 +55,9 @@ from unicorn import UC_HOOK_CODE
 # (the P9 engine at Dirt 0 = this engine at Punch 0, bit for bit).
 # R6.3: re-recorded after the per-engine output level match (kick.cpp engine_gain);
 # the DSP is unchanged, only the final output multiplier replaced the fixed 0.6.
-GOLDEN=[(1,(55,65,45,65,55,25,0),'1d246130726aef31819d9b355e1bcbe72da01baa9fb04a995c4053ce514e068f'),
- (1,(120,90,80,100,90,60,0),'4da06483edee13a85e0f0f9f6f892fe288299e54f9d32a6639d13b38165bc4bb'),
+# drum-eco: kick digests re-recorded after the parabola sine (old output 62-65 dB below the sound away); hat unchanged.
+GOLDEN=[(1,(55,65,45,65,55,25,0),'d849a7fc6ef7e4dfa870874e638f93beaf064d785b08c713339a90d9899b3285'),
+ (1,(120,90,80,100,90,60,0),'8ed86d3464a73155a4f63aaf84429c1833fcbc1d7dca111084e53355fed7fbc1'),
  (5,(10,70,65,65,30,0,0),'7e4b5fcb8210b8efdaf4f98cc621aac53de200bb9b4d266b6f15bacb362d2998'),
  (5,(80,95,20,100,90,0,0),'e3aa98f6dc753257ae172bc98317eaf7f77d12d10c36901edd6889361d4e2ebf')]
 # Run 14 (item 5b): Metal (engine 15) output of the run 13 build (1.6.8 80b9e93b..., 1.6.1 46b45cf2..., same digests),
@@ -114,17 +115,19 @@ class Tests(unittest.TestCase):
   # Emulated instructions per sample in one block; CH11 was 331 / 352-362 / 388-391.
   # R6.3: Kick +~1.5 from the per-engine gain lookup. P10: Kick +~1 from the Punch branch (same samples at Punch 0); the 909 Snare is far cheaper.
   # R6.15: Kick +~0.8 from the per-block native release-ramp check (the retrigger de-click; nothing per sample unless releasing).
-  for eng,values,budget in [(1,(55,65,45,65,55,25,0),320),(1,(55,65,45,65,55,25,25),330),(3,(10,45,50,65,70,0,0),200),(5,(10,70,65,65,30,0,0),240),(7,CLAP,200),(9,TOM,335)]:
+  # exp11: Kick 320 -> 321, Punch 330 -> 332 (measured +0.5 / +2.4 per sample against exp10p, 318.7 / 329.1, from the
+  # Snare/Clap tail's checks in kick_render; Snare 194.8 -> 199.4, Clap 111.0 -> 115.2, still inside their budgets)
+  for eng,values,budget in [(1,(55,65,45,65,55,25,0),321),(1,(55,65,45,65,55,25,25),332),(3,(10,45,50,65,70,0,0),200),(5,(10,70,65,65,30,0,0),240),(7,CLAP,200),(9,TOM,335)]:
    c=[];run(engine(eng,values),12,c);self.assertLess(c[0],budget,(eng,c))
  def test_kick_punch_is_a_sharper_start_and_a_denser_body(self):
-  # P10 (owner: missing punch). Punch adds a fast pitch dive and warm drive.
+  # P10 (missing punch). Punch adds a fast pitch dive and warm drive.
   def zc(o):return sum(1 for a,b in zip(o,o[1:]) if a<0<=b)
   plain=run(engine(1,(55,65,45,65,55,25,0)),40);punch=run(engine(1,(55,65,45,65,55,25,100)),40)
   self.assertGreater(zc(punch[:960]),zc(plain[:960])) # extra cycles from the dive in the first 20 ms
   self.assertGreater(energy(punch,480,4800),energy(plain,480,4800)*1.3) # fuller body
   self.assertLessEqual(max(abs(x) for x in punch),.93) # saturates, never clips (R6.3 level: .61*.906/.6)
  def test_snare_is_a_909_two_shells_and_snappy_noise(self):
-  # P10 (owner: "a 909 type snare"): shells at f and 1.62 f, noise set by Snappy and Tone.
+  # P10: shells at f and 1.62 f, noise set by Snappy and Tone.
   import math
   def power(o,f,a=0,b=4800):
    c=s_=0

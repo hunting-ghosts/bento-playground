@@ -1,6 +1,6 @@
 """P168 run 19: the whole M4 UI of a 1.6.8 image in the ARM emulator, started the way the device starts it.
 
-Why this exists: exp8 crashed on the owner's device on the FX page and the PROJ page (track names fetched with
+Why this exists: exp8 crashed on the maintainer's device on the FX page and the PROJ page (track names fetched with
 the native 256-byte string getter into 64-byte buffers). Every view-level fixture replaced that getter with a
 Python stand-in, so no test could see it. Here nothing of the UI is replaced:
   - native reset (data copy, static constructors, our boot hook), then the steps of the native main()
@@ -22,13 +22,18 @@ battery, I2C or RTC hardware (stubs below). The stock 1.6.8 image runs in the sa
 This directory is not translated by make_tree: every address here is a 1.6.8 address.
 """
 import os,struct
-from unicorn import Uc,UcError,UC_ARCH_ARM,UC_MODE_THUMB,UC_HOOK_CODE
+from unicorn import Uc,UcError,UC_ARCH_ARM,UC_MODE_THUMB,UC_HOOK_CODE,UC_HOOK_MEM_WRITE
 from unicorn.arm_const import *
 
 R4=[UC_ARM_REG_R0,UC_ARM_REG_R1,UC_ARM_REG_R2,UC_ARM_REG_R3]
 GFX=0x30000e68;APPP=0x3001fd24;MODEL=0x30025300;ROOT=0x300366e8;CARD=0x3000ed00;PCM=0x3000f900;JOBS=0x30020760
 FB=0xc5000000;SURF=0x24078000;M7MEM=0xc4000000
+# run 21 (tests): model post, track screen colour, selected-track property getter, shared-ring publish (1.6.8)
+MODEL_POST=0x08141ea4;HEADER_APPLY_BODY=0x08181c80;TRACK_COLOUR=0x08142a04;GET_PROPERTY=0x0812eb68;RING_PUBLISH=0x08100590
 F_OPEN=0x081204b4;F_WRITE=0x08120970;F_CLOSE=0x08120ce0;F_MKDIR=0x081214be
+F_READ=0x081207d0
+# run 22: the native CPU figure 081398C0(model) = 100 x max of 256 floats at (*3000F65C)+51C4; the CPU Log box
+CPU_FIGURE=0x081398c0;CPU_OBJECT=0x3000f65c;CPU_HISTORY=0x51c4;DIAG_BOX=0x24048828
 # hardware buttons (index of the 0xAF press / 0xB0 release records)
 LEFT,UP,TRACKS,LAUNCH,B4,MIXER,FX,PROJ,DOWN,RIGHT,INST,SEQ=0,1,2,3,4,5,6,7,8,9,10,11
 
@@ -104,7 +109,21 @@ class Device168:
   self.call(0x081075d4,CARD)
   if card:
    assert self.call(0x0810768c,CARD)==1 or True
-   for path,data in (files or {}).items():self.put(path,data)
+   files=dict(files or {})
+   if files.get('Playground/ext.bin') in OVL and 'Playground/ext_ovl.bin' not in files:files['Playground/ext_ovl.bin']=OVL[files['Playground/ext.bin']]   # exp39
+   for path,data in files.items():
+    if data is not None:self.put(path,data)
+   ov=files.get('Playground/ext_ovl.bin')
+   if ov and len(ov)>=32:   # exp39: an overlay swap writes code into the slot; Unicorn keeps translated blocks of the old code, the
+    slot=struct.unpack_from('<I',ov,20)[0]   # M4 (no cache for SRAM4) does not: drop them at the swap's first word
+    if 0x38000000<=slot<0x38010000:u.hook_add(UC_HOOK_MEM_WRITE,lambda uc,acc,addr,size,val,ud:uc.ctl_remove_cache(slot,0x38010000),begin=slot,end=slot+3)
+   # exp27 (exp26 on hardware: the extension never loaded, no "ext:" line): on the device nothing mounts the card at
+   # boot. f_mount (08120468) is called only by 0810768C, and that only by the card manager's "ensure mounted"
+   # 08104068 (object 300010F4, ok flag +15) inside the file jobs (0812B27C) and by its remount 08107708. Until stock's
+   # first card job FatFs has no volume (f_open = FR_NOT_ENABLED 12). The files were written through a temporary mount;
+   # unregister it, so stock mounts the card itself at its first card job, as on the device.
+   self.call(0x08120468,0,CARD+4,0)
+   assert self.r(self.r(0x0811f3ec+4+0x2d4&~3))==0,'FatFs volume still registered'
   self.call(0x0810853c,0x3000f630)
   self.call(self.r(self.vt+4),self.app)             # defaultTask: app->start
  # ---- memory / calls
@@ -198,6 +217,10 @@ class Device168:
   self.t+=16;self.w(0x300202e8,self.t);self.touch=touch or bytes(0x40);u=self.u
   u.reg_write(UC_ARM_REG_R4,APPP);u.reg_write(UC_ARM_REG_R5,self.TASK_SP);u.reg_write(UC_ARM_REG_R6,GFX);u.reg_write(UC_ARM_REG_SP,self.TASK_SP)
   self._start(0x08114e66,0x08114e90);self.frames+=1
+  # exp26: the loop's watchdog report before a job, at its real call site (08112ECE mov r0,r7; 08112ED0 bl): stock reports
+  # (081085B8), Playground's file_tick runs the extension loader there first (exp25's idle-wait hook never ran on hardware)
+  u.reg_write(UC_ARM_REG_R7,self.r(0x08112f5c));u.reg_write(UC_ARM_REG_SP,0x3003a000)
+  self._start(0x08112ece,0x08112ed4)
   for f in (0x08110534,0x08112bec,0x08112e0c):self.call(f,PCM,sp=0x3003a000)   # pcmStreamer loop 08112EAC: streaming work
   self.call(0x0812b27c,JOBS,sp=0x3003a000)                                     # ... then the project file jobs
  def run(self,frames=1):
@@ -212,15 +235,30 @@ class Device168:
  def down(self,index,frames=3):self.actions.append('down %d'%index);self.event(0xaf,index);self.run(frames)
  def up(self,index,frames=6):self.actions.append('up %d'%index);self.event(0xb0,index);self.run(frames)
  def press(self,index,hold=3,after=6):self.down(index,hold);self.up(index,after)
+ def turn(self,index,delta,frames=6):
+  """Encoder `index` (0..7) turned by `delta` native units: the M7's record AB (w3 = encoder, w4 = delta; the consumer
+  case 0xAB posts message AD to the page). 12800 units = one detent at slow speed."""
+  self.actions.append('turn %d %d'%(index,delta));self.event(0xab,index,0,0,delta&0xffffffff);self.run(frames)
  def tap(self,x,top,hold=2,after=6):
   """A finger at screen position (x from the left, top from the top) for `hold` frames, then lifted."""
   self.actions.append('tap %d,%d'%(x,top));rec=bytearray(0x40);struct.pack_into('<H',rec,0,1);struct.pack_into('<hhB',rec,4,x,480-top,0)
   for _ in range(hold):self.frame(bytes(rec))
   self.run(after)
  def load_project(self,row,frames=30):
-  """Load a project the way the owner does: PROJ, footer Projects, tap the list row (0 = first, alphabetical),
-  footer Load. (The list is the one the firmware read from the card.)"""
-  self.press(PROJ);self.footer_tap('Projects');self.tap(100,142+52*row);self.footer_tap('Load');self.run(frames)
+  """Load a project the way the maintainer does: PROJ, footer Projects, tap the list row (0 = first, alphabetical),
+  burger Load (exp19: Load left the footer; first cell of the Projects burger). (The list is the one the firmware
+  read from the card.)"""
+  self.press(PROJ);self.footer_tap('Projects');self.tap(100,142+52*row);self.tap(*BURGER);self.run(8);self.tap(828,270);self.run(frames)
+ # ---- repaint (run 20)
+ def full_repaint(self,frames=2):
+  """Ask the root header for a full repaint (its flag +210, as its apply does) and run: the reference picture of the
+  current state."""
+  self.u.mem_write(ROOT+0x210,b'\1');self.run(frames)
+ def count_calls(self,address):
+  """A list that grows by one entry per execution of `address` (keep the hook while counting)."""
+  hits=[];h=self.u.hook_add(UC_HOOK_CODE,lambda u,a,n,d:hits.append(a),begin=address,end=address)
+  self.u.ctl_remove_cache(0x08040000,0x08200000);return hits,h   # every translated block (a block that starts before
+  # the address and was translated before the hook existed would otherwise skip it: CI 8e8329a)
  # ---- snapshot (a booted device is reused: every sweep step starts from the same state)
  RAM=[(0x20000000,0x40000),(0x24000000,0x80000),(0x30000000,0x48000),(0x38000000,0x10000),(0x58004000,0x1000),
       (M7MEM,0x200000),(FB,0xa0000),(0xc6000000,0x2000000)]
@@ -230,6 +268,7 @@ class Device168:
   mem,disk,self.t,rings,reg=snap
   for (a,n),d in zip(self.RAM,mem):self.u.mem_write(a,d)
   self.disk=dict(disk) if disk is not None else None;self.rings=set(rings);self.dma.reg=list(reg);self.touch=bytes(0x40);self.actions=[]
+  self.u.ctl_remove_cache(0x38000000,0x38010000)   # exp39: the overlay slot may hold other code than the translated blocks
  # ---- state
  def page(self):return self.b(MODEL+0x12c)
  def tracks(self):
@@ -246,6 +285,21 @@ class Device168:
  def prop(self,handle,key):
   """A native property of a model object (UI getter 08134A70)."""
   self.w(0x20010400,handle);self.w(0x20010500,0);self.call(0x08134a70,MODEL,0x20010400,key,0x20010500);return self.r(0x20010500)
+ def sequence(self,track):
+  """exp10: the handle of the track's first sequence (child of type 18, native 08134D76 / 08135490), or None."""
+  self.w(0x20010400,0);self.call(0x08134dbc,MODEL,track,0x20010400);t=self.r(0x20010400)
+  for i in range(16):
+   self.w(0x20010410,t);self.w(0x20010420,0)
+   if not self.call(0x08134d76,MODEL,0x20010410,i,0x20010420):return None
+   h=self.r(0x20010420);self.w(0x20010430,h)
+   if self.call(0x08135490,MODEL,0x20010430)==0x18:return h
+ def lane(self,seq,lane,steps):
+  """exp10: automation lane A-D values at steps 0..steps-1 through the native lane reader (081336FA)."""
+  self.w(0x20010470,seq);return [self.call(0x081336fa,MODEL,0x20010470,lane,p) for p in range(steps)]
+ def set_lane(self,seq,lane,step,value):
+  """exp10: one lane value through the native lane writer (08138798) with its own Undo step, as a menu edit."""
+  self.w(0x20010470,seq);self.call(0x08138798,MODEL,0x20010470,lane,step,value,1)
+ LANE_WRITER=0x08138798
  def title(self):return self.text(ROOT+0x254+0x31,48)   # footer label (root header title)
  def footer(self):
   """The visible footer buttons of the root header: (text, slot, left, top, width, height)."""
@@ -264,14 +318,28 @@ class Device168:
   """The frame buffer as rows of palette indices, top-left origin (glass[Y][X] = fb[1279-X][Y])."""
   import numpy as np
   d=np.frombuffer(bytes(self.u.mem_read(FB,480*1280)),dtype=np.uint8).reshape(1280,480);return d[::-1,:].T.copy()
+ def palette(self):
+  """[r,g,b]*256 of the device palette: index = shade << 4 | colour; the 16 colours at 30000000."""
+  base=[self.r(0x30000000+4*i) for i in range(16)];pal=[]
+  for index in range(256):c=base[index&15];a=index>>4;pal.extend(((c>>sh)&255)*a//15 for sh in (16,8,0))
+  return pal
+ def rgb(self):
+  """The screen as an RGB array (rows, columns, 3)."""
+  import numpy as np
+  return np.array(self.palette(),dtype=np.uint8).reshape(256,3)[self.screen()]
  def shot(self,path):
   from PIL import Image
-  im=Image.fromarray(self.screen(),'P');base=[self.r(0x30000000+4*i) for i in range(16)];pal=[]
-  for index in range(256):   # palette index = shade << 4 | colour; the 16 colours at 30000000
-   c=base[index&15];a=index>>4;pal.extend(((c>>sh)&255)*a//15 for sh in (16,8,0))
-  im.putpalette(pal);im.convert('RGB').save(path)
+  im=Image.fromarray(self.screen(),'P');im.putpalette(self.palette());im.convert('RGB').save(path)
 
 
+OVL={}   # exp39: ext.bin bytes -> its ext_ovl.bin (read_ext): a card with that ext.bin gets the overlays too
+def read_ext(path):
+ """exp39: ext.bin and the ext_ovl.bin build_ext.py wrote next to it (<stem>_ovl.bin); the ext.bin bytes are returned and
+ a Device168 card with them gets \\Playground\\ext_ovl.bin as well (unless the files name it, None = leave it out)."""
+ from pathlib import Path as _P
+ p=_P(path);b=p.read_bytes();o=p.parent/(p.stem+'_ovl.bin')
+ if o.exists():OVL[b]=o.read_bytes()
+ return b
 def image_path():
  return os.path.join(os.environ.get('BENTO_FX_CANDIDATE',''),'bento1.bin')
 def project(names):

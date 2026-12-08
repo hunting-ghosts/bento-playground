@@ -1,4 +1,4 @@
-"""R6.6 Berlin-school transpose (owner, 7 Nov). M7: real native pad module
+"""R6.6 Berlin-school transpose (7 Nov). M7: real native pad module
 press 08084760 / release 08083FE0 through the patched CH6 sites reach
 tr_press/tr_release first; the native note entries 0805F8E0 / 0805FE00 are
 patched to adapters that call tr_note_pitch / tr_off_pitch."""

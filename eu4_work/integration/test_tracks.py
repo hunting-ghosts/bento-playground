@@ -27,6 +27,9 @@ MODEL, VIEW, POINT = 0x30024b00, 0xc1800000, 0x24070000
 # lower-zone gestures (select, double tap into the sequencer) are tapped 60 px left of the column centre, still in
 # the same zone (the same behaviour on 1.6.1). test_xy_send covers the square itself.
 Z4 = -60
+# Run 20 (14 Nov, version 3 "even rhythm"): on 1.6.8 the symbol and type word are 14 px higher, the level rails
+# 12 px, the XY square 14 px (playground_ui.c COL_*). Same checks, at the moved rows.
+DY_ICON, DY_RAIL, DY_SQ = (-14, -12, -14) if N.BENTO_FW >= 168 else (0, 0, 0)
 MANAGER, REPORT = 0x20010000, 0x20011000
 KEEP = []
 
@@ -36,6 +39,9 @@ class Tracks:
         KEEP.append(self)
         self.e = emu.Emu(IMAGE)
         self.u = self.e.u
+        if N.BENTO_FW >= 168:  # exp54: FIXTURE_EXT=1 runs the Track FX page overlay (port/ext_fixture.py)
+            import sys as _sys; _sys.path.insert(0, str(Path(__file__).resolve().parent/'port')); import ext_fixture; _sys.path.pop(0)
+            ext_fixture.attach(self.u)
         render.boot_gfx(self.e)
         self.call(0x081639a8, 0)
         self.call(0x0816022c, VIEW)
@@ -429,22 +435,28 @@ class Tests(unittest.TestCase):
         p.u.mem_write(p.col(4) + 0x2e1, b"\1")
         p.paint()
         pixels = p.pixels()
-        self.assertTrue((pixels[74:77, 6:20] == 0xa3).all())
+        if N.BENTO_FW >= 168:  # run 22 (option B): selected column = 2 px track-colour lines + a faint tint, no grey
+            colour = p.call(0x08140ebc, 0); tint = (colour & 15) | 0x20
+            self.assertTrue((pixels[74:431, 6:8] == colour).all()); self.assertTrue((pixels[74:431, 163:165] == colour).all())
+            self.assertTrue((pixels[74:77, 8:20] == tint).all()); self.assertTrue((pixels[408:431, 8:163] == tint).all())
+            self.assertFalse((pixels[74:431, 6:165] == 0xa3).any())
+        else:
+            self.assertTrue((pixels[74:77, 6:20] == 0xa3).all())
+            self.assertTrue((pixels[408:431, 6:165] == 0xa3).all())
         self.assertTrue((pixels[74:77, 169:318] == 0xf1).all())
-        self.assertTrue((pixels[408:431, 6:165] == 0xa3).all())
         self.assertTrue((pixels[408:431, 165:324] == 0xf1).all())
-        self.assertEqual(int(pixels[311, 38 + 45]), 0xf7)
-        self.assertNotEqual(int(pixels[311, 38 + 46]), 0xf7)
-        if N.BENTO_FW == 168:  # P168 exp8 (design C2): 2 px outline in the track colour, 80 % fill inset 5 px
+        self.assertEqual(int(pixels[311 + DY_RAIL, 38 + 45]), 0xf7)
+        self.assertNotEqual(int(pixels[311 + DY_RAIL, 38 + 46]), 0xf7)
+        if N.BENTO_FW >= 168:  # P168 exp8 (design C2): 2 px outline in the track colour, 80 % fill inset 5 px
             colour = p.call(0x08140ebc, 0)
-            self.assertTrue((pixels[378:380, 72:96] == colour).all())
-            self.assertTrue((pixels[383:397, 77:91] == ((colour & 15) | 0xc0)).all())
+            self.assertTrue((pixels[378 + DY_SQ:380 + DY_SQ, 72:96] == colour).all())
+            self.assertTrue((pixels[383 + DY_SQ:397 + DY_SQ, 77:91] == ((colour & 15) | 0xc0)).all())
         else:
             self.assertTrue((pixels[378, 72:96] == 0x62).all())
-        self.assertTrue((pixels[197:233, 227:259] != 0xf1).any())
-        self.assertEqual(int(pixels[223, 223]), 0xf8)
-        self.assertEqual(int(pixels[197, 236]), 0xf8)
-        self.assertTrue((pixels[197:225, 236:238] == 0xf8).all())
+        self.assertTrue((pixels[197 + DY_ICON:233 + DY_ICON, 227:259] != 0xf1).any())
+        self.assertEqual(int(pixels[223 + DY_ICON, 223]), 0xf8)
+        self.assertEqual(int(pixels[197 + DY_ICON, 236]), 0xf8)
+        self.assertTrue((pixels[197 + DY_ICON:225 + DY_ICON, 236:238] == 0xf8).all())
         self.assertTrue(all(rect[1] >= 480 - 431 for rect, colour in p.fills))
         p.save()
 
@@ -465,7 +477,12 @@ class Tests(unittest.TestCase):
         p.paint(False)
         pixels = p.pixels()
         self.assertTrue((pixels[408:431, 6:165] == 0xf1).all())
-        self.assertTrue((pixels[408:431, 165:324] == 0xa3).all())
+        if N.BENTO_FW >= 168:  # run 22: lines + tint move with the selection
+            colour = p.call(0x08140ebc, 1); tint = (colour & 15) | 0x20
+            self.assertTrue((pixels[74:431, 165:167] == colour).all()); self.assertTrue((pixels[74:431, 322:324] == colour).all())
+            self.assertTrue((pixels[408:431, 167:322] == tint).all())
+        else:
+            self.assertTrue((pixels[408:431, 165:324] == 0xa3).all())
 
     def test_db_meter_saturation_nonfinite_and_pixel_quantization(self):
         p = Tracks()
@@ -474,7 +491,7 @@ class Tests(unittest.TestCase):
                              (-30, 46), (float("nan"), 0), (float("inf"), 0)]:
             p.level(0, value, value)
             p.paint(False)
-            self.assertEqual(int((p.pixels()[311, 38:130] == 0xf7).sum()), width)
+            self.assertEqual(int((p.pixels()[311 + DY_RAIL, 38:130] == 0xf7).sum()), width)
         p.level(0, -30, -45)
         p.paint(False)
         p.fills.clear()
@@ -491,8 +508,8 @@ class Tests(unittest.TestCase):
         p.level(0, -12, -45)
         p.paint(False)
         self.assertEqual(len(p.fills), 2)
-        self.assertEqual(p.fills[0][0], (38, 167, 92, 2))
-        self.assertEqual(p.fills[1][0], (38, 167, 73, 2))
+        self.assertEqual(p.fills[0][0], (38, 167 - DY_RAIL, 92, 2))  # rect y from the bottom (rail row 311 + DY_RAIL)
+        self.assertEqual(p.fills[1][0], (38, 167 - DY_RAIL, 73, 2))
 
     def test_output_row_keeps_native_bindings_and_real_stereo_output_indices(self):
         p = Tracks()

@@ -9,6 +9,7 @@ import struct,unittest
 from unicorn import UC_HOOK_CODE
 from unicorn.arm_const import *
 from test_integration import Fixture,UU,IMAGE
+M=3 if N.BENTO_FW>=168 else 4 # run 22: 1.6.8 MOD/MATRIX one slot left, Motion in slot 5
 V=0xc0400000;EV=0x20031000;OUT=0x20031400;TRACK=0x91
 # Track children: (handle, node type). WT 6 x2, Osc 8, Env 9 x2, Filter 10 x2, LFO 11 x2.
 KIDS=[(0x200,6),(0x201,6),(0x202,8),(0x203,9),(0x204,9),(0x205,10),(0x206,10),(0x207,11),(0x208,11)]
@@ -85,24 +86,24 @@ class Tests(unittest.TestCase):
    self.assertEqual(struct.unpack_from('<I',IMAGE,slot-0x08040000)[0],UU[fn]|1)
  def test_header_moves_tabs_left_and_adds_mod_and_matrix_next_to_the_counter(self):
   p=Page();p.tick();h=p.header()
-  self.assertEqual([x[0] for x in h],['','Dashboard','Grain 1','Grain 2','MOD','MATRIX'])
-  self.assertEqual([x[2] for x in h],[0,1,1,1,0,0]);self.assertEqual((h[4][1],h[5][1]),(0x1057,0x1058))
+  self.assertEqual([x[0] for x in h],['Dashboard','Grain 1','Grain 2','Mod','Matrix','Motion'] if N.BENTO_FW>=168 else ['','Dashboard','Grain 1','Grain 2','Mod','Matrix'])
+  self.assertEqual([x[2] for x in h],[1,1,1,0,0,0] if N.BENTO_FW>=168 else [0,1,1,1,0,0]);self.assertEqual((h[M][1],h[M+1][1]),(0x1057,0x1058))
   self.assertEqual(p.header(),p.header()) # stable from tick to tick
-  p.event(0x1057);h=p.header();self.assertEqual(h[4][0],'MOD: SELECT');self.assertEqual(h[4][3],1)
+  p.event(0x1057);h=p.header();self.assertEqual(h[M][0],'Mod: Select');self.assertEqual(h[M][3],1)
  def test_other_page_headers_are_left_alone(self):
   p=Page();p.tick();out=0x20032000
   for k in (8,36,12):
    t=IMAGE[0x08199008+k*N.HDR_SIZE-0x08040000:][:N.HDR_SIZE];p.u.mem_write(out,t);p.call(UU['mod_toolbar'],0x30024b00,out)
    self.assertEqual(bytes(p.u.mem_read(out,N.HDR_SIZE)),t)
  def test_buttons_appear_without_any_view_tick(self):
-  # P11 (owner: MOD/MATRIX never showed on 1.6P10): the header no longer waits for
+  # P11 (MOD/MATRIX never showed on 1.6P10): the header no longer waits for
   # the view's vtable [0]; the synth template and a synth track are enough.
-  p=Page();h=p.header();self.assertEqual([x[0] for x in h][4:],['MOD','MATRIX'])
-  p.event(0x1057);p.tap(8);h=p.header();self.assertEqual(h[4][0],'MOD LFO1');self.assertEqual(p.frame(8),(0xf6,3))
+  p=Page();h=p.header();self.assertEqual([x[0] for x in h][M:M+2],['Mod','Matrix'])
+  p.event(0x1057);p.tap(8);h=p.header();self.assertEqual(h[M][0],'Mod LFO1');self.assertEqual(p.frame(8),(0xf6,3))
  def test_header_drives_the_track_switch_off(self):
   p=Page();p.event(0x1057);p.tap(8);p.header();self.assertEqual(p.label(0),'0%')
   p.track=0x92;p.w(V+0x2430,0x92);p.header() # another synth track selected
-  self.assertEqual(p.label(0),'');self.assertEqual(p.frame(8),(0xf3,1));self.assertEqual(p.header()[4][0],'MOD')
+  self.assertEqual(p.label(0),'');self.assertEqual(p.frame(8),(0xf3,1));self.assertEqual(p.header()[M][0],'Mod')
  def test_matrix_opens_the_native_mod_matrix_like_the_burger_menu(self):
   # P11: the synth page burger (native menu F3) has one entry, 0B "Modulation";
   # the view posts A8 (this track) then 0B, which opens the matrix (0A is the pad menus').
@@ -138,10 +139,10 @@ class Tests(unittest.TestCase):
    p.turn(0,25)
   self.assertEqual(p.routes[(FILT1,0xce,0)],(4,500))
  def test_selected_sources_are_named_in_the_header_and_restore_on_deselect(self):
-  p=Page();p.event(0x1057);self.assertEqual(p.header()[4][0],'MOD: SELECT')
-  p.tap(8);self.assertEqual(p.header()[4][0],'MOD LFO1')
-  p.tap(3);self.assertEqual(p.header()[4][0],'MOD ENV1+LFO1')
-  p.tap(8);self.assertEqual(p.header()[4][0],'MOD ENV1')
+  p=Page();p.event(0x1057);self.assertEqual(p.header()[M][0],'Mod: Select')
+  p.tap(8);self.assertEqual(p.header()[M][0],'Mod LFO1')
+  p.tap(3);self.assertEqual(p.header()[M][0],'Mod Env1+LFO1')
+  p.tap(8);self.assertEqual(p.header()[M][0],'Mod Env1')
  def test_back_to_zero_removes_the_routes(self):
   p=Page();p.tick();p.event(0x1057);p.tap(8);p.tick();p.turn(0,10);self.assertEqual(p.routes,{(FILT1,0xce,0):(4,20)})
   p.turn(0,-10);self.assertEqual(p.routes,{})
@@ -164,7 +165,7 @@ class Tests(unittest.TestCase):
   p=Page();p.tick();p.event(0x1057);p.tap(8);p.tick();self.assertEqual(p.turn(0,50,ENV1),1);self.assertEqual(p.routes,{})
  def test_off_restores_values_and_outlines(self):
   p=Page();p.values[(FILT1,0xce)]=700;p.tick();p.event(0x1057);p.tap(8);p.tick();p.turn(0,100)
-  p.event(0x1057);self.assertEqual(p.label(0),'2.5kHz L1');self.assertEqual(p.frame(8),(0xf3,1)) # P26 (owner): native value + source tag (was '*')
+  p.event(0x1057);self.assertEqual(p.label(0),'2.5kHz L1');self.assertEqual(p.frame(8),(0xf3,1)) # P26: native value + source tag (was '*')
   self.assertEqual(p.routes[(FILT1,0xce,0)][0],4) # routes stay
  def test_tags_name_every_routed_source(self):
   # P26: Env1 (tile 3) and LFO1 (tile 8) on one target -> both tags, in route-slot order.
@@ -177,5 +178,5 @@ class Tests(unittest.TestCase):
  def test_granular_page_works_too(self):
   p=Page(19);p.tick();p.event(0x1057);p.tap(9);p.tick();p.turn(0,50);self.assertEqual(p.routes[(FILT1,0xce,0)][0],5)
  def test_not_a_synth_track_never_turns_on(self):
-  p=Page(15);p.tick();p.event(0x1057);p.tap(8);self.assertEqual(p.frame(8)[0]!=0xf6,True);self.assertNotEqual(p.header()[4][1],0x1057)
+  p=Page(15);p.tick();p.event(0x1057);p.tap(8);self.assertEqual(p.frame(8)[0]!=0xf6,True);self.assertNotEqual(p.header()[M][1],0x1057)
 if __name__=='__main__':unittest.main()

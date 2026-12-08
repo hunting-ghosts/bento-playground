@@ -95,7 +95,16 @@ def compile_ui():
         "int kit_seq_value_hit(void *slot,void *point){return -1;}\n"
         "int kit_seq_point(void *widget,void *point,void **out){return 0;}\n"
         "const char *drum_panel_label(unsigned model,unsigned index){return \"fixture\";}\n"
-        "unsigned *eu_shared_scratch(void){return (unsigned*)0x2404870c;}\n" +
+        "unsigned *eu_shared_scratch(void){return (unsigned*)0x2404870c;}\n"
+        "void diag_tick(void){}\n" +  # run 22: CPU Log sampling (port/diag_ui.c, 1.6.8 only), inert here
+        "void pg_double_tick(void){}\n" +  # exp10: Double Seq automation copy (playground_ui.c), inert here
+        # exp15: macro targets on the drum synth and Track FX pages (kick_ui.c / fx_ui.c), inert here.
+        "int drum_macro_value(unsigned h,unsigned k,int *v,int set){return 0;}\n"
+        "int fx_macro_value(unsigned h,unsigned k,int *v,int set){return 0;}\n"
+        "unsigned fx_live_handle(unsigned t){return 0;}\n"
+        "int motion_macro(unsigned h,unsigned k,int b,int *n,int lo,int hi,unsigned c){return 0;}\n"
+        "void motion_live(unsigned on){}\n"
+        "int fx_macro_slot(void *slot,unsigned *key){return 0;}\n" +
         "".join("int " + name + "(){__builtin_trap();}\n" for name in [
             "seq_eu_tick", "seq_eu_tab", "seq_eu_leave", "eu_clear_steps",
             "chord_toolbar", "piano_eu_toolbar", "mod_toolbar",
@@ -104,11 +113,17 @@ def compile_ui():
         "extern void melodic_locks_header(),melodic_locks_event(),melodic_locks_proj(),workflow_periodic(),workflow_lock_tap();\n"
         "extern int melodic_locks_choose(void*,unsigned,unsigned);\n"
         # R6.14: Seq-view transpose stubs (inert) and the ratchet arrow entry.
+        "int ext_drum(unsigned op,unsigned a,unsigned b){return 0;}\n"  # exp28/29: the Drummer extension is absent here
+        # exp30: the SD-card extension (merged Seq view, marks) and the piano page functions are absent here
+        "int ext_ui(unsigned op,unsigned a,unsigned b,unsigned c,unsigned d){return 0;}\n"
+        "void *ext_hook(unsigned i){return 0;}\n"
+        "int seq_merged(void *v){return 0;}int seq_merged_paint(void *v,void *p){return 0;}int seq_merged_length_slot(void *v,void *s){return 0;}int seq_merged_length_tap(void *v){return 0;}int seq_merged_event_turn(void *v,int d){return 0;}\n"
+        "int piano_event(void *v,void *e){return 0;}int piano_note_step(void *v,int d){return 0;}\n"
         "int tr_get(unsigned o,unsigned k){return 0;}\n"
         "void tr_set(unsigned o,unsigned k,unsigned v){}\n"
-        "extern int rt_ui_arrows(unsigned,unsigned);extern void rt_note_ticks(void*,void*);\n"
+        "extern void rt_note_ticks(void*,void*);\n"
         "__attribute__((used,retain)) void *const exports[]={"
-        "melodic_locks_header,melodic_locks_event,melodic_locks_proj,melodic_locks_choose,workflow_periodic,workflow_lock_tap,rt_ui_arrows,rt_note_ticks};\n")
+        "melodic_locks_header,melodic_locks_event,melodic_locks_proj,melodic_locks_choose,workflow_periodic,workflow_lock_tap,rt_note_ticks};\n")
     command = [
         os.environ.get("BENTO_ZIG_PYTHON", "python3"), "-m", "ziglang", "cc",
         "-target", "thumb-freestanding-eabi", "-mcpu=cortex_m4",
@@ -447,9 +462,7 @@ class Tests(unittest.TestCase):
         p.call("workflow_periodic")
         self.assertEqual(p.r(MENU + 0x904), 0)
         self.assertEqual(p.u.mem_read(MENU + 0x30, 1), b"\1")
-        self.assertEqual(p.notes(), before)
-        p.call(0x08171E44, p.slot(5), 12800)
-        self.assertEqual(p.call("locks_condition_get", p.word()), 100)
+        self.assertEqual(p.notes(), before)  # exp30: slot 5 is the Ratchet cell now (no "Locks when"); a finger there never opens a popup
 
     def test_native_finger_pending_tap_cancels_when_selection_changes(self):
         for pitched in (False, True):
@@ -584,7 +597,8 @@ class Tests(unittest.TestCase):
         p.value(6, -6000)
         p.value(7, 400)
         before = p.notes()
-        p.value(5, 103)
+        p.call("locks_encoder", p.view, N.NKEY(0x199), 103)  # exp30: Lock Prob (Prob cell, third tap)
+        p.header()
         self.assertEqual(p.undo, [before])
         condition = p.call("locks_condition_get", p.word())
         self.assertGreaterEqual(condition, 100)
@@ -647,7 +661,7 @@ class Tests(unittest.TestCase):
             p = Fixture(pitched)
             self.assertEqual([p.call("locks_touch_supported", p.slot(i))
                               for i in range(8)],
-                             [0, 0, 0, 0, 0, 0 if pitched else 1, 1, 1])
+                             [0, 0, 0, 0, 0, 0, 1, 1])  # exp30: Prob / Ratchet taps need the full header (RATCHET_UI, EXP30)
             self.assertEqual(p.call("locks_touch_supported", p.slot(6) + 4), 0)
             p.u.mem_write(p.slot(6) + 0x30, b"\1")
             self.assertEqual(p.call("locks_touch_supported", p.slot(6)), 0)
@@ -702,12 +716,10 @@ class Tests(unittest.TestCase):
     def test_all_conditions_are_reachable_with_native_inline_encoder(self):
         p = Fixture()
         before = p.notes()
-        p.value(5, 0)
         for value in range(113):  # exp5 picker order: %, Always, A:B up to 4:4, 1ST..!PRE
-            if value:
-                p.call(0x08171E44, p.slot(5), 12800)
-                p.header()
-            self.assertEqual(p.r(p.slot(5) + 0xA0), value)
+            # exp30: the lock condition is the Prob cell's third function (Lock Prob); its key, not a fixed slot
+            p.call("locks_encoder", p.view, N.NKEY(0x199), value)
+            p.header()
             self.assertEqual(p.call("locks_condition_get", p.word()),
                              0 if value == 99 else value + 1 if value < 99 else value if value < 109 else value + 26)
             self.assertEqual(p.locks(), [0, 0])

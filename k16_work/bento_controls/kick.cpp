@@ -1,6 +1,7 @@
 /* BENTO_MOD K1: DaisySP live kick in native one-shot sample position.
  * Application only. DSP MIT; see vendor/daisysp/LICENSE. */
 #include "vendor/daisysp/Source/Drums/synthbassdrum.h"
+#include "own_api.h" /* 1.7.1 port: our own fixed entry points (m7core: link symbols) */
 #include "vendor/daisysp/Source/Drums/synthsnaredrum.h"
 #include "vendor/daisysp/Source/Drums/hihat.h"
 #include "step_lock_shared.h"
@@ -212,7 +213,7 @@ extern "C" __attribute__((used)) int kick_render(void *root,void *voice,void *te
  float *samples=FN(0x08052340,float*(*)(void*))(temp);
  FN(0x08052f00,void(*)(void*,u32))(temp,n);
  /* Same pitch multiplier as the original sample renderer, evaluated per block. */
- u32 pitch_bits=FN(0x080d5880,u32(*)(void*,void*))(root,voice);
+ u32 pitch_bits=FN(OWN_KICK_PITCH,u32(*)(void*,void*))(root,voice);
  union {u32 bits;float value;} pitch={pitch_bits};
  float ratio=pitch.value;if(!(ratio>0) || ratio>8)ratio=1;
  u8 values[7];parameters(root,values,model(s));apply(s,values,ratio);

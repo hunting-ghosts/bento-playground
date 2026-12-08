@@ -2,7 +2,7 @@
 sequences of the next N instructions compared with difflib. Low ratio = suspicious match."""
 import json,struct,sys,re,difflib,capstone
 import os
-img={'161':os.environ.get('BENTO_STOCK_OLD','/home/claude/stock/bento1.bin'),'168':os.environ.get('BENTO_STOCK_NEW','/home/claude/fw168/bento1.bin')}
+img={'161':os.environ.get('BENTO_STOCK_OLD','stock/bento1.bin'),'168':os.environ.get('BENTO_STOCK_NEW','fw168/bento1.bin')}
 D={k:open(v,'rb').read() for k,v in img.items()}
 cs=capstone.Cs(capstone.CS_ARCH_ARM,capstone.CS_MODE_THUMB);cs.skipdata=True
 def seq(v,a,n=48):

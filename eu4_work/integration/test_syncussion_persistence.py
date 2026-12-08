@@ -1,7 +1,7 @@
 """Syncussion save/load adapters with native XML nodes and attributes.
 
 The allocator and project/model services are fixtures. This does not reproduce
-the owner's immediate Save As reset or exercise the complete SD save worker.
+the maintainer's immediate Save As reset or exercise the complete SD save worker.
 """
 import struct
 import unittest

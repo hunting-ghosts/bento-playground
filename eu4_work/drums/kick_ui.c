@@ -107,7 +107,7 @@ __attribute__((used)) void kick_ui_after(void *v){
  FN(0x081689f8,void(*)(void*,u32,u32,u32,u32))((u8*)v+0x710c,0,e->values[1]*10,0,0);
 }
 __attribute__((used)) int kick_ui_event(void *v,const void *event){
- if(H(event,0)!=0xcf || !kick_ui_supported(v))return 0;
+ if(H(event,0)!=EV171(0xcf) || !kick_ui_supported(v))return 0;
  u32 key=W(event,8);int value=(int)W(event,12);init();u32 model=kick_ui_supported(v);
  for(u32 i=0;i<8;i++)if(key==(i==7?CLICK_KEY:kick_keys[i])){
   if(i==7&&model!=1)return 1;

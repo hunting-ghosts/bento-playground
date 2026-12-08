@@ -47,7 +47,7 @@ int header_tab(void *out,unsigned id,const char *label,int active){
  if(active)for(unsigned i=1;i<6;i++){uint8_t *t=REC(out,i);if(t[0x22]&&t[0x21]){t[0x21]=0;change=1;}}
  return change;
 }
-/* P17 (owner on P16: Step/Seq stay lit while Chord or Euclid is selected).
+/* P17 (on P16: Step/Seq stay lit while Chord or Euclid is selected).
  * The native apply sets each button's selected state (+AC, 0816A5E6) only
  * while the layout flag is armed, and a tap on a native tab changes that state
  * by itself. Comparing records with the applied snapshot therefore misses it;
@@ -58,7 +58,7 @@ static int stale_buttons(const uint8_t *out){
   const uint8_t *a=REC(out,i);if(!rid(a)||a[0x20])continue;
   const uint8_t *w=ROOT+(a[0x22]?NOFF_ROOT_TABS:NOFF_ROOT_SLOTS)+i*0xd0u;
   if(*(volatile const uint8_t*)(w+0xac)!=(a[0x21]?1:0)){
-   /* P18 (owner on P17: Seq stayed lit beside Chord/Euclid): set the widget's
+   /* P18 (on P17: Seq stayed lit beside Chord/Euclid): set the widget's
       selected state directly too (0816A5E6, the native apply's own setter). */
    ((void(*)(const uint8_t*,unsigned))0x0816a5e7u)(w,a[0x21]?1u:0u);stale=1;
   }
@@ -86,21 +86,21 @@ static __attribute__((noinline)) int header_fixed(void *out,unsigned slot,unsign
  unsigned n=0;do{if(d[n]!=(uint8_t)label[n])changed=1;d[n]=(uint8_t)label[n];}while(label[n++]&&n<31);d[31]=0;
  d[0x20]=0;d[0x21]=lit?1:0;d[0x22]=(uint8_t)group;d[44]=(uint8_t)id;d[45]=(uint8_t)(id>>8);return changed;
 }
-__attribute__((section(".kitevent"))) int header_fixed_action(void *out,unsigned slot,unsigned id,const char *label,int lit){return header_fixed(out,slot,id,label,lit,0);}
-/* R6 (owner spec): sequencer footers mirror the SEQ cycle, right-aligned,
+/* exp29: out of the full .kitevent cave (12 B over after outliner changes) */ int header_fixed_action(void *out,unsigned slot,unsigned id,const char *label,int lit){return header_fixed(out,slot,id,label,lit,0);}
+/* R6 (spec): sequencer footers mirror the SEQ cycle, right-aligned,
    current view lit. One-shot pages 27 and 17 show the identical buttons; ids
    that live on the other page are cross-page navigation actions 1081..1084.
    Views: 1 Euclid, 2 Steps, 3 Piano, 4 Auto, 5 Chord, 6 melodic Euclid. */
 __attribute__((section(".pad3"))) int nav_footer(void *out,int one_shot,unsigned cur,unsigned page,int select_lit,const char *select_text){
 #ifdef BENTO_NO_CHORD_EDITOR
- /* exp8 build switch (owner, 13 Nov): no Chord view; melodic Steps, Seq, Auto, Euclid right-aligned in slots 1-4 */
- static const uint16_t ids[3][5]={{0x1081,0x1082,0x1083,0x4b,0},{0x1055,0x49,0x4a,0x1084,0},{0x49,0x4a,0x4b,0x1061,0}};
+ /* exp8 build switch (13 Nov): no Chord view; melodic Steps, Seq, Auto, Euclid right-aligned in slots 1-4 */
+ static const uint16_t ids[3][5]={{0x1081,0x1082,0x1083,EV171(0x4b),0},{0x1055,EV171(0x49),EV171(0x4a),0x1084,0},{EV171(0x49),EV171(0x4a),EV171(0x4b),0x1061,0}};
  static const char *const labels[2][5]={{"Euclid","Steps","Seq","Auto",0},{"Steps","Seq","Auto","Euclid",0}};
 #else
- static const uint16_t ids[3][5]={{0x1081,0x1082,0x1083,0x4b,0},{0x1055,0x49,0x4a,0x1084,0},{0x49,0x4a,0x4b,0x1060,0x1061}};
- static const char *const labels[2][5]={{"Euclid","Steps","Seq","Auto",0},{"Steps","Seq","Auto","Chord","Euclid"}}; /* R6.3: Piano renamed Seq (owner) */
+ static const uint16_t ids[3][5]={{0x1081,0x1082,0x1083,EV171(0x4b),0},{0x1055,EV171(0x49),EV171(0x4a),0x1084,0},{EV171(0x49),EV171(0x4a),EV171(0x4b),0x1060,0x1061}};
+ static const char *const labels[2][5]={{"Euclid","Steps","Seq","Auto",0},{"Steps","Seq","Auto","Chord","Euclid"}}; /* R6.3: Piano renamed Seq */
 #endif
- /* R6.3 (owner): no Pads/Seq button (Left+Right toggles it); right-aligned,
+ /* R6.3: no Pads/Seq button (Left+Right toggles it); right-aligned,
   * Select rightmost; one-shot views take slots 1-4, slot 0 stays empty. */
 #ifdef BENTO_NO_CHORD_EDITOR
  int c=0;unsigned row=one_shot?(page==0x27):2;
@@ -109,6 +109,17 @@ __attribute__((section(".pad3"))) int nav_footer(void *out,int one_shot,unsigned
 #else
  int c=0;unsigned row=one_shot?(page==0x27):2,n=one_shot?4:5,first=one_shot?1:0;
  if(one_shot){uint8_t *d=REC(out,0);for(unsigned j=0;j<48;j++){uint8_t v=j==0x20;if(d[j]!=v)c=1;d[j]=v;}}
+#if BENTO_FW>=168
+ /* exp28: one-shot footer Steps | Seq | Euclid | Drummer (Select stays in slot 5); the Drummer comes from the
+    SD-card extension - without it slot 4 is Auto as before (Auto is also reached with the SEQ button). */
+ if(one_shot){extern int ext_drum(unsigned,unsigned,unsigned);static const uint8_t order[3]={1,2,0},view[4]={2,3,1,4};int drum=ext_drum(10,0,0);
+  for(unsigned i=0;i<4;i++){unsigned k=i<3?order[i]:3;c|=header_fixed(out,1+i,i==3&&drum?0x1087u:ids[row][k],i==3&&drum?"Drummer":labels[0][k],cur==(i==3&&drum?8u:view[i]),1);}}
+ else
+#endif
+ if(!one_shot){ /* exp30: melodic Steps | Seq | Chord | Euclid, right-aligned; Seq = the merged Seq/Auto view (lit on tab 1 and 2) */
+  static const uint8_t mk[4]={0,1,3,4};uint8_t *d=REC(out,0);for(unsigned j=0;j<48;j++){uint8_t v=j==0x20;if(d[j]!=v)c=1;d[j]=v;}
+  for(unsigned i=0;i<4;i++){unsigned k=mk[i];c|=header_fixed(out,1+i,ids[row][k],labels[1][k],cur==k+2||(k==1&&cur==4),1);}}
+ else
  for(unsigned i=0;i<n;i++)c|=header_fixed(out,first+i,ids[row][i],labels[!one_shot][i],cur==i+(one_shot?1:2),1);
 #endif
  c|=header_fixed(out,5,0x1051,select_text,select_lit,0);
@@ -130,6 +141,15 @@ __attribute__((used,retain)) void device_header_prepare(void *out){
  extern void macro_readout(void*);macro_readout(out);
  kit_seq_toolbar(out);
  extern int oneshot_footer(void*);oneshot_footer(out); /* run 18: one-shot INST Kit | Pad | Recording/WAV | Mute/Motion */
+#if BENTO_FW>=168
+ extern int ms_toolbar(void*);ms_toolbar(out); /* exp12: Multisample MATRIX + Motion */
+#endif
+ {extern void locks_footer(char*) __attribute__((weak));if(locks_footer)locks_footer((char*)out);} /* exp25 item 2c: "Map: Step 5", then "Step 5: Decay" (step_lock_ui.c) */
+#if BENTO_FW>=168
+ {extern void *piano_current_view(void);extern int seq_merged(void*);char *o2=(char*)out+0x60;   /* exp47: no "Auto A" under the clip name in the SEQ views - only the merged Seq view with a lane on keeps it */
+  if(*(__attribute__((aligned(1))) uint32_t*)o2==0x6f747541u){unsigned pg=*(volatile uint8_t*)((uint8_t*)model+0x12c);  /* "Auto" as one unaligned word (space) */
+   if(pg==0x1bu)o2[0]=0;else if(pg==0x17u){void *pv=piano_current_view();if(!(pv&&*(volatile uint8_t*)((uint8_t*)pv+0x125dac)==2&&seq_merged(pv)))o2[0]=0;}}}
+#endif
  header_remove_undo(out);
  /* P17: Projects / Settings / Date-Time live only in the Performance page burger. */
  extern int burger_mode(void);unsigned page=*(volatile uint8_t*)((uint8_t*)model+0x12c);
@@ -142,7 +162,7 @@ __attribute__((section(".stepstrings"))) int header_fixed_tab(void *out,unsigned
  return header_fixed(out,slot,id,label,active,1);
 }
 
-/* P20 (owner on P18/P19: Step flickered beside Chord; plain buttons rejected).
+/* P20 (on P18/P19: Step flickered beside Chord; plain buttons rejected).
  * Root vtable slot 13 (0817FFB8) handles header events 68/69/6A {id at +8,
  * on at +C}; 68 lights the tab with that id (0817FEEC). The piano view posts
  * 68 {49/4A/4B, on} for its own tab when it rebuilds. While Chord or Euclid is
@@ -152,12 +172,17 @@ __attribute__((used,retain)) void header_root_event(void *root,void *event){
  const uint8_t *e=(const uint8_t*)event;unsigned code=e[0]|(e[1]<<8),id=e[8]|(e[9]<<8);
  unsigned on=e[12]|e[13]|e[14]|e[15];
  extern int pg_mixer_compressor(void);
- if(code==0x68u&&on&&id>=NHID(0x108u)&&id<=NHID(0x10bu)&&pg_mixer_compressor())return;
- if(code==0x68u&&on&&(id==0x49u||id==0x4au||id==0x4bu)&&(piano_custom_view()||drum_eu_view()))return; /* P21: also the one-shot Euclidean view (owner on P20) */
- extern int drum_tab_mismatch(unsigned);if(code==0x68u&&on&&drum_tab_mismatch(id))return; /* W14 HW3 Sequence flicker */
- /* R6.6 (owner: Auto stripes flicker on one-shot tracks): on page 17 a one-shot's
+ if(code==NEV(0x68u)&&on&&id>=NHID(0x108u)&&id<=NHID(0x10bu)&&pg_mixer_compressor())return;
+ if(code==NEV(0x68u)&&on&&(id==NEV(0x49u)||id==NEV(0x4au)||id==NEV(0x4bu))&&(piano_custom_view()||drum_eu_view()))return; /* P21: also the one-shot Euclidean view (on P20) */
+ extern int drum_tab_mismatch(unsigned);if(code==NEV(0x68u)&&on&&drum_tab_mismatch(id))return; /* W14 HW3 Sequence flicker */
+ /* R6.6 (Auto stripes flicker on one-shot tracks): on page 17 a one-shot's
     footer is ours (nav_footer lights Auto via record +21); the native piano
     view's own tab-light events would fight it. */
- {extern int nav_one_shot(void);if(code==0x68u&&id>=0x49u&&id<=0x4bu&&*(volatile uint8_t*)(0x30024b00u+0x12cu)==0x17u&&nav_one_shot())return;}
+ {extern int nav_one_shot(void);if(code==NEV(0x68u)&&id>=NEV(0x49u)&&id<=NEV(0x4bu)&&*(volatile uint8_t*)(0x30024b00u+0x12cu)==0x17u&&nav_one_shot())return;}
+ /* exp37 (the Seq footer button blinked when Lane was turned on / off, open since exp32; emulator: one frame unlit
+    on a melodic track): Lane switches the native piano tab (Off = Seq tab 1, A-D = Auto tab 2) and the view posts 68 for
+    its own tab id (4A / 4B), which unlit our "Seq" for a frame until nav_footer lit it again. While the merged Seq view is
+    shown the footer is ours: those events are dropped (as for one-shots above). */
+ {extern void *piano_current_view(void);extern int seq_merged(void*);if(code==NEV(0x68u)&&id>=NEV(0x49u)&&id<=NEV(0x4bu)&&*(volatile uint8_t*)(0x30024b00u+0x12cu)==0x17u&&seq_merged(piano_current_view()))return;}
  ((void(*)(void*,void*))0x0817ffb9u)(root,event);
 }

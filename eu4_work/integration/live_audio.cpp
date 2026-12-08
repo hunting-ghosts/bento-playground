@@ -74,7 +74,7 @@ extern "C" __attribute__((used,retain)) u32 locks_native_filter(void *s,u32 w){
  if(!lc_address(w))return w;
  return locks_filter(s,w,loop_of(s));
 }
-/* P168 exp5 (owner, 12 Nov: 1ST/!1ST/PRE/!PRE "especially on the note itself"). The note's own condition
+/* P168 exp5 (12 Nov: 1ST/!1ST/PRE/!PRE on the note itself too). The note's own condition
    byte (T2): A:B (100..134) and 1ST..!PRE (135..138) are decided by the same M7 code as lock conditions
    and ratchet Prob (rt_cond: same counter, A:B rule and PRE state, so a note's A:B feeds a later PRE);
    0 skip, 1 play, 2 = not ours (native probability / Always). */
@@ -180,7 +180,7 @@ extern "C" __attribute__((used,retain)) u32 eu_velocity_value(u32 base,u32 mode,
    exactly the tones that press started. slot 0 = track handle, 1 = layer handle. */
 typedef void (*ChordPost)(void*,void*);
 #define CHORD_POST ((ChordPost)(0x0809eca0u|1u))
-static int chord_mail(EuBank *b,u32 pc,u8 *count,signed char *off,u32 *vel){
+__attribute__((minsize)) static int chord_mail(EuBank *b,u32 pc,u8 *count,signed char *off,u32 *vel){
  ChordMail *m=&b->chord_mail;invalidate((u32)m,sizeof(*m));u32 s=m->serial;
  if(!s||(s&1)||!m->active)return 0;u32 n=m->count[pc];if(!n||n>CA_VOICES)return 0;
  for(u32 i=0;i<n;i++)off[i]=m->off[pc][i];*vel=m->velocity;__asm__ volatile("dmb" ::: "memory");
@@ -190,7 +190,7 @@ static void chord_send(void *router,const u32 *rec,u32 pitch,u32 vel=0){u32 r[6]
 static void chord_start(EuBank *b,void *router,u32 *rec,u32 pad,u32 slot){
  u32 root=rec[3];if(!b||root>127||slot>1){CHORD_POST(router,rec);return;}
  ChordOwn *o=&b->chord_own;u32 bit=1u<<(root&31),*held=&o->held[slot][root>>5];
- /* P21: every keyboard pad press publishes its pitch (Euclid row Note from a pad, owner). */
+ /* P21: every keyboard pad press publishes its pitch (Euclid row Note from a pad). */
  if(!slot&&pad<16){ChordPub *pp=&b->chord_pub;pp->pitch[pad]=(u8)(0x80|root);pp->serial+=2;__asm__ volatile("dsb" ::: "memory");W((void*)0xe000ef68u,0)=(u32)pp;__asm__ volatile("dsb" ::: "memory");}
 if(EC->reserved[2]==1u)return; /* R5: melodic Euclid pads only choose the pitch; perf_press refreshed this line */
  if(FN(ARP_PRESS,int(*)(void*,u32*,u32))(router,rec,slot))return; /* P28: the arp keeps held pads */
@@ -214,7 +214,7 @@ static void chord_end(EuBank *b,void *router,u32 *rec,u32 slot){
  *held&=~bit;if(!slot){ChordPub *pub=&b->chord_pub;if(pub->held)pub->held--;pub->serial+=2;__asm__ volatile("dsb" ::: "memory");W((void*)0xe000ef68u,0)=(u32)pub;__asm__ volatile("dsb" ::: "memory");}
  for(u32 i=0;i<o->count[root];i++){u32 p=o->notes[root][i];if(o->refs[slot][p]&&!--o->refs[slot][p])chord_send(router,rec,p);}
 }
-static void keys_publish(EuBank *b,u32 *rec,u32 slot,int down){
+__attribute__((minsize)) static void keys_publish(EuBank *b,u32 *rec,u32 slot,int down){
  if(slot||rec[3]>127||!b)return;
  ChordPub *p=&b->chord_pub;ChordOwn *o=&b->chord_own;ChordKeys *k=&o->keys;
  if(!down&&(p->spare[0]!=rec[2]||p->spare[1]!=b->epoch))return;
@@ -245,10 +245,10 @@ static void keys_publish(EuBank *b,u32 *rec,u32 slot,int down){
  if(W((void*)0xe000ed14u,0)&(1u<<16))W((void*)0xe000ef68u,0)=(u32)p;
  __asm__ volatile("dsb" ::: "memory");
 }
-extern "C" __attribute__((used,retain)) void chord_press(void *router,u32 *rec,u32 pad,u32 slot){
+extern "C" __attribute__((used,retain,minsize)) void chord_press(void *router,u32 *rec,u32 pad,u32 slot){
  EuBank *b=bank();chord_start(b,router,rec,pad,slot);keys_publish(b,rec,slot,1);
 }
-extern "C" __attribute__((used,retain)) void chord_release(void *router,u32 *rec,u32 slot){
+extern "C" __attribute__((used,retain,minsize)) void chord_release(void *router,u32 *rec,u32 slot){
  EuBank *b=bank();chord_end(b,router,rec,slot);keys_publish(b,rec,slot,0);
 }
 /* P1 fixed velocity. The native pad press 08084760 maps the record's pressure
@@ -260,3 +260,44 @@ extern "C" __attribute__((used,retain)) void perf_press(u32 *rec){
  if(!rec||(v&0xffffff00u)!=PERF_FIXED_TAG||!rec[4])return;
  u32 vel=v&255u;if(vel<1||vel>127)return;rec[4]=(vel*0xd000u+126u)/127u;
 }
+/* perf1 profiler (17 Nov: where does 1010's engine spend the time?). Entered instead of the native graph
+ * traversal 080654A0 (from the arp adapter, same r0/r1/lr). While the CPU Log is on (arp mail spare[2] = PROF_ON,
+ * M4-written) it walks the same active-node list the native function walks (graph+0x1004, count graph+0x2004, same
+ * order, same arguments, count re-read per node) and times every node's process call with the DWT cycle counter
+ * (enabled by stock at boot), summed per node class (vtable). A dirty list (graph+0x2008) or no profiler block:
+ * the native traversal, untouched. Nothing here changes what the engine computes. */
+/* exp12 (17 Nov): the whole audio block, native 0808C840 (messages, the render
+   with the graph, the output stage), timed by DWT CYCCNT around its one call (build_fx: 0808E15E). lr and the start
+   time are kept in 240419E0.. (the end of the meta area, M7 only), so sp and r0-r3 reach the native untouched (stack
+   arguments). Every 512 blocks: 240419C0+24 = max block cycles, +28 = average; that line is cleaned by audio_stats. */
+/* exp12 space: chord pad events (not per sample) are built for size (minsize) */
+#if BENTO_FW<168 /* exp36: neither is called since exp21 (no CPU Log code in the audio loop); their room holds the M7 extension loader (port/m7x_audio.cpp) */
+extern "C" __attribute__((naked,used,retain)) void block_timer(void){
+ __asm__ volatile(
+  "ldr r12,=0x240419e0\n str lr,[r12]\n ldr lr,=0xe0001004\n ldr lr,[lr]\n str lr,[r12,#4]\n"
+  "ldr r12,=0x0808c840\n orr r12,r12,#1\n blx r12\n"
+  "ldr r12,=0x240419e0\n ldr r2,=0xe0001004\n ldr r2,[r2]\n ldr r3,[r12,#4]\n subs r2,r2,r3\n"
+  "ldr r3,[r12,#8]\n adds r3,r3,r2\n str r3,[r12,#8]\n ldr r3,[r12,#12]\n cmp r2,r3\n it hi\n strhi r2,[r12,#12]\n"
+  "ldr r3,[r12,#16]\n adds r3,#1\n str r3,[r12,#16]\n cmp r3,#512\n blo 1f\n"
+  "ldr r2,=0x240419c0\n ldr r3,[r12,#12]\n str r3,[r2,#24]\n ldr r3,[r12,#8]\n lsrs r3,r3,#9\n str r3,[r2,#28]\n"
+  "movs r3,#0\n str r3,[r12,#8]\n str r3,[r12,#12]\n str r3,[r12,#16]\n"
+  "1: ldr lr,[r12]\n bx lr\n .ltorg\n");
+}
+extern "C" __attribute__((used,retain)) void prof_graph(u8 *g,void *ctx){
+ typedef void (*Process)(void*,void*);
+ EuBank *b=B(g,0x2008)?0:bank();ArpBlock *k=b?(ArpBlock*)b->reserved[3]:0;
+ if(k){__asm__ volatile("dsb" ::: "memory");W((void*)0xe000ef5cu,0)=(u32)k;W((void*)0xe000ef5cu,0)=(u32)k+32;__asm__ volatile("dsb" ::: "memory");}
+ if(!k||k->mail.spare[2]!=PROF_ON){if(k)k->prof.on=0;FN(0x080654a0,Process)(g,ctx);return;}
+ ArpProf *p=&k->prof;u32 r=k->mail.spare[1];
+ if(!p->on||p->reset_seen!=r){u32 *w=(u32*)p;for(u32 i=0;i<sizeof(*p)/4;i++)w[i]=0;p->reset_seen=r;p->on=1;}
+ volatile u32 *cc=(volatile u32*)0xe0001004u;u32 t0=*cc;
+ for(u32 i=0;i<W(g,0x2004);i++){
+  void *node=(void*)W(g,0x1004+i*4);u32 vt=W(node,0),s=*cc;
+  ((Process)(W(vt,8)|1u))(node,ctx);u32 d=*cc-s,slot=(vt>>5)&63u;
+  if(p->vt[slot]!=vt){if(p->vt[slot])slot=0;else p->vt[slot]=vt;}
+  p->cyc[slot]+=d;
+ }
+ u32 t=*cc-t0;p->graph+=t;if(t>p->max)p->max=t;
+ if(!(++p->blocks&63u)){__asm__ volatile("dsb" ::: "memory");for(u32 a=(u32)p;a<(u32)(p+1);a+=32)W((void*)0xe000ef68u,0)=a;__asm__ volatile("dsb" ::: "memory");}
+}
+#endif

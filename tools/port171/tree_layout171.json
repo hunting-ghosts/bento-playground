@@ -1,0 +1,4 @@
+{
+ "_comment": "Package 4 (port 1.7.1): our 1.6.1 append 081B3F3C.. is laid after the stage-1 image. build171 pads the stage-1 image (end 081C59D0) to 081B3F3C+0x11B00 = 081C5A3C, so the fixed K16 addresses AND the positions the K16 builders derive from the image end shift by the same 0x11B00 (a multiple of 0x100: alignment of every fixed section is kept). The bank-1 caves 080CF4A0..080E0000 and the disk tail get NO mapping: in 1.7.1 bank 1 holds stock M7 code; stage 'ui' replaces them by the LAYOUT_LEFT regions.",
+ "shift": [["081B3F3C", "081C0001", "11B00"]]
+}

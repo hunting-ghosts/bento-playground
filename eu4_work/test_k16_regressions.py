@@ -50,7 +50,7 @@ def inline_targets(self,down=True):
   assert self.u.reg_read(module.UC_ARM_REG_R0)==1
   self.display()
 module.SynthUI.shift=inline_targets
-# P17 (owner plan): hold-INST on SEQ is removed, so its light-restoring return
+# P17 (plan): hold-INST on SEQ is removed, so its light-restoring return
 # (test_inst_lights) no longer applies; stock INST is checked in test_previous_controls.
 modules=['test_k16','test_l8','test_holdstep','test_conditions','test_mixer_lights','test_drum_mute']
 modules=[m for m in modules if (ROOT/'k16_work/bento_controls'/(m+'.py')).exists()]
@@ -75,7 +75,7 @@ class ShiftFreeDrumMute(test_drum_mute.Tests):
   self.assertEqual(bytes(p.u.mem_read(UIQUEUE+0x980,256*24)),before)
   p.packet();self.assertEqual(p.events(),[(173,0,0),(174,0,0)])
 test_drum_mute.Tests=ShiftFreeDrumMute
-# P168 exp5 (owner, 12 Nov): the condition lists are in picker order (%, Always, A:B up to 4:4, 1ST..!PRE
+# P168 exp5 (12 Nov): the condition lists are in picker order (%, Always, A:B up to 4:4, 1ST..!PRE
 # offered; older A:B 1:5..8:8 shown after them, never offered). Stored codes are unchanged. The historical T2
 # tests assert the old list order; these overrides check the same paths for every value in the new order.
 import test_conditions,struct

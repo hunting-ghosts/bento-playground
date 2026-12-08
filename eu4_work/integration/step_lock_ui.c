@@ -10,7 +10,7 @@
 #include "ratchet_ui.h"
 #include "ui_native.h"
 #define RTS __attribute__((section(".text.bank1f")))
-static void protect_release(void*);static int matches(void*,u32*);void locks_rt_header(void*,void*,u32);void locks_rt_edit(void*,u32,int);
+static void protect_release(void*);static int matches(void*,u32*);void locks_rt_edit(void*,u32,int);void locks_held_cells(void*,void*,u32*);u32 locks_ratchet_get(u32);
 int piano_eu_toolbar(void*,void*);int mod_toolbar(void*,void*);
 #define MODEL ((void*)0x30024b00u)
 #define PICKER NKEY(0x1dau)
@@ -19,16 +19,20 @@ static u32 picker(u32 i){return i?PICKER2:PICKER;}
 #define MAGIC 0x47555042u
 typedef struct {u32 seq,drum,kind,kind2;} Target;
 typedef struct {u32 magic,view,seq,drum,kind,macro_fault,pick,choosing,error,next,selection,kind2,pick2,choosing2;Target targets[64];u32 pool,pool_count,select_mode,selected[8],swallowed;void *chord_state,*melodic_state;u32 auto_eu;void *lane_state,*perf_state,*mod_state;} UI; /* auto_eu: bits 0/1 Euclid view; R6.14 bit 8 ratchet page, bits 9/10 swallowed arrow presses */
-#define RT_PAGE ((U->auto_eu>>8)&1u)
+/* exp30 (26 Nov) held step: bits 8/9 of auto_eu = what the Prob cell turns (0 step, 1 ratchet, 2 lock condition),
+   bit 10 = the Ratchet cell turns Shape (else Count). Back to Step Prob / Count when no step is held or selected.
+   (Bits 8..10 were the R6.14 ratchet page and its swallowed arrow presses; that page is gone.) */
+#define HS_PROB ((U->auto_eu>>8)&3u)
+#define HS_SHAPE ((U->auto_eu>>10)&1u)
 #define U ((volatile UI*)0x24048000u)
 _Static_assert(sizeof(UI)<=0x480,"Lock UI overlaps choice table");
 #define BANK1 __attribute__((section(".text.bank1a")))
 #define LOCK_COND_KEY NKEY(0x198u)
 #define LOCK_READ_KEY NKEY(0x199u)
 const char select_label[] __attribute__((used,retain))="Select";
-static const char select_on[]="Select ON";
+static const char select_on[]="Select";   /* exp46: no "ON", the lit button says it */
 int steps_selected(void *v);
-static const char cond_title[]="Lock condition",read_title[]="Locks when";
+static const char cond_title[]="Lock condition",read_title[]="Lock Prob"; /* exp30: the readout key is the Prob cell's Lock Prob */
 static u32 conditional(u32,u32);
 int seq_selection_active(void*);
 static const char *const native_choices[]={"Remove lock","Level","Pitch","Pan","Filter","Resonance","Attack","Decay","Sustain","Release","Delay Send","Reverb Send"};
@@ -51,6 +55,17 @@ static void setkind(u32 i,u32 k){if(i)U->kind2=k;else U->kind=k;}
 static u32 pick(u32 i){return i?U->pick2:U->pick;}
 static void setpick(u32 i,u32 k){if(i)U->pick2=k;else U->pick=k;}
 static u32 choosing(u32 i){return i?U->choosing2:U->choosing;}
+/* exp16 (lock targets tappable "like the macros"): a single tap on Lock / Lock 2 target arms it (bits 12..14
+   of auto_eu, the UI struct is full: 1/2 drum Lock 1/2, 3/4 melodic Lock 1/2); the next tap on any parameter, on any
+   page, makes that parameter the lock target. Turning the target encoder still chooses as before. */
+static void init(void);
+/* exp20: two more spare bits of that word (16/17) for the drum page's header colour choice (kick_ui.c panel_layout). */
+u32 drum_ink_state(int set){init();if(set>=0)U->auto_eu=(U->auto_eu&~(3u<<16))|((u32)set&3u)<<16;return (U->auto_eu>>16)&3u;}
+static u32 map_step(u32 a);
+u32 locks_arm(int set){init();if(set>=0){u32 was=(U->auto_eu>>12)&7u;U->auto_eu=(U->auto_eu&~(7u<<12))|((u32)set&7u)<<12;
+ if(set>=1&&set<=4&&was!=(u32)set){u32 st=map_step((u32)set);U->auto_eu=(U->auto_eu&~(0xffu<<24|0x3fu<<2|1u<<11))|(st<64u?st:0u)<<2|(u32)(set==2||set==4)<<11;} /* exp25 item 2c: footer */
+ if(was!=((u32)set&7u))B((u8*)0x30034d48u+NOFF_ROOT(0x1f8u),0)=1;} /* exp24 item 11: Map text grey on / off: a full repaint */
+ return (U->auto_eu>>12)&7u;}
 static u32 slot_key(u32 i){return choosing(i)?picker(i):native_key(kind(i));}
 static void init(void){if(U->magic!=MAGIC){for(u32 i=0;i<sizeof(UI)/4;i++)((volatile u32*)U)[i]=0;U->magic=MAGIC;}}
 void **chord_state_slot(void){init();return (void**)&U->chord_state;}
@@ -85,7 +100,7 @@ static void context(void *v){
   for(u32 j=0;j<2;j++){u32 k=lock_kind(slots[j]);if(k)setkind(j,k);}break;
  }
  if(U->kind==U->kind2)U->kind2=U->kind==4?1:4;
- U->pick=U->kind;U->pick2=U->kind2;
+ U->pick=U->kind;U->pick2=U->kind2;if(locks_arm(-1)<=2u)locks_arm(0); /* exp16: another pad/clip disarms */
 }
 static int registry(u32 m){
  u32 reg=*(volatile u32*)0x30031484u;if(!reg)return 0;
@@ -118,8 +133,9 @@ static int background(void *v,u32 k){
   ui_get(&cell,native_key(k),&value);return (int)value;
  }return 0;
 }
+static u32 prob_key(void){u32 f=HS_PROB;return f==1?RT_KEY_PROB:f==2?LOCK_READ_KEY:NKEY(0x184u);}
 __attribute__((used,retain)) void locks_header_before(void *v){
- H((void*)0x300000bcu,4)=NKEY(0x184);for(u32 j=4;j<8;j++)H((void*)0x300000bcu,j*2)=0;
+ H((void*)0x300000bcu,0)=NKEY(0x186);H((void*)0x300000bcu,4)=NKEY(0x184);for(u32 j=4;j<8;j++)H((void*)0x300000bcu,j*2)=0;
  if(toolbar_supported(v))context(v);
  if(!supported(v))return;
  {u32 e[6]={0};int has=snapshot(v,e);u32 id=has?e[3]:0;
@@ -131,7 +147,9 @@ __attribute__((used,retain)) void locks_header_before(void *v){
  for(u32 i=0;i<2;i++)if((kind(i)>11 && !synth_ok(kind(i),m)) || (m && kind(i)>=6 && kind(i)<=9))setkind(i,i?4:1);
  if(U->kind==U->kind2)U->kind2=U->kind==4?1:4;
  if(!registry(m))return;
- u32 selected_event[6];if(snapshot(v,selected_event))H((void*)0x300000bcu,10)=LOCK_READ_KEY;
+ /* exp30: a held / selected step: Event | Velocity | Prob (tap) | Offset | - | Ratchet (tap: Shape) | Lock 1 | Lock 2 */
+ u32 selected_event[6];if(snapshot(v,selected_event)&&rt_ui_registry()){H((void*)0x300000bcu,0)=RT_KEY_DEPTH;H((void*)0x300000bcu,4)=(unsigned short)prob_key();H((void*)0x300000bcu,10)=HS_SHAPE?RT_KEY_SHAPE:RT_KEY_COUNT;}
+ else U->auto_eu&=~0x700u;
  for(u32 i=0;i<2;i++)H((void*)0x300000bcu,12+i*2)=slot_key(i);
 }
 __attribute__((used,retain)) void locks_grid(void *v){
@@ -158,14 +176,13 @@ __attribute__((used,retain)) void locks_grid(void *v){
 }
 
 __attribute__((used,retain)) void locks_header_after(void *v){
- seq_eu_header(v);if(!supported(v) || U->view!=(u32)v || !H((void*)0x300000bcu,12))return;
+ seq_eu_header(v);
+#if BENTO_FW>=168
+ {extern int ext_ui(u32,u32,u32,u32,u32);if(B(v,0x113e0)&&!seq_eu_active(v))ext_ui(10,(u32)v,0,0,0);} /* exp30: one-shot Seq view row (merged Seq view) */
+#endif
+ if(!supported(v) || U->view!=(u32)v || !H((void*)0x300000bcu,12))return;
  locks_grid(v);void *bar=(u8*)v+0xebf0;u32 e[6]={0},slots[2];int has=snapshot(v,e);lock_slots(e[5],&slots[0],&slots[1]);
- /* Edit the existing condition enum inline on encoder6; preserve native A-D. */
- if(has){
-  u32 c=lc_condition(e[5]),ix=cond_pos(c);const char *label=((const char**)0x081b6000u)[ix];
-  void *slot=(u8*)bar+0x38+5*0x468;H(v,0x113ac+10)=LOCK_READ_KEY;W(v,0x113bc+20)=ix;B(slot,0x2c8)=0;ui_slot(slot,LOCK_READ_KEY,(int)ix,"Locks when");
-  NFN(0x08170656,void(*)(void*,u32,const char*))(bar,5,label);
- }
+ if(has&&H(v,0x113ac)==RT_KEY_DEPTH)locks_held_cells(v,bar,e);
 
  u32 model=engine(v,0);
  for(u32 i=0;i<2;i++){
@@ -174,26 +191,49 @@ __attribute__((used,retain)) void locks_header_after(void *v){
   H(v,0x113ac+(6+i)*2)=(unsigned short)slot_key(i);W(v,0x113bc+(6+i)*4)=(u32)value;
   B(slot,0x2c8)=0; /* Clear an old --/error override before native formatting. */
   ui_slot_set(slot,slot_key(i),value);
-  ui_slot_title(slot,choosing(i)?(i?titles2[0]:titles[0]):k>11?(model==9?tom_names[k-12]:model==7?clap_names[k-20]:synth_names[k-12]):i?titles2[k]:titles[k]);
+  ui_slot_title(slot,choosing(i)&&locks_arm(-1)==i+1?"Map" /* exp24 item 5: just "Map" */:choosing(i)?(i?titles2[0]:titles[0]):k>11?(model==9?tom_names[k-12]:model==7?clap_names[k-20]:synth_names[k-12]):i?titles2[k]:titles[k]);
   if(U->error)NFN(0x08170656,void(*)(void*,u32,const char*))(bar,6+i,U->error==2?"Lock memory full":"Target already used");
   else if(!choosing(i)&&k>11){char text[20];u32 n=k==12||k==20||k==25?drum_tune_hz(model,(u32)value):(u32)value,at=0;if(n>=1000)text[at++]='0'+n/1000%10;if(n>=100)text[at++]='0'+n/100%10;if(n>=10)text[at++]='0'+n/10%10;text[at++]='0'+n%10;if(k==12||k==20||k==25){text[at++]=' ';text[at++]='H';text[at++]='z';}else text[at++]='%';text[at]=0;NFN(0x08170656,void(*)(void*,u32,const char*))(bar,6+i,text);}
   else if(!choosing(i)&&lock_kind(w)!=k)NFN(0x08170656,void(*)(void*,u32,const char*))(bar,6+i,"--");
  }
- if(has&&RT_PAGE)locks_rt_header(v,bar,e[5]);
 }
 static void refresh(void *v){NFN(0x0815c27c,void(*)(void*))(v);}
-/* R6.14 ratchet page in the one-shot Steps view (ratchet_ui.c). */
-u32 *locks_rt_state(void){init();return (u32*)&U->auto_eu;}
-__attribute__((section(".text.bank1e"))) int locks_rt_arrow(void *v,u32 right,int act){
- if(!supported(v))return 0;context(v);u32 e[6];if(!snapshot(v,e))return 0;
- if(act&&RT_PAGE!=right){U->auto_eu=(U->auto_eu&~0x100u)|(right<<8);refresh(v);}return 1;
+/* exp30 held-step cells (the native header built them from the template; values and titles are ours): Event = the step
+   number, Prob = step / ratchet / lock condition (tap), Ratchet = Count or Shape (tap), shown as a picture (hs_ratchet). */
+static int step_of(const u32 *e){int t=(int)e[1],q=t%960;if(q>480)q-=960;return (t-q)/960;}
+void locks_held_cells(void *v,void *bar,u32 *e){
+ void *s0=(u8*)bar+0x38;int st=step_of(e)+1;W(v,0x113bc)=(u32)st;B(s0,0x2c8)=0;ui_slot(s0,RT_KEY_DEPTH,st,"Event");
+ u32 f=HS_PROB;
+ if(f){void *s2=(u8*)bar+0x38+2*0x468;u32 k=prob_key();int x=f==1?rt_ui_value(e[5],3):(int)cond_pos(lc_condition(e[5]));
+  W(v,0x113bc+8)=(u32)x;B(s2,0x2c8)=0;ui_slot(s2,k,x,f==1?"Ratchet Prob":"Lock Prob");
+  NFN(0x08170656,void(*)(void*,u32,const char*))(bar,2,((const char**)0x081b6000u)[x]);}
+ void *s5=(u8*)bar+0x38+5*0x468;u32 k5=HS_SHAPE?RT_KEY_SHAPE:RT_KEY_COUNT;int x5=rt_ui_value(e[5],HS_SHAPE);
+ W(v,0x113bc+20)=(u32)x5;B(s5,0x2c8)=0;ui_slot(s5,k5,x5,HS_SHAPE?"Ratchet Shape":"Ratchet");
+ NFN(0x08170656,void(*)(void*,u32,const char*))(bar,5,U->error==2?"Lock memory full":rt_ui_text(e[5]));
 }
-RTS void locks_rt_header(void *v,void *bar,u32 word){
- if(!rt_ui_registry())return;
- for(u32 j=0;j<4;j++){void *slot=(u8*)bar+0x38+(4+j)*0x468;u32 key=rt_ui_key(j);int value=rt_ui_value(word,j);
-  H(v,0x113ac+(4+j)*2)=(unsigned short)key;W(v,0x113bc+(4+j)*4)=(u32)value;B(slot,0x2c8)=0;B(slot,0x30)=0;
-  ui_slot(slot,key,value,rt_ui_title(j));
-  if(U->error==2&&!j)NFN(0x08170656,void(*)(void*,u32,const char*))(bar,4,"Lock memory full");}
+/* exp30: Event (encoder 1) moves the selection to the previous / next step with a hit on the shown pad; empty steps are
+   skipped. The held finger's step becomes a selected step (as Select mode keeps it). */
+static __attribute__((noinline)) void event_move(void *v,int value){
+ u32 e[6];if(!snapshot(v,e))return;int sel=0;for(u32 i=0;i<8;i++)if(U->selected[i])sel=1;
+ int cur=step_of(e),d=value-(cur+1),dir,best=-1;if(d>128)d-=256;if(d<-128)d+=256;dir=d>0?1:d<0?-1:0; /* the native number wraps 1 <-> 256 */if(!dir){refresh(v);return;}
+ for(u32 i=0;i<511;i++){if(!NFN(0x0810d2c0,int(*)(void*,u32,void*))((void*)W(v,0x113dc),i,e))break;if(B(e,0)!=1||H(e,2)!=W(v,0x11400))continue;
+  int st=step_of(e);if(dir>0?st>cur&&(best<0||st<best):st<cur&&st>best)best=st;}
+ if(best<0||best>=(int)W(v,0x113f8)||best>=256){refresh(v);return;}
+ for(u32 i=0;i<32;i++)W(v,0x11420+i*4)=0;
+ if(sel){for(u32 i=0;i<8;i++)U->selected[i]=0;U->selected[best/32]|=1u<<(best%32);} /* Select mode: the selection moves */
+ else{volatile u32 *S=(volatile u32*)0x24048d80u;u32 base=(u32)best/32u*32u; /* a held / inspected step: the inspected step moves (holdstep.c) */
+  if(base!=W(v,0x113f4)){seq_follow(0);W(v,0x113f4)=base;W(v,0x11404)=base;}
+  S[0]=0x32495042u;S[1]=(u32)v;S[2]=W(v,0x113e4);S[3]=W(v,0x11400);S[4]=(u32)best;S[5]=1;}
+ NFN(0x0815c4b8,void(*)(void*))(v);refresh(v);
+}
+/* exp30 marks (ratchet_ui.c): dots under Prob (3) and Ratchet (2), a ring under Lock 1/2 (tap maps), the ratchet picture. */
+__attribute__((used,retain)) void locks_paint(void *v,void *paint){
+ if(U->magic!=MAGIC||U->view!=(u32)v||!supported(v)||B(v,0xebf0+0x30))return;
+ void *bar=(u8*)v+0xebf0;u32 e[6];int has=H(v,0x113ac)==RT_KEY_DEPTH&&snapshot(v,e);
+ for(u32 i=0;i<8;i++){void *slot=(u8*)bar+0x38+i*0x468;u32 n=9,a=0;
+  if(has&&i==2){n=3;a=HS_PROB;}else if(has&&i==5){n=2;a=HS_SHAPE;}else if(i>=6&&H(v,0x113ac+i*2)==slot_key(i-6))n=0;
+  hs_marks(slot,paint,n,a);}
+ if(has)hs_ratchet((u8*)bar+0x38+5*0x468,paint,e[5],W(v,0x113bc+4));
 }
 /* All held/selected steps: preflight every new record, one Undo snapshot, commit. */
 RTS void locks_rt_edit(void *v,u32 f,int value){
@@ -211,8 +251,9 @@ static u32 mix_context(u32 h,u32 x){return (h^x)*16777619u;}
 static int drum_touch_slot(void *slot){
  if(U->magic!=MAGIC||B(MODEL,0x12c)!=0x27)return -1;
  void *v=(void*)U->view;if(!supported(v)||U->seq!=W(v,0x113e4)||U->drum!=W(v,0x11400)||B(v,0x30)||B(v,0xebf0+0x30))return -1;
- for(u32 i=5;i<8;i++)if(slot==(u8*)v+0xebf0+0x38+i*0x468&&!B(slot,0x30)){
-  if(i==5){u32 e[6];return H(slot,0x9c)==LOCK_READ_KEY&&snapshot(v,e)?(int)i:-1;}
+ for(u32 i=2;i<8;i++)if(slot==(u8*)v+0xebf0+0x38+i*0x468&&!B(slot,0x30)){
+  if(i==2||i==5){u32 e[6],k=H(slot,0x9c);return (i==2?k==prob_key():k==RT_KEY_COUNT||k==RT_KEY_SHAPE)&&H(v,0x113ac)==RT_KEY_DEPTH&&snapshot(v,e)?(int)i:-1;} /* exp30 */
+  if(i<6)return -1;
   return H(slot,0x9c)==slot_key(i-6)?(int)i:-1;
  }return -1;
 }
@@ -231,12 +272,13 @@ __attribute__((used,retain)) int locks_touch_supported(void *slot){return locks_
 __attribute__((used,retain)) int locks_touch(void *slot,int twice){
  int i=drum_touch_slot(slot);if(i<0)return melodic_locks_touch(slot,twice);
  void *v=(void*)U->view;context(v);U->error=0;
- if(i==5)return 1;
+ if(i==2){u32 f=(HS_PROB+1u)%3u;U->auto_eu=(U->auto_eu&~0x300u)|f<<8;refresh(v);return 1;} /* exp30: Step -> Ratchet -> Lock Prob */
+ if(i==5){U->auto_eu^=0x400u;refresh(v);return 1;} /* exp30: Ratchet Count <-> Shape */
  u32 which=(u32)i-6;
  if(twice){if(which)U->choosing2=0;else U->choosing=0;edit(v,0,which,1);refresh(v);return 1;}
  if(!registry(engine(v,0)))return 1;
- if(choosing(which)){if(which)U->choosing2=0;else U->choosing=0;if(!pick(which))edit(v,0,which,1);}
- else{setpick(which,kind(which));if(which)U->choosing2=1;else U->choosing=1;}
+ if(choosing(which)){if(which)U->choosing2=0;else U->choosing=0;locks_arm(0);if(!pick(which))edit(v,0,which,1);}
+ else{setpick(which,kind(which));if(which)U->choosing2=1;else U->choosing=1;locks_arm((int)which+1);}
  refresh(v);return 1;
 }
 static void protect_release(void *v){u32 now=*(volatile u32*)0x30035f40u,past=now-1001u;if(!past)past=0xffffffffu;for(u32 i=0;i<32;i++)if(W(v,0x11420+i*4))W(v,0x11420+i*4)=past;}
@@ -268,7 +310,8 @@ static void edit(void *v,u32 word,u32 which,u32 touch_undo){
 }
 __attribute__((used,retain)) int locks_encoder(void *v,u32 key,int value){
  if(!supported(v))return seq_eu_encoder(v,key,value);context(v);
- if(rt_ui_field(key)<4){if(RT_PAGE)locks_rt_edit(v,rt_ui_field(key),value);return 1;}
+ if(key==RT_KEY_DEPTH){event_move(v,value);return 1;} /* exp30: Event */
+ if(rt_ui_field(key)<4){locks_rt_edit(v,rt_ui_field(key),value);return 1;}
  if(key==LOCK_COND_KEY||key==LOCK_READ_KEY){
   u32 c=cond_code(value);
   protect_release(v);*(volatile u32*)0x24048d6cu=1;u32 e[6],changed=0;U->error=0;
@@ -374,19 +417,23 @@ __attribute__((used,retain)) int seq_selection_match(void *v,u32 step){return se
 __attribute__((used,retain)) int seq_select_event(void *v,void *event){
  u32 code=H(event,0);
  {extern int nav_event(void*);if(nav_event(event))return 1;} /* R6 one-shot Auto crosses to page 17 */
+#if BENTO_FW>=168
+ {extern int ext_drum(u32,u32,u32);if(ext_drum(5,(u32)v,(u32)event))return 1;} /* exp28: Drummer view (extension) */
+ {extern int ext_ui(u32,u32,u32,u32,u32);if(ext_ui(11,(u32)v,(u32)event,0,0))return 1;} /* exp30: one-shot Seq view Lane */
+#endif
  if(code==0x1086)code=NUI(0x102c); /* R6 burger Clear, if delivered straight to the view */
  if(code==0x1085&&supported(v)){for(u32 i=0;i<8;i++)U->selected[i]=0;refresh(v);return 1;} /* R6 Select None */
- if(code==0xcf&&W(event,8)==0x88&&toolbar_supported(v)&&B(v,0x113e0)){
+ if(code==NEV(0xcf)&&W(event,8)==0x88&&toolbar_supported(v)&&B(v,0x113e0)){
   seq_follow(W(event,12)!=0);NFN(0x0815bde2,void(*)(void*,int))(v,(int)W(v,0x11408));NFN(0x0815c27c,void(*)(void*))(v);return 1;
  }
  if(code==0x1055)return seq_eu_tab(v);
- if(code==0x49||code==0x4a){seq_eu_leave(v);return 0;}
- if(code==NUI(0x102c)&&supported(v)){ /* P20: Clear with selected steps clears only those (owner plan) */
+ if(code==NEV(0x49)||code==NEV(0x4a)){seq_eu_leave(v);return 0;}
+ if(code==NUI(0x102c)&&supported(v)){ /* P20: Clear with selected steps clears only those (plan) */
   context(v);int any=0;for(u32 i=0;i<8;i++)if(U->selected[i])any=1;if(!any)return 0;
   extern int eu_clear_steps(u32,u32,const u32*,void*);eu_clear_steps(U->seq,U->drum,U->selected,MODEL);
   for(u32 i=0;i<8;i++)U->selected[i]=0;refresh(v);return 1;
  }
- if(code==0x1065&&supported(v)){ /* W14 HW3 (owner): burger Select All = every hit of the shown pad, all pages */
+ if(code==0x1065&&supported(v)){ /* W14 HW3: burger Select All = every hit of the shown pad, all pages */
   context(v);U->select_mode=1;W((void*)0x24048d80u,20)=0;for(u32 i=0;i<32;i++)W(v,0x11420+i*4)=0;for(u32 i=0;i<8;i++)U->selected[i]=0;
   u32 e[6],length=W(v,0x113f8);
   for(u32 j=0;j<511;j++){if(!NFN(0x0810d2c0,int(*)(void*,u32,void*))((void*)W(v,0x113dc),j,e))break;
@@ -396,7 +443,7 @@ __attribute__((used,retain)) int seq_select_event(void *v,void *event){
   refresh(v);return 1;
  }
  if(!supported(v)||code!=0x1051)return 0;context(v);
- /* R6.10 (owner): with a step selected (held/inspected or picked in Select
+ /* R6.10: with a step selected (held/inspected or picked in Select
     mode and kept after Select mode is off) the button reads Deselect and only
     clears that selection. Select ON still just switches the mode off. */
  if(!U->select_mode&&steps_selected(v)){W((void*)0x24048d80u,20)=0;for(u32 i=0;i<32;i++)W(v,0x11420+i*4)=0;for(u32 i=0;i<8;i++)U->selected[i]=0;refresh(v);return 1;}
@@ -422,7 +469,7 @@ __attribute__((used,retain)) int seq_select_release(void *v,u32 pad){if(U->magic
 __attribute__((used,retain)) int seq_select_touch(void *v,void *point){if(U->magic!=MAGIC || U->view!=(u32)v)return 0;if(!supported(v))return 0;context(v);if(!U->select_mode)return 0;return select_step(v,(u32)NFN(0x0815bd50,int(*)(void*,void*))(v,point));}
 __attribute__((used,retain)) int seq_select_touch_end(void *v){if(U->magic!=MAGIC || U->view!=(u32)v)return 0;if(!supported(v))return 0;context(v);return U->select_mode;}
 
-/* W14 HW3 (owner: step 16 framed by itself): an inspected or selected step
+/* W14 HW3 (step 16 framed by itself): an inspected or selected step
  * whose note is gone no longer matches; native held steps keep K16 behaviour. */
 __attribute__((used,retain,section(".pad2"))) int seq_step_match(void *v,u32 step){
  int sel=seq_selection_active(v),r=sel?seq_selection_match(v,step):NFN(0x081b6840,int(*)(void*,u32))(v,step);
@@ -438,18 +485,21 @@ __attribute__((used,retain)) void seq_selection_reset(void *v){if(!supported(v))
 /* EU9: persistent header actions are separate from the popup definitions.
  * CH2: Undo is the last native slot on SEQ page 27, so Select takes the
  * rightmost free normal slot; header_sync makes late insertions visible. */
-/* P17 (owner: the Euclidean tab overlaps the on-screen pad selector). Undo is
+/* P17 (the Euclidean tab overlaps the on-screen pad selector). Undo is
  * gone, so the row moves right: slot 0 stays free for the pad selector;
  * Euclidean, Step, Sequence as tabs in 1..3 and Select in slot 4, directly
  * next to them and Clear in slot 5, lined up with the melodic row. The
  * native tab records are found by group, also when this ran before. */
 void seq_location(void *v,void *out){
  if(!toolbar_supported(v)||B(MODEL,0x12c)!=0x27)return;
+#if BENTO_FW>=168
+ {extern int ext_drum(u32,u32,u32);if(ext_drum(12,0,0))return;} /* exp34 (item 7): the Drummer view keeps the kit name */
+#endif
  u32 length=W(v,0x113f8),base=W(v,0x113f4),head=W(v,0x11408);
  if(length<=32||length>256||base>=length)return;
  char title[32];u32 end=base+32;if(end>length)end=length;
  NFN(0x08186ee6,int(*)(char*,u32,const char*,...))(title,sizeof(title),"%u-%u/%u P%u %s",base+1,end,length,head<length?head+1:0,seq_follow(-1)?"F":"M");
- if(W((void*)0x30034d48u,0)==0x081b3680u){B((void*)0x30034f84u,0x53)=0xff;B((void*)0x30034f84u,0x55)=3;}
+ if(W((void*)0x30034d48u,0)==0x081b3680u){B((void*)0x30034f84u,0x53)=0xff;if(B((void*)0x30034f84u,0x55)){B((void*)0x30034f84u,0x55)=0;B((void*)0x30034f84u,0x5c)=1;}} /* exp34 (item 4: the line above "Seq 1" too small): the location line in the normal footer font 0, not font 3 */
  if(out){for(u32 i=0;i<32;i++){B(out,i)=(u8)title[i];if(!title[i])break;}}
  else if(W((void*)0x30034d48u,0)==0x081b3680u){
   NFN(0x0817e85e,void(*)(void*,const char*))((void*)0x30034f84u,title);
@@ -465,6 +515,9 @@ static int drum_seq_layout(void *out){
  /* R6: the shared one-shot footer (Euclid, Steps, Piano, Auto, Select). */
  extern int nav_footer(void*,int,unsigned,unsigned,int,const char*);extern unsigned nav_view(void);
  void *v=(void*)U->view;int any=!U->select_mode&&v&&steps_selected(v);
+#if BENTO_FW>=168
+ {extern int ext_drum(u32,u32,u32);const char *d=(const char*)ext_drum(12,0,0);if(d){int c=nav_footer(out,1,nav_view(),0x27,0,d);u8 *r=(u8*)out+NOFF_HDR(0x74)+5*48;if(B(r,0x22)!=1){B(r,0x22)=1;c=1;}return c;}} /* exp29: Drummer memory Store / Back; exp31: drawn as a plain unlit button (the tab look without its lines), not as the boxed action that read as lit */
+#endif
  return nav_footer(out,1,nav_view(),0x27,U->select_mode!=0,U->select_mode?select_on:any?deselect_label:select_label);
 }
 /* W14 HW3: a native light request for Step/Sequence that contradicts the drum view's tab state. */
@@ -472,12 +525,37 @@ __attribute__((section(".pad2"))) int drum_tab_mismatch(u32 id){if(B(MODEL,0x12c
  u32 dac=B((void*)U->view,0x113e0);return dac<=1&&(id==0x49)!=(dac==0);}
 __attribute__((used,retain)) int drum_seq_toolbar(void *model,void *out){return B(model,0x12c)==0x27&&U->magic==MAGIC&&toolbar_supported((void*)U->view)?drum_seq_layout(out):0;}
 __attribute__((used,retain)) int seq_toolbar(void *model,void *out,int native_changed){
- if(W((void*)0x30034d48u,0)==0x081b3680u&&B((void*)0x30034f84u,0x53)==0xff&&B((void*)0x30034f84u,0x55)==3){B((void*)0x30034f84u,0x53)=0;B((void*)0x30034f84u,0x55)=0;}
+ /* exp33 (A10: the footer text stayed small on every page after the Drummer had played; reproduced in the
+    emulator): seq_location gives the footer title font 3 for a one-shot clip longer than 32 steps (every Drummer clip of
+    2+ bars); this put font 0 back only while the title still had our colour FF, but during playback the native recolours
+    the title, so leaving page 27 while playing kept font 3 on every page until a restart. Font 3 off page 27 is always
+    ours (the native titles use font 0), so it goes back on any other page too. */
+ if(W((void*)0x30034d48u,0)==0x081b3680u&&B((void*)0x30034f84u,0x55)==3&&(B((void*)0x30034f84u,0x53)==0xff||B(MODEL,0x12c)!=0x27)){if(B((void*)0x30034f84u,0x53)==0xff)B((void*)0x30034f84u,0x53)=0;B((void*)0x30034f84u,0x55)=0;B((void*)0x30034f84u,0x5c)=1;}
+ int native=native_changed;(void)native;
+#if BENTO_FW>=168
+ {extern void diag_tick(void);diag_tick();extern int ext_drum(u32,u32,u32);ext_drum(1,0,0);} /* exp28: Drummer (extension): bar writer, every frame on every page */ /* run 22: CPU Log sampling, once per second while On (port/diag_ui.c) */
+#endif
+ {extern void pg_double_tick(void);pg_double_tick();} /* exp10: Double Seq automation copy (playground_ui.c) */
  native_changed=chord_toolbar(model,out,native_changed);
  native_changed|=piano_eu_toolbar(model,out);
  native_changed|=mod_toolbar(model,out); /* P8 MOD / MATRIX on synth pages */
  native_changed|=drum_seq_toolbar(model,out);
+#if BENTO_FW>=168
+ /* Run 20 (Track FX "never felt right"; whole-UI emulation): the root header's tick builds this snapshot every
+    frame and compares it with the applied record (root+0x34, 08181A7A); a difference re-applies it (08181C7C), and
+    every apply asks for a paint pass (root+0x210), which clears and redraws the whole screen (081701E8). Our apply-time additions
+    (device_header_prepare: the TRACKS/FX view toggles, Perform/Mixer/Launch/one-shot footers, readouts, burger) were
+    missing here, so on almost every page the snapshot never matched: one header apply and one full repaint per frame
+    with nothing changed (the SEQ page alone matched). Building the same record here lets the native compare see
+    "unchanged" again, as on stock; the apply-time call stays (some native callers bypass this hook). Its periodic
+    parts (macro_periodic: workflow/XY/macro ticks) ran with every one of those applies; they now run here, every
+    frame, on every page. Idempotent: the apply-time call reproduces the same record. */
+ extern void device_header_prepare(void*) __attribute__((weak)); /* weak: partial test builds (LOCK_TOUCH, RATCHET_UI) link this file without header_actions.c */
+ if(native&&out&&device_header_prepare)device_header_prepare(out);
+ else{native_changed|=header_remove_undo(out);header_sync(out);}
+#else
  native_changed|=header_remove_undo(out);header_sync(out);
+#endif
  return native_changed;
 }
 
@@ -514,7 +592,7 @@ KIT_LOCK void *locks_direct_scratch(void){
 static KIT_LOCK void *direct_notes(u32 seq){
  void *node=0;return W(MODEL,0)&&NFN(0x0812dfe8,int(*)(void*,u32,void*))((void*)W(MODEL,0),seq,&node)&&node&&W((u8*)node+12,0x3000)<=511?(u8*)node+12:0;
 }
-static KIT_LOCK u32 direct_bit(u32 *e,u32 pad,u32 base,u32 mask){
+static u32 direct_bit(u32 *e,u32 pad,u32 base,u32 mask){ /* exp19: out of the full .kitlock cave (3 B over after the outliner's choices moved) */
  if(B(e,0)!=1||H(e,2)!=pad)return 0;
  int t=(int)e[1],q=t%960;if(q>480)q-=960;int at=(t-q)/960-(int)base;
  return at>=0&&at<16?mask&(1u<<at):0;
@@ -546,7 +624,7 @@ int locks_direct_edit(u32 seq,u32 pad,u32 base,u32 mask,u32 target,int value,int
  if(!changed)return 0;
  ui_touch(&seq);
  NFN(0x08136544,void(*)(void*,void*,void*))(MODEL,&seq,temp);
- W(MODEL,NOFF_MODEL_CHANGED)=1;u32 ev[5]={0xc7,seq,0,0,0};NFN(0x08173272,void(*)(void*,void*))((u8*)MODEL+0x160,ev);
+ W(MODEL,NOFF_MODEL_CHANGED)=1;u32 ev[5]={NEV(0xc7),seq,0,0,0};NFN(0x08173272,void(*)(void*,void*))((u8*)MODEL+0x160,ev);
  return 1;
 }
 int locks_direct_value(u32 seq,u32 pad,u32 base,u32 mask,u32 target,int inherited,int *value,u32 *used){
@@ -630,11 +708,100 @@ int locks_step_edit(u32 seq,u32 pad,u32 base,u32 mask,u32 field,int value,int un
  if(!changed)return 0;
  if(undo)ui_touch(&seq);
  NFN(0x08136544,void(*)(void*,void*,void*))(MODEL,&seq,temp);
- W(MODEL,NOFF_MODEL_CHANGED)=1;u32 ev[5]={0xc7,seq,0,0,0};NFN(0x08173272,void(*)(void*,void*))((u8*)MODEL+0x160,ev);
+ W(MODEL,NOFF_MODEL_CHANGED)=1;u32 ev[5]={NEV(0xc7),seq,0,0,0};NFN(0x08173272,void(*)(void*,void*))((u8*)MODEL+0x160,ev);
  return 1;
 }
 int locks_step_registry(u32 model){return registry(model);}
 u32 locks_step_choice(u32 model,u32 value,int decode){
  if(!decode)return to_pick(value,model);
  if(value>=total(model))value=total(model)-1;return to_kind(value,model);
+}
+
+/* exp16: the armed lock takes the tapped parameter (macro_ui.c macro_bar_up, every page). 1 = handled. */
+int melodic_locks_map(u32 which,u32 key);
+/* exp24 items 10/11: the key a melodic lock takes for a tapped cell (Wavetable / Multisample INST keys translated). */
+static u32 mel_map_key(void *slot,u32 key){
+ /* exp24 item 10: Wavetable / Multisample INST keys onto the existing melodic kinds the M7 already applies
+    (melodic_lock_audio.cpp): Osc Level C4 -> Level (native_key 2), Filter Cutoff CE/CF -> Filter (32) or, in the
+    Filter 2 block (its cell 5 is Mode D3), Filter 2 (B4), and Resonance 33 there -> Resonance 2 (B5). Envelope
+    Decay / Release (1F / 21) and the sends already use the sample keys. */
+ void *bar=(void*)W(slot,0x2c);int f2=bar&&H((u8*)bar+0x38+4*0x468,0x9c)==0xd3;
+ return key==0xc4?2u:key==0xce||key==0xcf?(f2?0xb4u:0x32u):key==0x33&&f2?0xb5u:key;
+}
+/* exp24 item 11: in Map mode every cell a tap would map gets a white frame (playground_ui.c sg_children). */
+int melodic_locks_lockable(u32 key);
+int locks_map_lockable(void *slot){
+ u32 a=locks_arm(-1);if(!a||a>4||!slot||B(slot,0x30))return 0;u32 key=H(slot,0x9c);if(!key)return 0;
+ if(a>=3)return melodic_locks_lockable(mel_map_key(slot,key));
+ void *v=(void*)U->view;u32 model=toolbar_supported(v)?engine(v,0):0,k=locks_direct_kind(key,model);
+ return k&&!(model&&k>11&&!synth_ok(k,model))&&k!=kind(2-a);
+}
+/* exp25 item 2c (the footer says that Map is on and for what). exp26 item 1: a mapping sets the lock slot's
+   parameter per PAD (drum / one-shot tracks: the kind is kept per pad, remember() / U->targets) or per TRACK (melodic:
+   MelUI kind[] follows the track), never per step. Footer "Map: Pad 3" + "Lock 1" / "Map: Track 2" + "Lock 1" while armed,
+   then "Pad 3 · Lock 1" + "Decay" for about three seconds after the tap (two lines: see locks_footer). auto_eu spare bits: 2..7 pad / track + 1 (0 = not
+   known), 11 Lock 2, 15 melodic kind, 18..23 kind, 24..31 frames left. */
+static u32 map_step(u32 a){
+ if(a>=3){extern u32 melodic_locks_track(void);return melodic_locks_track();}
+ void *v=(void*)U->view;return toolbar_supported(v)?W(v,0x11400)+1u:0;
+}
+void locks_mapped(u32 k,u32 melodic){U->auto_eu=(U->auto_eu&~(0xffu<<24|0x3fu<<18|1u<<15))|(k&0x3fu)<<18|(melodic&1u)<<15|180u<<24;}
+static char *put(char *d,const char *a){while(*a)*d++=*a++;*d=0;return d;}
+/* The footer title column holds about 15 characters beside the step-page clip map / the piano-roll tabs, so the text uses
+   its two lines (title, and the second line at +60 that otherwise shows "Seq 1" / "Auto A"): armed "Map: Pad 3" over
+   "Lock 1", after the tap "Pad 3 · Lock 1" over "Decay". The second line holds 31 characters on 1.6.8, 7 on 1.6.1. */
+#if BENTO_FW>=168
+#define LINE2 31u
+#else
+#define LINE2 7u
+#endif
+void locks_footer(char *out){
+ if(U->magic!=MAGIC)return;u32 w=U->auto_eu,a=(w>>12)&7u,left=w>>24,st=(w>>2)&0x3fu,armed=a&&a<=4;
+ if(!armed&&!left)return;
+ char t[32],*p=t;const char *lock=(w>>11)&1u?"Lock 2":"Lock 1",*n=lock;
+ if(armed)p=put(p,"Map: ");
+ if(st){p=put(p,(armed?a>=3:(w>>15)&1u)?"Track ":"Pad ");if(st>=10)*p++=(char)('0'+st/10);*p++=(char)('0'+st%10);*p=0;if(!armed)p=put(p," \xb7 ");}
+ if(!armed||!st)p=put(p,lock);
+ if(!armed){U->auto_eu=w-(1u<<24);u32 k=(w>>18)&0x3fu;
+  if((w>>15)&1u){extern const char *melodic_lock_title(u32);n=melodic_lock_title(k);}
+  else{u32 m=toolbar_supported((void*)U->view)?engine((void*)U->view,0):0;n=k<12?native_choices[k]:m==9?tom_names[k-12]:m==7?clap_names[k-20]:k<30?synth_names[k-12]:"";}}
+ put(out,t);
+ if(armed&&!st)return;
+ u32 i=0;while(n[i]&&i<LINE2){out[0x60+i]=n[i];i++;}out[0x60+i]=0;
+}
+int locks_map_tap(void *slot){
+ u32 a=locks_arm(-1);if(!a||!slot)return 0;u32 key=H(slot,0x9c);if(!key)return 0;
+ if(a>=3)return melodic_locks_map(a-3,mel_map_key(slot,key));
+ void *v=(void*)U->view;u32 model=toolbar_supported(v)?engine(v,0):0,which=a-1,k=locks_direct_kind(key,model);
+ if(!k||(model&&k>11&&!synth_ok(k,model))){NFN(0x08104c00,void(*)(const char*))("Lock: not lockable");return 1;}
+ if(k==kind(1-which)){NFN(0x08104c00,void(*)(const char*))("Lock: target already used");return 1;}
+ setkind(which,k);setpick(which,k);if(which)U->choosing2=0;else U->choosing=0;locks_mapped(k,0);locks_arm(B(MODEL,0x12c)==0x27?0:5);remember(); /* exp23: 5 = go back to the step page */
+ if(toolbar_supported(v)&&B(MODEL,0x12c)==0x27)refresh(v);
+ return 1;
+}
+/* exp23 (23 Nov: tap the lock cell, go to INST, pick the parameter): after the pick the step page the tap came
+   from is shown again (deferred to the 10 Hz tick: not from inside the touch handler of the page that goes away), and
+   leaving for any other main page while armed cancels the mapping. Arm values 5 / 6 = return to the drum step page /
+   the piano roll. */
+void melodic_locks_cancel(void);
+void locks_nav_tick(void){
+ u32 a=locks_arm(-1);if(!a)return;u32 page=B(MODEL,0x12c);
+ if(a>=5){locks_arm(0);u32 target=a==5?0x27u:0x17u;if(a<=6&&page!=target)NFN(0x081420ec,void(*)(void*,u32,u32,u32,u32))(MODEL,target,0,0,0);return;}
+ if(page==2||page==0x1e||page==0x21||page==0x20||page==0x1f||page==0xb||page==0xc||page==0x13||page==0x1a){
+  if(a<=2){U->choosing=0;U->choosing2=0;}else melodic_locks_cancel();
+  locks_arm(0);
+ }
+}
+/* exp24 item 4 (a step tapped on the screen appears late, pads are fast). Cause: the native step cell commits a
+   tap on touch UP (1.6.8 0815F1F0: held < 1 s -> toggle 0815EEB8; down 0815F048 only remembers the cell, +114A4, and
+   its press time, +11420), to tell a tap from a drag (paint across cells, +114A0) and a 1 s hold (no toggle); stock does
+   the same. Pads add on press. Ours: an EMPTY step under a held finger is added at the next UI tick, and the gesture
+   becomes the native paint with "on" (+114A1), so the release adds nothing and a drag keeps adding. A step that is on
+   still goes off on release (hold + encoder edits it). Select mode consumes the touch before the native down. */
+void step_tap_early(void){
+ if(B(MODEL,0x12c)!=0x27)return;void *v=step_current_view();if(!v)return;
+ u32 i=W(v,0x114a4);if(i>31u||B(v,0x114a0)||!W(v,0x11420+i*4))return;
+ if(NFN(0x0815bcb4,int(*)(void*,u32))(v,i)&255)return;
+ W(v,0x11420+i*4)=0;B(v,0x114a1)=1;B(v,0x114a0)=1;
+ NFN(0x0815d114,void(*)(void*,u32))(v,i);
 }

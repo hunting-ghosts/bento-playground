@@ -1,4 +1,4 @@
-"""Private L3 application-only experiment. Always build from exact owner stock."""
+"""Private L3 application-only experiment. Always build from exact original stock."""
 from pathlib import Path
 import sys, struct, subprocess, hashlib, json
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'bento_mods'))

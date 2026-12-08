@@ -71,6 +71,19 @@ u32 live_cycle_steps(u32 owner,u32 seq,u32 pad,u32 fallback){
  Euclid e={0};e.owner=owner;e.seq=seq;e.pad=pad;e.valid=1;e.steps=fallback;
  EuPad p=live_value(&e);return eu_manual_cycle(p)?eu_length(p):fallback;
 }
+/* exp14: after a native Double (dbl 1) / Halve (0) of a one-shot sequence every pad with its own cycle follows
+   (euclidean.c eu_cycle_notes moves its notes, live_cycle sets the new cycle). */
+int live_cycle(Euclid*,u32);int eu_cycle_notes(u32,u32,u32,u32,void*);
+__attribute__((noinline)) void live_cycles_follow(u32 seq,u32 dbl){
+ u32 owner=0;if(!NFN(0x08133cfc,int(*)(void*,void*))(MODEL,&owner)||NFN(0x08133f7c,u32(*)(void*,u32*))(MODEL,&owner)!=14)return;
+ for(u32 pad=0;pad<16;pad++){u32 c=live_cycle_steps(owner,seq,pad,0);if(!c)continue;
+  u32 next=dbl?(c*2>256?256:c*2):(c>1?c/2:1);if(next==c)continue;
+  Euclid e={0};e.owner=owner;e.seq=seq;e.pad=pad;e.valid=1;e.steps=c;
+  if(eu_cycle_notes(seq,pad,c,next,MODEL))live_cycle(&e,next);}
+ /* the Step Count shows the pad's cycle again (the native Double/Halve wrote the sequence length into it) */
+ extern void *step_current_view(void);void *v=B(MODEL,0x12c)==0x27?step_current_view():0;
+ if(v){extern void seq_steps_show(void*);NFN(0x0815c4b8,void(*)(void*))(v);seq_steps_show(v);NFN(0x0815c27c,void(*)(void*))(v);}
+}
 int live_cycle(Euclid *e,u32 length){
  if(length<1||length>256)return 0;
  EuRecord *r=selected(e,1);if(!r||eu_record_melodic(r))return 0;
@@ -215,7 +228,7 @@ __attribute__((used,retain)) int chord_audition_publish(int active,const u8 *cou
  if(active)for(u32 pc=0;pc<12;pc++){u32 n=count[pc];m->count[pc]=(u8)(n>CA_VOICES?CA_VOICES:n);for(u32 i=0;i<CA_VOICES;i++)m->off[pc][i]=i<n?off[pc*CA_VOICES+i]:0;}
  __asm__ volatile("dmb" ::: "memory");m->serial=s+1u;return 1;
 }
-/* R5 (owner: in melodic Euclid a pad should only choose the row's pitch, not
+/* R5 (in melodic Euclid a pad should only choose the row's pitch, not
    sound). EuControl.reserved[2] (previously unused) = 1 while the melodic
    Euclid view owns the pads. M7's pad press (perf_press already refreshes this
    line) publishes the pitch and drops the press. Releases stay native, so a
@@ -229,6 +242,9 @@ u32 chord_mail_serial(void){EuBank *b=bank(0);return b?((volatile ChordMail*)&b-
 __attribute__((used,retain)) int chord_pad_pitch(u32 pad){
  EuBank *b=bank(0);if(!b||pad>=16)return -1;u8 v=((volatile ChordPub*)&b->chord_pub)->pitch[pad];return v&0x80u?(int)(v&127u):-1;
 }
+/* exp15: the handle the audio core last published held keys under (a Multisample track's pad records carry its
+   instrument handle, not the track's). */
+__attribute__((used,retain)) u32 chord_keys_track(void){EuBank *b=bank(0);return b?((volatile ChordPub*)&b->chord_pub)->spare[0]:0;}
 /* M4 never reads or writes the audio core's ownership/refcount arrays. */
 int chord_keys_snapshot(u32 owner,u32 *notes,u32 *held,u32 *root){
  EuBank *b=bank(0);for(u32 i=0;i<4;i++)notes[i]=0;*held=0;if(root)*root=128;if(!b)return 1;
@@ -242,7 +258,7 @@ int chord_keys_snapshot(u32 owner,u32 *notes,u32 *held,u32 *root){
  for(u32 i=0;i<4;i++)for(u32 j=0;j<32;j++)if(roots[i]&(1u<<j)){if(root&&!*held)*root=32*i+j;(*held)++;}
  return 1;
 }
-/* CH7 (owner): recording takes over. Generated drum hits always sit exactly on
+/* CH7: recording takes over. Generated drum hits always sit exactly on
    their pattern steps. When notes are added (the project's next note ID at
    project+68 changes), a note on a generator pad of the current clip that is
    off the grid, past the lane length or not on a pattern step was recorded or
@@ -300,7 +316,7 @@ int live_mel_unit(Euclid *e){
 /* P28 arpeggiator: the selected track's settings for the audio core
    (arp_shared.h). The block is allocated once, like MelAudio. */
 #include "arp_shared.h"
-int arp_publish(u32 on,u32 track,u32 mode,u32 rate,u32 octaves,u32 gate,u32 bpm,u32 background){
+int arp_publish(u32 on,u32 track,u32 mode,u32 rate,u32 octaves,u32 gate,u32 bpm,u32 background,u32 swing){ /* exp17: swing = project swing - 50, signed (spare[3]) */
  EuBank *b=bank(on!=0);if(!b)return 0;
  if(!b->reserved[3]){
   if(!on)return 1;
@@ -310,9 +326,9 @@ int arp_publish(u32 on,u32 track,u32 mode,u32 rate,u32 octaves,u32 gate,u32 bpm,
   __asm__ volatile("dmb" ::: "memory");b->reserved[3]=p;
  }
  volatile ArpMail *m=&((ArpBlock*)b->reserved[3])->mail;
- if(m->magic==ARP_MAGIC&&m->on==on&&m->track==track&&m->mode==mode&&m->rate==rate&&m->octaves==octaves&&m->gate==gate&&m->bpm==bpm&&m->spare[0]==background)return 1;
+ if(m->magic==ARP_MAGIC&&m->on==on&&m->track==track&&m->mode==mode&&m->rate==rate&&m->octaves==octaves&&m->gate==gate&&m->bpm==bpm&&m->spare[0]==background&&m->spare[3]==swing)return 1;
  u32 s=m->serial|1u;m->serial=s;__asm__ volatile("dmb" ::: "memory");
- m->magic=ARP_MAGIC;m->on=on;m->track=track;m->mode=mode;m->rate=rate;m->octaves=octaves;m->gate=gate;m->bpm=bpm;m->spare[0]=background;
+ m->magic=ARP_MAGIC;m->on=on;m->track=track;m->mode=mode;m->rate=rate;m->octaves=octaves;m->gate=gate;m->bpm=bpm;m->spare[0]=background;m->spare[3]=swing;
  __asm__ volatile("dmb" ::: "memory");m->serial=s+1u;return 1;
 }
 /* R6.6 Berlin-school transpose (seqfx_shared.h). The block hangs off the arp
@@ -354,7 +370,7 @@ __attribute__((noinline,section(".pad4"))) void tr_tick(void){
   for(u32 p=0;p<16;p++){int q=chord_pad_pitch(p);if(q>=0&&(u32)q%12==root&&(base<0||q<base))base=q;}
   if(base<0)armed=0;else{t->root=(u8)root;t->base=(u8)base;for(u32 k=0;k<7;k++)t->rel[k]=rel[k];}}
  if(t->armed!=armed){__asm__ volatile("dmb" ::: "memory");t->armed=armed;}
- /* R6.8b (owner: pads/encoder 7 did not reliably show the transposition): the
+ /* R6.8b (pads/encoder 7 did not reliably show the transposition): the
     silent pad press redraws nothing natively; follow M7's offserial here. */
  volatile u32 *seen=(volatile u32*)(void*)t->m4_pad,now=*(volatile u32*)&t->offserial;
  if(*seen!=now||seen[1]!=armed){*seen=now;seen[1]=armed;extern void tr_changed(void) __attribute__((weak));
@@ -368,6 +384,13 @@ __attribute__((noinline,section(".pad5"))) int tr_lights(void *pads){
  int active=tr_apply(t,(int)t->base,t->off[i],t->mode[i]);
  for(u32 p=0;p<16;p++){int q=chord_pad_pitch(p);u32 c=q==active?bright:q>=0&&(u32)q%12==t->root?dim:0;W(pads,p*16)=c;W(pads,p*16+4)=c;W(pads,p*16+8)=c;W(pads,p*16+12)=0;}
  return 1;
+}
+/* perf1 profiler (arp_shared.h): on = 0 off, 1 on, 3 on + reset after a logged summary, | 4 = create the block if
+   needed (UI thread only; the file thread never allocates). The block is created
+   like the transpose block. Returns the M7-written table (M4 reads only), 0 without a block. */
+__attribute__((noinline)) ArpProf *prof_arm(u32 on){
+ if(on&4u)tr_block(1);EuBank *b=bank(0);if(!b||!b->reserved[3])return 0;ArpBlock *k=(ArpBlock*)b->reserved[3];
+ volatile ArpMail *m=&k->mail;m->spare[2]=on?PROF_ON:0;if(on&2u)m->spare[1]++;return &k->prof;
 }
 /* P29: what the audio core reports about the arp (diag line, see arp_shared.h). */
 int arp_diag(u32 *out){

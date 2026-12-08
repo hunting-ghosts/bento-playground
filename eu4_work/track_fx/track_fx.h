@@ -12,7 +12,7 @@ typedef struct {
     float threshold_db, ratio, attack_ms, release_ms, makeup_db, comp_mix;
     float clip_ceiling_db;
 } TfSettings;
-/* Run 17 (owner, 13 Nov, saturator FINAL; 1.6.8 builds compile with TF_SATURATOR): the clipper becomes a saturator
+/* Run 17 (13 Nov, saturator FINAL; 1.6.8 builds compile with TF_SATURATOR): the clipper becomes a saturator
  * in the SAME settings layout. clip_enabled packs bit 0 On, bit 1 Mode (0 Soft = DaisySP SoftClip as before,
  * 1 Hard = clean clamp), bits 8-15 the output Level in dB (int8, -12..+12, 0 = unity). Drive = -clip_ceiling_db
  * (0..24 dB): the gain into the curve; the automatic level compensation is its inverse after the curve, so an old
@@ -21,6 +21,9 @@ typedef struct {
 #define TF_CLIP_ON(v) ((v)&1u)
 #define TF_CLIP_HARD(v) (((v)>>1)&1u)
 #define TF_CLIP_LEVEL_DB(v) ((int)(signed char)((v)>>8))
+/* Run 21: bit 2 = Auto gain OFF: no compensation after the curve (more Drive = louder; Level stays the trim).
+ * 0 (every older word) = Auto On, the exact previous output. */
+#define TF_CLIP_RAW(v) (((v)>>2)&1u)
 typedef struct { float input_peak, output_peak, reduction_db; uint32_t faults; } TfMeters;
 size_t tf_bank_bytes(void);
 size_t tf_bank_alignment(void);
@@ -36,6 +39,8 @@ int tf_get_settings(const void *memory, unsigned track, TfSettings *settings);
  */
 int tf_process(void *memory, unsigned track, float *left, float *right, size_t frames);
 int tf_meters(const void *memory, unsigned track, TfMeters *meters);
+/* perf1: 1 when a silent input block may skip this track (fx_audio silence gate). */
+int tf_quiet(const void *memory, unsigned track);
 int tf_reset_track(void *memory, unsigned track);
 #ifndef TF_NO_RECORD /* firmware (1.6.8, run 17): the record API is host-only; the M7 image never calls it */
 /* Portable little-endian settings-only record, versioned with CRC32.

@@ -10,8 +10,8 @@
 #define AUTO_ACTION 0x1059u
 void **melodic_lock_state_slot(void);int mel_audio_prepare(u32);
 int melodic_lock_registry(int);u32 melodic_lock_pack(u32,u32,u32);
-int melodic_locks_choose(void*,u32,u32);
-typedef struct {u32 view,seq,owner,kind[2],pick[2],shift,changed,selection,scratch,error,track_type,rt_page;} MelUI; /* R6.14 rt_page: ratchet page */
+int melodic_locks_choose(void*,u32,u32);u32 locks_ratchet_get(u32);int seq_merged(void*);
+typedef struct {u32 view,seq,owner,kind[2],pick[2],shift,changed,selection,scratch,error,track_type,hs;} MelUI; /* exp30 hs: bits 0/1 what the Prob cell turns (0 step, 1 ratchet, 2 lock condition), bit 2 the Ratchet cell turns Shape */
 #define zero ui_zero
 __attribute__((weak,noinline,section(".text.sls"))) void ui_zero(void *p,u32 n){for(u32 i=0;i<n;i++)((u8*)p)[i]=0;}
 static MelUI *state(int create){void **slot=melodic_lock_state_slot();if(!slot)return 0;if(*slot)return *slot;if(!create)return 0;
@@ -46,7 +46,7 @@ static void edit(MelUI *s,void *v,u32 which,u32 word){
  }
  if(!count)return;
  ui_touch(&s->seq);NFN(0x08136544,void(*)(void*,void*,void*))(MODEL,&s->seq,temp);
- W(MODEL,NOFF_MODEL_CHANGED)=1;u32 ev[5]={0xc7,s->seq,0,0,0};NFN(0x08173272,void(*)(void*,void*))((u8*)MODEL+0x160,ev);
+ W(MODEL,NOFF_MODEL_CHANGED)=1;u32 ev[5]={EV171(0xc7),s->seq,0,0,0};NFN(0x08173272,void(*)(void*,void*))((u8*)MODEL+0x160,ev);
 }
 static const char *const titles[12]={"Target","Level","Pitch","Pan","Filter","Resonance","Attack","Env 1 Decay","Sustain","Env 1 Release","Delay Send","Reverb Send"};
 static const char *target_title(u32 k){return k==30?"Filter 2":k==31?"Resonance 2":k<=11?titles[k]:titles[0];}
@@ -55,45 +55,56 @@ static __attribute__((noinline,section(".pad"))) void parameter(MelUI *s,void *v
  void *bar=(u8*)v+0x55f0,*slot=(u8*)bar+0x38+i*0x468;
  NFN(0x08170656,void(*)(void*,u32,const char*))(bar,i,0);ui_slot_set(slot,key,value);
 }
-/* R6.6 Berlin-school transpose (owner): with no note selected, encoders 7/8 of
- * the melodic Seq view are Transpose (Off/On) and Mode (Chromatic/Diatonic).
- * Keys 9D/9E are empty after native registry construction and unused. */
-#define TR_KEY 0x9du
-#define TR_MODE_KEY 0x9eu
-int tr_get(u32,u32) __attribute__((weak));void tr_set(u32,u32,u32) __attribute__((weak)); /* weak: partial test builds */
-static const char tr_title[]="Transpose",trm_title[]="Mode";
-static const char *const tr_names[2]={"Off","On"},*const trm_names[2]={"Chromatic","Diatonic"};
-static __attribute__((noinline,section(".pad5"))) void tr_header(MelUI *s,void *v){
- u32 r=W((void*)0x30031484u,0);if(!r||!tr_get)return;
- for(u32 i=0;i<2;i++){void *d=(void*)(r+(i?TR_MODE_KEY:TR_KEY)*32);for(u32 j=0;j<8;j++)W(d,j*4)=0;
-  H(d,0)=i?TR_MODE_KEY:TR_KEY;B(d,2)=7;W(d,4)=(u32)(i?trm_title:tr_title);W(d,8)=(u32)(i?trm_names:tr_names);W(d,12)=2;}
- u32 on=(u32)tr_get(s->owner,0);parameter(s,v,6,TR_KEY,(int)on);parameter(s,v,7,TR_MODE_KEY,tr_get(s->owner,1));
- /* R6.7 (owner: encoders 7/8 showed nothing): label the slots like the lock path does. */
- for(u32 j=0;j<2;j++)ui_slot_title((u8*)v+0x55f0+0x38+(6+j)*0x468,j?trm_title:tr_title);
- if(on){int off=tr_get(s->owner,2);char t[8];u32 n=0;t[n++]=off<0?'-':'+';u32 a=(u32)(off<0?-off:off);if(a>=10)t[n++]=(char)('0'+a/10);t[n++]=(char)('0'+a%10);t[n]=0;
-  NFN(0x08170656,void(*)(void*,u32,const char*))((u8*)v+0x55f0,6,t);}
-}
+/* R6.6 Berlin-school transpose: Transpose (Off/On) and Mode (Chromatic/Diatonic), keys 9D/9E. exp29:
+ * they moved to the Perform page's pad row (perf_ui.c); the Seq view's encoders 7/8 are empty for now. */
 /* R6.8b: a new transposition (or Transpose on/off) rebuilds the Seq view's encoder row. */
 __attribute__((noinline,section(".pad5"))) void tr_changed(void){
  MelUI *s=state(0);void *v=s?(void*)s->view:0;
  if(v&&ctx(s,v,1)&&B(v,0x125dac)==1&&s->track_type!=14)refresh(v);
 }
-/* R6.14 ratchet page: encoders 5..8 = Count / Shape / Depth / Prob of the selected notes. */
-static MRT void mel_rt_header(MelUI *s,void *v,u32 word){
- for(u32 j=0;j<4;j++){parameter(s,v,4+j,rt_ui_key(j),rt_ui_value(word,j));ui_slot_title((u8*)v+0x55f0+0x38+(4+j)*0x468,rt_ui_title(j));}
- if(s->error==2)NFN(0x08170656,void(*)(void*,u32,const char*))((u8*)v+0x55f0,4,"No lock memory");
+/* exp30 (26 Nov) note selected, Event tab: Note | Velocity | Prob (tap) | Start | Length | Ratchet (tap: Shape) | Lock 1 | Lock 2.
+ * The native header built Event, Start, Note, Length, Velocity, Prob in slots 0..5 (Event goes: Left/Right step through
+ * the notes); the native keys keep their values and handles, only their place changes. Prob turns the step probability,
+ * the ratchet probability or the lock condition (tap); Ratchet turns Count or Shape (tap) and shows a picture. */
+#define MEL_COND NKEY(0x199) /* the lock condition readout key (title Lock Prob); 198 stays the Auto-view condition */
+static u32 mel_prob_key(MelUI *s,u32 native){u32 f=s->hs&3u;return f==1?RT_KEY_PROB:f==2?MEL_COND:native;}
+static __attribute__((noinline)) void mel_held_cells(MelUI *s,void *v){
+ u32 e[6]={0};int has=first(s,v,e);if(!has)s->hs=0;
+ if(!rt_ui_registry()||H(v,0x11bcc0)==H(v,0x11bcc0+4))return;
+ u32 r=W((void*)0x30031484u,0);static const u8 from[5]={2,4,5,1,3};u32 k[6],x[6],h[6],lo[6],hi[6],n[6];void *bar=(u8*)v+0x55f0;
+ for(u32 i=1;i<6;i++){void *sl=(u8*)bar+0x38+i*0x468;k[i]=H(v,0x11bcc0+2*i);x[i]=W(v,0x11bcd0+4*i);h[i]=W(v,0x11bca0+4*i);lo[i]=W(sl,0x450);hi[i]=W(sl,0x454);n[i]=W(sl,0x90);if(!k[i])return;}
+ for(u32 i=0;i<5;i++){u32 j=from[i],key=k[j];int val=(int)x[j];const char *t=(const char*)W((void*)(r+key*32),4);void *sl=(u8*)bar+0x38+i*0x468;
+  if(i==2&&(s->hs&3u)){key=mel_prob_key(s,key);val=(s->hs&3u)==1?rt_ui_value(e[5],3):(int)cond_pos(lc_condition(e[5]));t=(s->hs&3u)==1?"Ratchet Prob":"Lock Prob";}
+  parameter(s,v,i,key,val);W(v,0x11bca0+4*i)=h[j];ui_slot_title(sl,t);
+  if(key==k[j]&&B(sl,0x9e)==2){W(sl,0x450)=lo[j];W(sl,0x454)=hi[j];W(sl,0x90)=n[j];} /* the native header's clip ranges (Start, Length), not the registry's */
+  if(i==2&&(s->hs&3u))NFN(0x08170656,void(*)(void*,u32,const char*))(bar,2,has?((const char**)0x081b6000u)[val]:"Select note");}
+ u32 sh=(s->hs>>2)&1u;parameter(s,v,5,sh?RT_KEY_SHAPE:RT_KEY_COUNT,rt_ui_value(e[5],sh));ui_slot_title((u8*)bar+0x38+5*0x468,sh?"Ratchet Shape":"Ratchet");
+ NFN(0x08170656,void(*)(void*,u32,const char*))(bar,5,s->error==2?"No lock memory":!has?"Select note":rt_ui_text(e[5]));
 }
-MRT int melodic_rt_arrow(u32 right,int act){
- MelUI *s=state(0);void *v=s?(void*)s->view:0;u32 e[6];
- if(!v||!ctx(s,v,1)||s->track_type==14||!first(s,v,e))return 0;
- if(act&&s->rt_page!=right){s->rt_page=right;refresh(v);}return 1;
+/* exp30 marks (ratchet_ui.c), from the piano view's child paint (melodic_eu_glyph_paint). */
+void melodic_hs_paint(void *v,void *paint){
+ MelUI *s=state(0);
+ {extern int seq_merged_paint(void*,void*);if(seq_merged_paint(v,paint))return;} /* exp30 merged Seq view: Length dots, Lane ring */
+#if BENTO_FW==171
+ /* p171 s17 (exp3j: no dots under Chord type): a tap there switches Chord type <-> Progression; in Chord mode the
+    native slot shows the two tap dots (Progression mode hides the slots and the Chord view draws its own) */
+ u32 cvdots=0;{extern int chord_view_visible(void);if(chord_view_visible()&&B(MODEL,0x12c)==0x17&&!B(v,0x55f0+0x30)){void *sl=(u8*)v+0x55f0+0x38;if(!B(sl,0x30)){hs_marks(sl,paint,2,0x100u);cvdots=1;}}}
+#endif
+ if(!s||s->view!=(u32)v||s->track_type==14||B(MODEL,0x12c)!=0x17||B(v,0x125dac)||B(v,0x125dae)||s->seq!=W(v,0x11cd00)||B(v,0x55f0+0x30))return;
+ void *bar=(u8*)v+0x55f0;u32 e[6];int has=first(s,v,e);
+ for(u32 i=0;i<8;i++){void *slot=(u8*)bar+0x38+i*0x468;u32 n=9,a=0,k=H(v,0x11bcc0+2*i);
+  if(i==2&&has){n=3;a=s->hs&3u;}else if(i==5&&has&&(k==RT_KEY_COUNT||k==RT_KEY_SHAPE)){n=2;a=(s->hs>>2)&1u;}else if(i>=6&&k==(((s->shift>>(i-6))&1u)?(i==7?PK2:PK1):native_key(s->kind[i-6])))n=0;
+#if BENTO_FW==171
+  if(i==0&&cvdots)continue;
+#endif
+  hs_marks(slot,paint,n,a|0x100u);} /* tight: page 17 */
+ if(has&&H(v,0x11bcc0+10)==RT_KEY_COUNT||has&&H(v,0x11bcc0+10)==RT_KEY_SHAPE)hs_ratchet((u8*)bar+0x38+5*0x468,paint,e[5],W(v,0x11bcd0+4));
 }
 void melodic_locks_header(void *v){
  MelUI *s=state(1);if(!s||!ctx(s,v,1)||!melodic_lock_registry(s->track_type!=14&&limited(s)))return;
  if(B(v,0x125dac)==1&&s->track_type!=14)rt_ui_publish(s->owner,(int)rt_ui_grid_ticks(W(v,0x11cd14)),-1); /* R6.14: Step Len = one ratchet step */
- if(s->track_type!=14&&s->rt_page){u32 e[6]={0};if(first(s,v,e)&&rt_ui_registry()){mel_rt_header(s,v,e[5]);return;}}
- /* R6.7b (owner): the Seq view's encoders 7/8 are free: Transpose / Mode, always. */
- if(B(v,0x125dac)==1&&s->track_type!=14){tr_header(s,v);return;}
+ /* exp29: Transpose / Mode moved to the Perform page; the Seq view's encoders 7/8 stay empty for now. */
+ if(B(v,0x125dac)==1&&s->track_type!=14){for(u32 j=0;j<2;j++){parameter(s,v,6+j,0,0);ui_slot_title((u8*)v+0x55f0+0x38+(6+j)*0x468,"");}return;}
  if(s->track_type==14){
   if(B(v,0x125dac)==1){parameter(s,v,7,NKEY(0x1df),(int)W(v,0x125da8));return;}
   u32 e[6]={0};int has=first(s,v,e);u32 c=lc_condition(e[5]),value=cond_pos(c);
@@ -106,17 +117,19 @@ void melodic_locks_header(void *v){
   int value=choosing?(int)to_pick(s,s->pick[j]):lock_kind(w)==k?decode_value(w):k==4?1000:0;
   void *bar=(u8*)v+0x55f0,*slot=(u8*)bar+0x38+(6+j)*0x468;
   parameter(s,v,6+j,key,value);
-  char label[32];u32 at=0;const char *p=j?"Lock 2 ":"Lock 1 ";while(*p)label[at++]=*p++;p=target_title(choosing?0:k);while(*p&&at<30)label[at++]=*p++;if(!choosing&&has&&lock_kind(w)==k&&at<30)label[at++]='*';label[at]=0;
+  char label[32];u32 at=0;extern u32 locks_arm(int);int mapping=choosing&&locks_arm(-1)==3+j;const char *p=mapping?"":j?"Lock 2 ":"Lock 1 ";while(*p)label[at++]=*p++;{p=mapping?"Map" /* exp24 item 5: the cell shows just "Map" */:target_title(choosing?0:k);}while(*p&&at<30)label[at++]=*p++;if(!choosing&&has&&lock_kind(w)==k&&at<30)label[at++]='*';label[at]=0;
   ui_slot_title(slot,label);
   if(s->error)NFN(0x08170656,void(*)(void*,u32,const char*))(bar,6+j,s->error==1?"Target already used":"No lock memory");
   else if(!choosing&&(!has||lock_kind(w)!=k))NFN(0x08170656,void(*)(void*,u32,const char*))(bar,6+j,has?"--":"Select note");
  }
+ if(!B(v,0x125dac))mel_held_cells(s,v); /* exp30 */
 }
 int melodic_locks_event(void *v,void *event){
- if(H(event,0)==AUTO_ACTION){u32 seq=W(v,0x11cd00),value=!W(v,0x125da8),e[5]={0xcf,seq,NKEY(0x1df),value,0};return NFN(0x0815a598,int(*)(void*,void*))(v,e),1;}
- MelUI *s=state(0);if(!s||!ctx(s,v,1)||H(event,0)!=0xcf)return 0;u32 key=W(event,8);int value=(int)W(event,12);
- if(rt_ui_field(key)<4&&s->track_type!=14){if(s->rt_page){s->error=0;edit(s,v,3+rt_ui_field(key),(u32)value);refresh(v);}return 1;}
- if(B(v,0x125dac)==1&&s->track_type!=14){if((key==TR_KEY||key==TR_MODE_KEY)&&tr_set){tr_set(s->owner,key==TR_MODE_KEY,value>0);refresh(v);return 1;}return 0;} /* R6.7b: Seq view = transpose only */
+ if(H(event,0)==AUTO_ACTION){u32 seq=W(v,0x11cd00),value=!W(v,0x125da8),e[5]={EV171(0xcf),seq,NKEY(0x1df),value,0};return NFN(0x0815a598,int(*)(void*,void*))(v,e),1;}
+ MelUI *s=state(0);if(!s||!ctx(s,v,1)||H(event,0)!=EV171(0xcf))return 0;u32 key=W(event,8);int value=(int)W(event,12);
+ if(rt_ui_field(key)<4&&rt_ui_field(key)!=2&&s->track_type!=14){if(!B(v,0x125dac)){s->error=0;edit(s,v,3+rt_ui_field(key),(u32)value);refresh(v);}return 1;}
+ if(key==MEL_COND&&s->track_type!=14&&!B(v,0x125dac)&&(s->hs&3u)==2){s->error=0;edit(s,v,2,cond_code(value));refresh(v);return 1;} /* exp30: Lock Prob */
+ if(B(v,0x125dac)==1&&s->track_type!=14)return 0; /* exp29: Transpose / Mode are on the Perform page now */
  if(s->track_type==14){if(key!=NKEY(0x198)||B(v,0x125dac))return 0;s->error=0;edit(s,v,2,cond_code(value));refresh(v);return 1;}
  if(key==PK1||key==PK2)return melodic_locks_choose(v,key,(u32)value);
  for(u32 j=0;j<2;j++)if(!(s->shift&(1u<<j))&&key==native_key(s->kind[j])){s->error=0;edit(s,v,j,encode_value(s->kind[j],value));refresh(v);return 1;}
@@ -133,25 +146,36 @@ int melodic_locks_choose(void *v,u32 key,u32 value){
 void melodic_locks_proj(void *model,u32 down){
  (void)model;(void)down;
 }
+extern void *piano_current_view(void);
 static int touch_slot(MelUI *s,void *slot){
+ {extern int seq_merged_length_slot(void*,void*);void *pv=piano_current_view();if(seq_merged_length_slot(pv,slot))return 4;} /* exp30: merged Seq view Length; exp37: also a drum clip's (no melodic state, pv 0: the extension takes the page's view) */
  if(!s||!s->view||!context(s,(void*)s->view))return -1;void *v=(void*)s->view;
  if(B(v,0x30)||B(v,0x55f0+0x30))return -1;
+ if(s->track_type!=14&&!B(slot,0x30)){u32 e[6];u32 k=H(slot,0x9c); /* exp30: Prob and Ratchet switch on a tap (a note selected) */
+  if(slot==(u8*)v+0x55f0+0x38+2*0x468&&H(v,0x11bcc0)!=H(v,0x11bcc0+4)&&H(v,0x11bcc0+10)==(((s->hs>>2)&1u)?RT_KEY_SHAPE:RT_KEY_COUNT)&&first(s,v,e))return 2;
+  if(slot==(u8*)v+0x55f0+0x38+5*0x468&&(k==RT_KEY_COUNT||k==RT_KEY_SHAPE)&&first(s,v,e))return 5;}
  for(u32 j=0;j<2;j++)if(slot==(u8*)v+0x55f0+0x38+(6+j)*0x468&&!B(slot,0x30)&&H(slot,0x9c)==((s->shift&(1u<<j))?(j?PK2:PK1):native_key(s->kind[j])))return (int)j;
  return -1;
 }
 u32 melodic_locks_touch_context(void *slot){
- MelUI *s=state(0);if(touch_slot(s,slot)<0)return 0;void *v=(void*)s->view,*g=(u8*)v+0x38;u32 n=W(g,0x1254);
+ MelUI *s=state(0);int j=touch_slot(s,slot);if(j<0)return 0;if(j==4)return ((2166136261u^(u32)slot)*16777619u^W(slot,0xa0))|1u;
+ void *v=(void*)s->view,*g=(u8*)v+0x38;u32 n=W(g,0x1254);
  if(n>511)return 0;u32 h=((2166136261u^(u32)slot)*16777619u^s->seq)*16777619u;
  h=(h^s->owner)*16777619u;h=(h^s->kind[0])*16777619u;h=(h^s->kind[1])*16777619u;h=(h^n)*16777619u;
  for(u32 j=0;j<n;j++){u32 id=0;if(!NFN(0x08174d70,int(*)(void*,u32,void*))(g,j,&id))return 0;h=(h^id)*16777619u;}
  return h?h:1;
 }
 int melodic_locks_touch(void *slot,int twice){
- MelUI *s=state(0);int j=touch_slot(s,slot);if(j<0)return 0;void *v=(void*)s->view;s->error=0;
+ MelUI *s=state(0);int j=touch_slot(s,slot);if(j<0)return 0;
+ if(j==4){extern int seq_merged_length_tap(void*);return seq_merged_length_tap(piano_current_view());} /* exp30: Length bars <-> steps */
+ void *v=(void*)s->view;s->error=0;
+ if(j==2){s->hs=(s->hs&~3u)|(((s->hs&3u)+1u)%3u);refresh(v);return 1;} /* exp30: Step -> Ratchet -> Lock Prob */
+ if(j==5){s->hs^=4u;refresh(v);return 1;} /* exp30: Ratchet Count <-> Shape */
  if(twice){s->shift&=~(1u<<j);edit(s,v,(u32)j,0);refresh(v);return 1;}
  if(!melodic_lock_registry(limited(s)))return 1;
- if(s->shift&(1u<<j)){s->shift&=~(1u<<j);if(!s->pick[j])edit(s,v,(u32)j,0);}
- else{s->pick[j]=s->kind[j];s->shift|=1u<<j;}
+ extern u32 locks_arm(int);
+ if(s->shift&(1u<<j)){s->shift&=~(1u<<j);locks_arm(0);if(!s->pick[j])edit(s,v,(u32)j,0);}
+ else{s->pick[j]=s->kind[j];s->shift|=1u<<j;locks_arm(3+j);} /* exp16: armed: the next tapped parameter is the target */
  refresh(v);
  return 1;
 }
@@ -168,4 +192,36 @@ void melodic_locks_menu(int pitched){
 void melodic_register_tracks(void){
  if(!W(MODEL,0))return; /* no project tree during startup/empty-session navigation */
  for(u32 i=0;i<8;i++){u32 owner=0;if(NFN(0x08133960,u32(*)(void*,u32,void*))(MODEL,i,&owner)&&owner){u32 t=type(owner);if(t==18||t==19)mel_audio_prepare(owner);}}
+}
+
+/* exp16: the armed melodic lock takes the tapped parameter (step_lock_ui.c locks_map_tap). */
+int melodic_locks_map(u32 j,u32 key){
+ extern u32 locks_arm(int);extern u32 locks_direct_kind(u32,u32);MelUI *s=state(0);if(!s||j>1){locks_arm(0);return 0;}
+ u32 k=locks_direct_kind(key,0);if(!k)k=key==0xb4?30u:key==0xb5?31u:0u;
+ if(!k||!allowed(s,k)){NFN(0x08104c00,void(*)(const char*))("Lock: not lockable");return 1;}
+ if(k==s->kind[1-j]){NFN(0x08104c00,void(*)(const char*))("Lock: target already used");return 1;}
+ {extern void locks_mapped(u32,u32);locks_mapped(k,1);} /* exp25 item 2c: footer */
+ s->kind[j]=k;s->pick[j]=k;s->shift&=~(1u<<j);locks_arm(B(MODEL,0x12c)==0x17?0:6);if(s->view&&B(MODEL,0x12c)==0x17)refresh((void*)s->view); /* exp23: 6 = go back to the piano roll */
+ return 1;
+}
+
+int melodic_locks_lockable(u32 key){extern u32 locks_direct_kind(u32,u32);MelUI *s=state(0);if(!s)return 0;u32 k=locks_direct_kind(key,0);if(!k)k=key==0xb4?30u:key==0xb5?31u:0u;return k&&allowed(s,k);} /* exp24 item 11 */
+void melodic_locks_cancel(void){MelUI *s=state(0);if(s)s->shift&=~3u;} /* exp23: leaving for another main page while armed */
+const char *melodic_lock_title(u32 k){return target_title(k);} /* exp25 item 2c: footer "Step 5: Env 1 Decay" */
+/* exp26 item 1: the track (1..8) whose melodic locks the mapping sets (kinds are per track), 0 = not known. */
+u32 melodic_locks_track(void){MelUI *s=state(0);if(!s||!s->owner)return 0;for(u32 i=0;i<8;i++){u32 o=0;if(NFN(0x08133960,u32(*)(void*,u32,void*))(MODEL,i,&o)&&o==s->owner)return i+1u;}return 0;}
+/* exp30: the native piano page handles encoder 1 itself (its Event encoder never reaches the slot; on the Auto tab also
+   encoders 5/6 under its Targets area); with Note / Length / Quant there, the
+   turn goes to the slot's native increment (08171E44, as for encoders 2..8: acceleration, range) and the new value to the
+   view as the 0xCF record the page posts for the other encoders. */
+int melodic_note_turn(u32 index,int delta){
+ if(!delta||B(MODEL,0x12c)!=0x17||index>7)return 0;void *v=piano_current_view();if(!v||B(v,0x55f0+0x30))return 0;
+ if(index==0&&B(v,0x125dac)==1&&seq_merged(v)){extern int seq_merged_event_turn(void*,int);seq_merged_event_turn(v,delta);return 1;} /* exp30: Lane Off Event = the next / previous note; exp33: one per native list unit (seqview.c) */
+ if(index==0){MelUI *s=state(0);if(!s||(void*)s->view!=v||s->track_type==14||B(v,0x125dac)||B(v,0x125dae)||s->seq!=W(v,0x11cd00))return 0;
+  u32 k=H(v,0x11bcc0+10);if(k!=RT_KEY_COUNT&&k!=RT_KEY_SHAPE)return 0;}
+ else if(!((index==4||index==5)&&B(v,0x125dac)==2&&seq_merged(v)))return 0; /* exp30: Length / Quant under the native Auto tab's Targets area */
+ void *sl=(u8*)v+0x55f0+0x38+index*0x468;u32 before=W(sl,0xa0);NFN(0x08171e44,void(*)(void*,int))(sl,delta);u32 after=W(sl,0xa0);
+ if(after!=before){u32 e[5]={EV171(0xcf),W(v,0x11bca0+index*4),H(v,0x11bcc0+index*2),after,0}; /* what the page posts for its other encoders */
+  extern int piano_event(void*,void*);if(!piano_event(v,e))NFN(0x0815a598,int(*)(void*,void*))(v,e);}
+ return 1;
 }

@@ -2,6 +2,7 @@
  * model root 30024B00. Same arguments, same native call, result passed through.
  * Weak, so every translation unit (and single-file test fixtures) can include
  * this; the UI link keeps one copy. */
+#include "native_ids.h"
 #ifndef UI_NATIVE_H
 #define UI_NATIVE_H
 #ifndef NFN
@@ -12,7 +13,11 @@
 #endif
 #endif
 #define UI_MODEL_ROOT ((void*)0x30024b00u)
-__attribute__((weak,noinline)) int ui_post(unsigned code,unsigned a,unsigned b,unsigned c){unsigned e[5]={code,a,b,c,0};return NFN(0x081403ec,int(*)(void*,void*))(UI_MODEL_ROOT,e);}
+/* Run 21 (exp8b): ONE label grey for every name/value pair on Playground pages - the native label grey of the
+   Settings page and the one-shot INST Pad view (palette index: shade 15 of colour 6); values stay white (F2). */
+#define UI_LABEL 0xf6u
+#define UI_VALUE 0xf2u
+__attribute__((weak,noinline)) int ui_post(unsigned code,unsigned a,unsigned b,unsigned c){unsigned e[5]={NEV(code),a,b,c,0};return NFN(0x081403ec,int(*)(void*,void*))(UI_MODEL_ROOT,e);}
 __attribute__((weak,noinline)) int ui_get(void *h,unsigned key,void *out){return NFN(0x08133614,int(*)(void*,void*,unsigned,void*))(UI_MODEL_ROOT,h,key,out);}
 __attribute__((weak,noinline)) unsigned ui_type(void *h){return NFN(0x08133f7c,unsigned(*)(void*,void*))(UI_MODEL_ROOT,h);}
 __attribute__((weak,noinline)) void ui_commit(void){NFN(0x0813130c,void(*)(void*))(UI_MODEL_ROOT);}

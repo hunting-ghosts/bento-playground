@@ -1,5 +1,6 @@
 /* BENTO_MOD L7: two voice locks plus step-scoped shared one-shot sends. */
 #include "step_lock_shared.h"
+#include "own_api.h" /* 1.7.1 port: our own fixed entry points (m7core: link symbols) */
 typedef struct {u32 parameter,voice,word;int pitch_base;u32 source;} Entry;
 typedef struct {u32 magic,pending,root,word,count,queue,sequence,route;Entry entries[256];} Audio;
 #define A ((volatile Audio*)0x24046000u)
@@ -10,6 +11,12 @@ typedef struct {u32 magic,reserved[3];Send entries[128];} Sends;
 _Static_assert(0x24044000u+sizeof(Sends)<=0x24045820u,"Send table overlaps snare pool");
 _Static_assert(0x24046000u+sizeof(Audio)<=0x24047420u,"Lock table overlaps snare pool");
 #define SEND_MAGIC 0x37535042u
+/* perf1: SEND_SEEN = a Delay/Reverb send lock was routed since boot (16 free bytes after the Send table, before the
+ * snare pool). Until then sends_begin/sends_end skip their two 128-entry scans per sounding pad. Any other value
+ * (also boot junk) only means "not seen yet": nothing is changed then, so there is nothing to restore. */
+#define SEND_SEEN (*(volatile u32*)0x24045810u)
+#define SEND_SEEN_MAGIC 0x4e455353u
+_Static_assert(0x24044000u+sizeof(Sends)<=0x24045810u,"SEND_SEEN must stay after the Send table");
 static void init(void){
  if(A->magic!=MAGIC){for(u32 i=0;i<sizeof(Audio)/4;i++)((volatile u32*)A)[i]=0;A->magic=MAGIC;}
  if(S->magic!=SEND_MAGIC){for(u32 i=0;i<sizeof(Sends)/4;i++)((volatile u32*)S)[i]=0;S->magic=SEND_MAGIC;}
@@ -62,7 +69,8 @@ __attribute__((used)) void lock_note(void *root,const void *record){
  volatile Send *x=0;
  if(route && route<=128)x=&S->entries[route-1];
  else for(u32 i=0;i<128;i++)if(S->entries[i].handle==W(root,12)){x=&S->entries[i];break;}
- if(x){x->root=(u32)root;x->word=A->word;}
+ if(x){x->root=(u32)root;x->word=A->word;
+  u32 a=lock_kind(lock_slot(x->word,0)),b=lock_kind(lock_slot(x->word,1));if(a-10u<2u||b-10u<2u)SEND_SEEN=SEND_SEEN_MAGIC;}
 }
 /* Back-shift deletion keeps unsuccessful parameter lookups short after long jams. */
 static void erase(u32 hole){
@@ -99,7 +107,8 @@ __attribute__((used)) void lock_voice(void *voice,void *root){
 /* Native send gain adapter is fixed at 080D33C0 and takes integer thousandths,
  * returning S0 bits in R0. No incorrect soft-float call into a hard-VFP routine. */
 __attribute__((used)) void sends_begin(void *root){
- init();for(u32 i=0;i<128;i++){
+ init();if(SEND_SEEN!=SEND_SEEN_MAGIC)return; /* init first: motion_send_audio.h relies on S being set up here */
+ for(u32 i=0;i<128;i++){
   volatile Send *x=&S->entries[i];if(x->root!=(u32)root || x->handle!=W(root,12) || !x->word)continue;
   void *seq=(void*)x->sequence;
   if(!seq || !B(seq,0x20) || W(seq,12)!=x->owner || W(seq,0x86c0)!=x->row || W(seq,0x14)!=x->step || (x->reserved && epoch(seq)!=x->reserved)){x->word=0;return;}
@@ -107,14 +116,14 @@ __attribute__((used)) void sends_begin(void *root){
   if(x->in_render)return;
   x->saved_delay=W(root,0x608);x->saved_reverb=W(root,0x60c);x->saved_enabled=B(root,0x624);x->in_render=1;
   for(u32 j=0;j<2;j++){u32 w=j?b:a,k=lock_kind(w);if(k<10 || k>11)continue;
-   u32 gain=FN(0x080d33c0,u32(*)(int))(decode_value(w));W(root,k==10?0x608:0x60c)=gain;
+   u32 gain=FN(OWN_LOCK_GAIN,u32(*)(int))(decode_value(w));W(root,k==10?0x608:0x60c)=gain;
   }
   if(W(root,0x608) || W(root,0x60c))B(root,0x624)=1;
   return;
  }
 }
 __attribute__((used)) void sends_end(void *root){
- if(S->magic!=SEND_MAGIC)return;
+ if(S->magic!=SEND_MAGIC||SEND_SEEN!=SEND_SEEN_MAGIC)return;
  for(u32 i=0;i<128;i++){volatile Send *x=&S->entries[i];if(x->root!=(u32)root || !x->in_render)continue;
   W(root,0x608)=x->saved_delay;W(root,0x60c)=x->saved_reverb;B(root,0x624)=(u8)x->saved_enabled;x->in_render=0;return;
  }
@@ -145,5 +154,5 @@ __attribute__((used,section(".entry"))) int edited_evaluate(void *parameter){
   copy[13]=0xc0800000u;copy[14]=0x40800000u;
  }
  u32 count=0;for(u32 i=0;i<5;i++)if(copy[i*2])((u8*)copy)[0x28+count++]=(u8)i;
- copy[12]=count;FN(0x080d1f00,void(*)(void*))(copy);W(parameter,0x3c)=copy[15];return 1;
+ copy[12]=count;FN(OWN_EVAL_ORIGINAL,void(*)(void*))(copy);W(parameter,0x3c)=copy[15];return 1;
 }

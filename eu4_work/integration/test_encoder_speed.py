@@ -144,7 +144,7 @@ class EncoderSpeedTests(unittest.TestCase):
         p.settings()
         self.assertEqual(p.text(p.r(registry + KEY * 32 + 4)), "Enc Speed")
         self.assertEqual(p.keys(3)[0], [0x83, 0xA2, 0xA3, 0xE1, 0x67, 0xA4, KEY, 0])
-        self.assertEqual(p.keys(3)[1], [N.NKEY(0x1D4), N.NKEY(0x1D5), N.NKEY(0x1D6), 0, 0, 0, N.NKEY(0x1D7), N.NKEY(0x1D8)])
+        self.assertEqual(p.keys(3)[1], [N.NKEY(0x1D4), N.NKEY(0x1D5), N.NKEY(0x1D6), N.NKEY(0x1D7), N.NKEY(0x1D8), 0, 0, 0])  # exp21: Hour and Minute beside Day
         self.assertEqual(p.get(KEY), 0)
         self.assertEqual(p.r(registry + KEY * 32 + 12), 4)
         self.assertEqual(p.model_events, [])
@@ -292,6 +292,17 @@ def accel_functions(p):
 
 
 FINE = (N.NKEY(0x1B3), N.NKEY(0x1B5), N.NKEY(0x1B6), N.NKEY(0x1B9))  # exp6: Low/Mid/High dB, Mid Q
+def fx_units(key, lo, hi):
+    """Run 21 (exp8b: dB gains and Ratio "take forever"): units per display step of a Track FX value.
+    EQ gains 0.5 dB per 3200, Mid Q 0.05 per 1600 (the whole range in ~160000 like the frequencies); ranges of
+    13..24 values two per native step (6400); up to 12 values one per native step (12800); 25..100 values the
+    largest divisor of 12800 within one 160000 sweep; wider ranges (Release) the plain span."""
+    if key in FINE:return 1600 if key == N.NKEY(0x1B6) else 3200
+    r = hi - lo
+    if r <= 12:return 12800
+    if r <= 24:return 6400
+    if r <= 100:return max(d for d in range(1, 12801) if 12800 % d == 0 and d * r <= 160000)
+    return 0
 
 
 class FxSpeedTests(unittest.TestCase):
@@ -323,7 +334,8 @@ class FxSpeedTests(unittest.TestCase):
                 # exp5: ranges of up to 24 values move like a native whole number (12800 units a value),
                 # so their slow sweep is range x 12800 units; wider ranges keep one sweep in 160000.
                 # exp6: EQ gains (tenths of a dB) and Mid Q (hundredths) move 5 values per native step.
-                turns = (hi - lo) // 5 * 13 if key in FINE else 160 if hi - lo > 24 else (hi - lo) * 13
+                q = fx_units(key, lo, hi)   # run 21
+                turns = -(-((hi - lo) // (5 if key in FINE else 1) * q) // 1000) if q and hi - lo <= 24 or key in FINE else 160
                 p = self.page(key, lo)
                 for _ in range(turns):
                     value = p.turn(1000, self.SLOW)
@@ -337,7 +349,8 @@ class FxSpeedTests(unittest.TestCase):
                             (N.NKEY(0x1C2), 10, 2000)]:
             with self.subTest(key=hex(key)):
                 p = self.page(key, lo)
-                for _ in range((hi - lo) // 5 * 64 // 10 if key in FINE else 80 if hi - lo > 24 else (hi - lo) * 64 // 10):   # exp5: half of its own sweep
+                q = fx_units(key, lo, hi)   # run 21: half of its own sweep
+                for _ in range((hi - lo) // 5 * q // 2000 if key in FINE else 80 if hi - lo > 24 else (hi - lo) * q // 2000):
                     value = p.turn(1000, self.SLOW)
                 value = value if value < 1 << 31 else value - (1 << 32)
                 expected = (lo*hi)**0.5 if key == N.NKEY(0x1B2) else (lo+hi)/2
@@ -352,7 +365,7 @@ class FxSpeedTests(unittest.TestCase):
         self.assertEqual(sum(values), 0)
         values = [p.call(p.speed_symbols["encoder_fx_delta"], SLOT, 100)
                   for _ in range(320)]
-        self.assertEqual(sum(values), 2 * 5 * 12800)
+        self.assertEqual(sum(values), 32000 // 1600 * 5 * 12800)   # run 21: one 0.05 step per 1600 units
         self.assertTrue(all(value % (5 * 12800) == 0 for value in values))
 
     def test_frequency_is_fine_at_low_hz_and_proportional_at_high_hz(self):
@@ -364,7 +377,7 @@ class FxSpeedTests(unittest.TestCase):
     def test_numeric_substeps_survive_native_forced_row_refresh(self):
         for key, lo, hi in [(N.NKEY(0x1B2), 20, 20000), (N.NKEY(0x1B6), 100, 600)]:
             p = self.page(key, lo)
-            sub = 1600 if key in FINE else 160   # exp6: Q has 100 steps of 12800; still 1/8 of a step per turn
+            sub = 200 if key in FINE else 160   # run 21: Q has 100 steps of 1600 units; still 1/8 of a step per turn
             for delta, expected in ((sub, hi), (-sub, lo)):
                 for _ in range(1000):
                     value = p.turn(delta)
@@ -398,7 +411,7 @@ class FxSpeedTests(unittest.TestCase):
                     value = value if value < 1 << 31 else value - (1 << 32)
                     # exp5: units per value q (12800 up to 24 values, else the largest divisor of 12800 within
                     # one 160000 sweep); the factor is still exactly the native one.
-                    q = 12800 if hi - lo <= 24 or key in FINE else max(d for d in range(1, 12801) if 12800 % d == 0 and d * (hi - lo) <= 160000)
+                    q = fx_units(key, lo, hi)   # run 21
                     expected = min(hi, lo + sum(160 * f for f in factors) // q * (5 if key in FINE else 1))  # exp6: 0.5 dB per step
                     self.assertEqual(value, expected)
         self.assertEqual(set(self.native_factors([(160, 2000)] * 20)), {1})
@@ -436,7 +449,7 @@ class FxSpeedTests(unittest.TestCase):
         return v - (1 << 32) if v >= 1 << 31 else v
 
     def test_exp5_small_track_fx_ranges_step_exactly_like_a_native_whole_number(self):
-        # P168 exp5 (owner: EQ gain / Q and compressor steps "wrong", "uneven / jumpy"). On exp4 a native
+        # P168 exp5 (EQ gain / Q and compressor steps "wrong", "uneven / jumpy"). On exp4 a native
         # whole-number step (12800 units) moved gain by 1.92 and Q by 0.4 values: 1/2 and 0/1 jumps.
         # Now ranges up to 24 values move exactly like the native whole number Swing, step for step,
         # for slow and for fast turns (native acceleration as oracle).
@@ -452,8 +465,9 @@ class FxSpeedTests(unittest.TestCase):
                     for delta, wait in turns:
                         v = self.signed(p.turn(delta, wait)); ours.append(v - last); last = v
                     expected, at = [], lo
-                    for step in native:   # exp6: gains/Q move 5 of their finer values per native step
-                        nxt = min(hi, at + step * (5 if key in FINE else 1)); expected.append(nxt - at); at = nxt
+                    m = 12800 // fx_units(key, lo, hi) * (5 if key in FINE else 1)   # run 21: values per native step
+                    for step in native:   # (gains 20 tenths, Q 40 hundredths, Ratio/Drive/Level 2, Makeup 1)
+                        nxt = min(hi, at + step * m); expected.append(nxt - at); at = nxt
                     self.assertEqual(ours, expected)
 
     def test_exp5_middle_track_fx_ranges_move_an_even_number_of_values_per_native_step(self):
@@ -494,13 +508,24 @@ class FxSpeedTests(unittest.TestCase):
         p = SpeedPage(); p.settings(); p.native_slot(0x8F, 50)   # native Swing 1..99: one step per 12800
         self.assertEqual(p.call(p.speed_symbols["encoder_fx_delta"], SLOT, 160), 160)
 
+    def test_perform_pad_octave_one_octave_per_detent_without_acceleration(self):
+        # exp29: Pad Octave on Perform moved too easily: one octave per detent (12800), never more in one turn
+        p = SpeedPage(); p.open(); p.header(); p.native_slot(N.NKEY(0x178), 0)
+        p.w(0x3001FE2C, 50000000); p.w(0x30035F40, 50000000)
+        f = p.speed_symbols["encoder_fx_delta"]; q = p.r(SLOT + 0x88)
+        signed = lambda v: v - (1 << 32) if v >= 1 << 31 else v
+        self.assertEqual(signed(p.call(f, SLOT, 6400)), 0)
+        self.assertEqual(signed(p.call(f, SLOT, 6400)), q)
+        self.assertEqual(signed(p.call(f, SLOT, 12800 * 5)), q)            # a fast turn: still one octave
+        self.assertEqual(signed(p.call(f, SLOT, (-12800) & 0xFFFFFFFF)), -q)
+
     def test_numeric_remainders_do_not_leak_between_handles_or_keys(self):
         p = self.page(N.NKEY(0x1B6), 100)
         normalize = p.speed_symbols["encoder_fx_delta"]
-        self.assertEqual(p.call(normalize, SLOT, 8000), 0)   # exp5: one Q step per 12800 units (exp6: 0.05 = 5 values)
+        self.assertEqual(p.call(normalize, SLOT, 800), 0)   # run 21: one Q step (0.05 = 5 values) per 1600 units
         p.w(SLOT+0x34, 124)
-        self.assertEqual(p.call(normalize, SLOT, 8000), 0)
-        self.assertEqual(p.call(normalize, SLOT, 8000), 5 * 12800)
+        self.assertEqual(p.call(normalize, SLOT, 800), 0)
+        self.assertEqual(p.call(normalize, SLOT, 800), 5 * 12800)
         p.call(0x08171C1C, SLOT, N.NKEY(0x1B3), 0, 1)
         self.assertEqual(p.call(normalize, SLOT, 1), 0)
 
@@ -554,7 +579,7 @@ class FxSpeedTests(unittest.TestCase):
 
 
 class FxValueTextTests(unittest.TestCase):
-    """exp6 (owner: EQ gain in 0.5 dB steps or finer, finer Q). The native value formatter of this image
+    """exp6 (EQ gain in 0.5 dB steps or finer, finer Q). The native value formatter of this image
     (found by its content, as the build finds it) prints integer descriptors with "%ld"; for the Track FX
     EQ gains (tenths of a dB) and Mid Q (hundredths) it shows decimals. Oracle for every other integer key:
     the same native formatter of the STOCK image of this version, character for character."""

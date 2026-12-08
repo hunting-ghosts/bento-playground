@@ -1,3 +1,4 @@
+#include "own_api.h" /* 1.7.1 port: our own fixed entry points (m7core: link symbols) */
 /* BENTO_MOD L2: fixed Level lock proof. One runtime target; no project writes. */
 typedef unsigned int u32;
 typedef unsigned char u8;
@@ -10,9 +11,9 @@ typedef void (*Eval)(void *);
 
 __attribute__((used)) int lock_command(void *object, const u32 *record) {
  if(record[3]==0x7ffcu){
-  ((void(*)(void*,const u32*))0x080d58f5u)(object,record);
+  ((void(*)(void*,const u32*))(OWN_KICK_PROBE|1u))(object,record);
   if(object && W(object,12)==record[2] && W(object,0)==0x080ac66cu)
-   ((void(*)(void*,u32))0x080d58f1u)(object,record[4]!=0);
+   ((void(*)(void*,u32))(OWN_KICK_ENABLE|1u))(object,record[4]!=0);
   return 1;
  }
  if(record[3]!=0x7ffeu && record[3]!=0x7ffdu)return 0;
@@ -38,7 +39,7 @@ __attribute__((used)) void lock_sequence(void *sequence) {
 }
 
 __attribute__((used)) int lock_evaluate(void *parameter) {
- Eval original=(Eval)0x080d1f01u;
+ Eval original=(Eval)(OWN_EVAL_ORIGINAL|1u);
  if(L->magic!=MAGIC || !L->enabled || !L->target || !L->sequence)
   return 0;
  void *root=(void*)L->target;

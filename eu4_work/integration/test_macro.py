@@ -68,7 +68,7 @@ class Macros(Page):
  def tap(self,i,bar=None,settle=True):
   x=self.r(slot(i)+4)+20;self.grab=bar or BAR;self.touch('macro_bar_down',x,440);self.touch('macro_bar_up',x,440)
   if settle:self.settle_tap()
- def arm(self,i):self.tap(i) # W14 HW4 (owner, 29 Oct): a single tap arms or disarms
+ def arm(self,i):self.tap(i) # W14 HW4 (29 Oct): a single tap arms or disarms
  def double(self,i,bar=None):self.tap(i,bar=bar,settle=False);self.later(150);self.tap(i,bar=bar)
  def armed(self):return self.call(UU['macro_armed'])
  def readout(self):
@@ -86,7 +86,7 @@ class Macros(Page):
   ev=0x20031c00;self.u.mem_write(ev,struct.pack('<HH4I',0xd0,0,h,key,value,0));self.call(UU['analog_model_event'],0x30024b00,ev);self.values[(h,key)]=value
  def cf(self):return [e for e in self.events if e[0] in (0xcf,0xd0)]
  def map_resonance(self,m=0):
-  """Owner flow: tap a macro on Perform, go to a page, tap a parameter."""
+  """Maintainer flow: tap a macro on Perform, go to a page, tap a parameter."""
   self.perform();self.arm(m);self.leave();self.w(slot(1)+0x34,FILT1);self.tap(1)
 
 class NativeMacroWrites(Macros):
@@ -207,7 +207,7 @@ class MacroTest(unittest.TestCase):
    factors.append(f);total+=delta*f
   return total,factors
  def test_exp3_macro_turn_gets_the_native_acceleration(self):
-  # Owner, exp2: macros much slower than native controls. A macro turn never
+  # Maintainer, exp2: macros much slower than native controls. A macro turn never
   # reached the native acceleration. Same turns, native factor as the oracle.
   fast=[(400,5000+2*k) for k in range(20)];slow=[(400,5000+500*k) for k in range(20)]
   for turns in (fast,slow):
@@ -244,23 +244,23 @@ class MacroTest(unittest.TestCase):
   self.assertEqual(struct.unpack_from('<I',IMAGE,0x081b2328-BASE)[0],UU['macro_app_hit']|1)
  def test_perform_shows_macros_and_leaving_restores_native_strip(self):
   p=Macros();native=[p.name(i) for i in range(8)]
-  p.perform();self.assertEqual([p.name(i) for i in range(8)],['MACRO %d'%(i+1) for i in range(8)]);self.assertEqual(p.value_text(0),'0')
+  p.perform();self.assertEqual([p.name(i) for i in range(8)],['M%d'%(i+1) for i in range(8)]);self.assertEqual(p.value_text(0),'0')
   self.assertEqual(p.r(slot(0)+8),406) # nothing moves (P28 moved rows)
   p.leave();self.assertEqual([p.name(i) for i in range(8)],native);self.assertEqual(p.value_text(0),'');self.assertFalse(p.overlay())
  def test_swipes_no_longer_show_or_hide_macros(self):
   p=Macros();native=p.name(0)
   p.swipe(-200);self.assertFalse(p.overlay());self.assertEqual(p.name(0),native)
-  p.perform();p.swipe(200);self.assertTrue(p.overlay());self.assertEqual(p.name(0),'MACRO 1')
+  p.perform();p.swipe(200);self.assertTrue(p.overlay());self.assertEqual(p.name(0),'M1')
  def test_overlay_owns_encoders_and_native_parameter_is_untouched(self):
   p=Macros();p.perform();p.turn(2,5)
   self.assertEqual(p.posted,[]);self.assertEqual(p.cf(),[]);self.assertEqual(p.value_text(2),'5')
   p.turn(2,-9);self.assertEqual(p.value_text(2),'0')
  def test_tap_arms_tap_again_disarms_with_a_steady_readout(self):
-  # W14 HW4 (owner, 29 Oct): one tap selects and turns on map mode; a tap on
+  # W14 HW4 (29 Oct): one tap selects and turns on map mode; a tap on
   # the armed macro ends it; a tap on another macro moves map mode there.
   p=Macros();p.perform()
   p.tap(2);self.assertEqual((p.focus,p.armed()),(2,3));self.assertEqual(p.value_text(2),'MAP')
-  for t in (2400,2800,9000):p.tick(BAR,t);self.assertEqual(p.readout(),'MAP M3 0/3') # steady, no blink
+  for t in (2400,2800,9000):p.tick(BAR,t);self.assertEqual(p.readout(),'Map M3 0/3') # steady, no blink
   p.tap(4);self.assertEqual((p.focus,p.armed()),(4,5))
   p.tap(4);self.assertEqual((p.focus,p.armed()),(4,0));self.assertEqual(p.readout(),'')
  def test_disarm_ends_mapping_from_any_page(self):
@@ -269,42 +269,42 @@ class MacroTest(unittest.TestCase):
  def test_tap_maps_full_range_double_tap_unmaps_while_encoders_never_map(self):
   p=Macros();p.map_resonance(0)
   self.assertEqual(p.readout(),'+ Resonance')
-  p.later(3000);self.assertEqual(p.readout(),'MAP M1 1/3')
+  p.later(3000);self.assertEqual(p.readout(),'Map M1 1/3')
   p.turn(1,4000);self.assertIn(0xcf,p.posted) # the native parameter moves
-  p.change(0x33,450);p.later(3000);self.assertEqual(p.readout(),'MAP M1 1/3') # and is never captured
+  p.change(0x33,450);p.later(3000);self.assertEqual(p.readout(),'Map M1 1/3') # and is never captured
   p.perform();self.assertEqual(p.name(0),'Resonance')
   p.turn(0,127);self.assertEqual(p.cf()[0][1:4],(FILT1,0x33,p.r(slot(1)+0x454)))
   p.turn(0,-127);self.assertEqual(p.cf()[0][3],p.r(slot(1)+0x450))
   p.leave();p.tap(1);self.assertNotEqual(p.readout(),'- Resonance') # W14 HW4: a single tap keeps the mapping
-  p.later(3000);self.assertEqual(p.readout(),'MAP M1 1/3')
+  p.later(3000);self.assertEqual(p.readout(),'Map M1 1/3')
   p.double(1);self.assertEqual(p.readout(),'- Resonance')
-  p.later(3000);self.assertEqual(p.readout(),'MAP M1 0/3')
-  p.perform();self.assertEqual(p.name(0),'MACRO 1');p.turn(0,10);self.assertEqual(p.cf(),[])
+  p.later(3000);self.assertEqual(p.readout(),'Map M1 0/3')
+  p.perform();self.assertEqual(p.name(0),'M1');p.turn(0,10);self.assertEqual(p.cf(),[])
  def test_double_tap_on_a_parameter_unmaps_it_outside_map_mode(self):
   p=Macros();p.map_resonance(0);p.call(UU['macro_disarm']);self.assertEqual(p.armed(),0)
   p.tap(1);p.perform();self.assertEqual(p.name(0),'Resonance') # a single tap is native only
   p.leave();p.double(1);self.assertEqual(p.armed(),0)
-  p.perform();self.assertEqual(p.name(0),'MACRO 1');p.turn(0,10);self.assertEqual(p.cf(),[])
+  p.perform();self.assertEqual(p.name(0),'M1');p.turn(0,10);self.assertEqual(p.cf(),[])
  def test_double_tap_on_a_macro_clears_all_its_mappings(self):
   p=Macros();p.map_resonance(4);p.perform()
   self.assertEqual(p.armed(),5) # still armed from mapping
   p.double(4);self.assertEqual(p.armed(),0)
-  self.assertEqual(p.name(4),'MACRO 5');p.turn(4,50);self.assertEqual(p.cf(),[])
+  self.assertEqual(p.name(4),'M5');p.turn(4,50);self.assertEqual(p.cf(),[])
  def test_macro_page_double_tap_on_one_binding_removes_only_that_binding(self):
-  # W14 HW4 (owner, 29 Oct): Macro page double tap on a binding area.
+  # W14 HW4 (29 Oct): Macro page double tap on a binding area.
   p=Macros();p.map_resonance(0);p.w(slot(0)+0x34,FILT1);p.later(3000);p.tap(0)
-  p.later(3000);self.assertEqual(p.readout(),'MAP M1 2/3')
+  p.later(3000);self.assertEqual(p.readout(),'Map M1 2/3')
   p.call(UU['macro_binding_tap'],0,0);p.later(3000);p.call(UU['macro_binding_tap'],0,0)
-  self.assertEqual(p.readout(),'MAP M1 2/3') # two separate single taps keep it
+  self.assertEqual(p.readout(),'Map M1 2/3') # two separate single taps keep it
   p.later(3000);p.call(UU['macro_binding_tap'],0,1);p.later(150);p.call(UU['macro_binding_tap'],0,0)
-  self.assertEqual(p.readout(),'MAP M1 2/3') # different bindings are not a double tap
+  self.assertEqual(p.readout(),'Map M1 2/3') # different bindings are not a double tap
   p.later(150);p.call(UU['macro_binding_tap'],0,0)
   self.assertEqual(p.readout(),'- Resonance')
-  p.later(3000);self.assertEqual(p.readout(),'MAP M1 1/3')
+  p.later(3000);self.assertEqual(p.readout(),'Map M1 1/3')
   p.later(3000);p.call(UU['macro_binding_tap'],0,2);p.later(150);p.call(UU['macro_binding_tap'],0,2)
-  self.assertEqual(p.readout(),'MAP M1 1/3') # an empty binding area does nothing
+  self.assertEqual(p.readout(),'Map M1 1/3') # an empty binding area does nothing
  def test_tap_on_header_readout_ends_map_mode(self):
-  # W14 HW4 (owner, 29 Oct): leave map mode without going back to PROJ.
+  # W14 HW4 (29 Oct): leave map mode without going back to PROJ.
   p=Macros();p.perform();p.arm(0);p.leave();root=0x30034d48
   p.call(0x08180198,root);self.assertEqual(p.r(root),0x081b3680)
   for o,v in ((0x10,42),(0x240,6),(0x248,584)):p.w(root+o,v) # native apply 0817FAF8 geometry (emulator)
@@ -312,7 +312,7 @@ class MacroTest(unittest.TestCase):
   p.bar_at(300,60);self.assertEqual(p.armed(),1) # below the header
   p.w(PT,300);p.w(PT+4,20);p.w(0x20031900,0xffffffff)
   self.assertEqual(p.call(UU['macro_app_hit'],APP,PT,0x20031900),0)
-  self.assertEqual((p.armed(),p.r(0x20031900)),(0,0));self.assertEqual(p.readout(),'- MAP OFF')
+  self.assertEqual((p.armed(),p.r(0x20031900)),(0,0));self.assertEqual(p.readout(),'- Map off')
   p.later(3000);self.assertEqual(p.readout(),'')
   p.call(UU['macro_app_hit'],APP,PT,0x20031900);self.assertEqual(p.armed(),0) # disarmed: native again
  def test_edit_view_edits_ranges_reversed_and_sensitivity(self):

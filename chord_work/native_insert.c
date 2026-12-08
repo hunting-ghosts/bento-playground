@@ -48,7 +48,7 @@ int chord_native_insert(ChordNative *s,void *m,const Progression *p){
   event[3]=NFN(0x0812e070,uint32_t(*)(void*,unsigned,void*))(root,s->seq,event);s->note_ids[i]=event[3];NFN(0x0810d176,void(*)(void*,void*))(temp,event);
  }
  NFN(0x08136544,void(*)(void*,void*,void*))(m,&s->seq,temp);
- W(m,NOFF_MODEL_CHANGED)=1;uint32_t event[5]={0xc7,s->seq,0,0,0};NFN(0x08173272,void(*)(void*,void*))((uint8_t*)m+0x160,event);
+ W(m,NOFF_MODEL_CHANGED)=1;uint32_t event[5]={NEV(0xc7),s->seq,0,0,0};NFN(0x08173272,void(*)(void*,void*))((uint8_t*)m+0x160,event);
  return CH_OK;
 }
 
@@ -93,7 +93,7 @@ int chord_native_adopt(ChordNative *s,void *m,uint32_t start,int *low,unsigned *
  for(unsigned i=0;i<count;i++){if(read_note(c,i,a)&&B(a,0)==1&&H(a,2)==0&&a[1]==start)*mask|=1u<<((H(a,16)-*low)%24);}
  s->note_count=n;return (int)n;
 }
-/* CH5 replace-on-overlap (owner): one bulk delete removes the previous draft
+/* CH5 replace-on-overlap: one bulk delete removes the previous draft
    (its IDs) and any same-pitch notes overlapping the new chord, so the insert
    never refuses with "Overlapping note". */
 int chord_native_clear_for(ChordNative *s,void *m,const Progression *p){
@@ -114,7 +114,7 @@ int chord_native_find(ChordNative *s,void *m,uint32_t id,uint32_t *start){
  for(unsigned i=0;i<count;i++)if(read_note(c,i,a)&&B(a,0)==1&&H(a,2)==0&&a[3]==id){*start=a[1];return 1;}
  return 0;
 }
-/* CH9 recorded chords + Rhythm (owner): the native recorder writes each played
+/* CH9 recorded chords + Rhythm: the native recorder writes each played
    chord as notes held for as long as the pad was down. Pitched notes with an
    ID >= min_id in the current clip are grouped by start (2+ notes = a chord)
    and each chord is replaced, in one Undo step, by the rhythm's hits over its
@@ -146,7 +146,7 @@ int chord_native_rhythmize(ChordNative *s,void *m,uint32_t min_id,unsigned rhyth
   for(unsigned j=0;j<h;j++){uint32_t e[6]={1,starts[k]+at[j],dur[j],0,notes[i][4],0};e[3]=NFN(0x0812e070,uint32_t(*)(void*,unsigned,void*))(root,seq,e);NFN(0x0810d176,void(*)(void*,void*))(temp,e);}
  }
  NFN(0x08136544,void(*)(void*,void*,void*))(m,&seq,temp);
- W(m,NOFF_MODEL_CHANGED)=1;uint32_t ev[5]={0xc7,seq,0,0,0};NFN(0x08173272,void(*)(void*,void*))((uint8_t*)m+0x160,ev);
+ W(m,NOFF_MODEL_CHANGED)=1;uint32_t ev[5]={NEV(0xc7),seq,0,0,0};NFN(0x08173272,void(*)(void*,void*))((uint8_t*)m+0x160,ev);
  return (int)chords;
 }
 
@@ -155,13 +155,31 @@ static int scratch_of(ChordNative *s){
  return s->scratch>=0xc0000000u&&s->scratch<=0xc8000000u-SCRATCH&&!(s->scratch&3);
 }
 static int own(ChordNative *s,uint32_t id){for(unsigned j=0;j<s->note_count&&j<CH_MAX_NOTES;j++)if(s->note_ids[j]==id)return 1;return 0;}
-static void changed(ChordNative *s,void *m){W(m,NOFF_MODEL_CHANGED)=1;uint32_t event[5]={0xc7,s->seq,0,0,0};NFN(0x08173272,void(*)(void*,void*))((uint8_t*)m+0x160,event);}
+static void changed(ChordNative *s,void *m){W(m,NOFF_MODEL_CHANGED)=1;uint32_t event[5]={NEV(0xc7),s->seq,0,0,0};NFN(0x08173272,void(*)(void*,void*))((uint8_t*)m+0x160,event);}
 int chord_native_shift(ChordNative *s,void *m,uint32_t from,int32_t delta){
  if(!delta)return CH_OK;void *c=container_of(s,m);if(!c)return CH_STALE;if(!scratch_of(s))return CH_MEMORY;
  void *temp=(void*)s->scratch;unsigned count=W(c,0x3000),moved=0;uint32_t raw[6];NFN(0x0810d16c,void(*)(void*))(temp);
  for(unsigned i=0;i<count;i++){if(!read_note(c,i,raw))return CH_INVALID;if(B(raw,0)!=1||H(raw,2)!=0||raw[1]<from||own(s,raw[3]))continue;
   int64_t at=(int64_t)raw[1]+delta;if(at<0||at+raw[2]>s->clip_end)return CH_RANGE; /* refuse rather than lose notes past the clip end */
   raw[1]=(uint32_t)at;NFN(0x0810d176,void(*)(void*,void*))(temp,raw);moved++;}
+ if(!moved)return CH_OK;
+ if(!s->no_snapshot)NFN(0x081338dc,void(*)(void*,void*))(m,&s->seq);
+ NFN(0x08136544,void(*)(void*,void*,void*))(m,&s->seq,temp);changed(s,m);return CH_OK;
+}
+int chord_native_next(ChordNative *s,void *m,uint32_t from,uint32_t *start,uint32_t *end,uint32_t *after){
+ void *c=container_of(s,m);if(!c)return 0;unsigned count=W(c,0x3000),found=0;uint32_t raw[6],a=0xffffffffu,e=0xffffffffu,b=s->clip_end;
+ for(unsigned i=0;i<count;i++)if(read_note(c,i,raw)&&B(raw,0)==1&&H(raw,2)==0&&raw[1]>=from&&!own(s,raw[3])&&raw[1]<a){a=raw[1];found=1;}
+ if(!found)return 0;
+ for(unsigned i=0;i<count;i++)if(read_note(c,i,raw)&&B(raw,0)==1&&H(raw,2)==0&&!own(s,raw[3])){
+  if(raw[1]==a&&raw[1]+raw[2]<e)e=raw[1]+raw[2];if(raw[1]>a&&raw[1]<b)b=raw[1];}
+ *start=a;*end=e;*after=b;return 1;
+}
+int chord_native_restart(ChordNative *s,void *m,uint32_t at,uint32_t to){
+ if(at==to)return CH_OK;void *c=container_of(s,m);if(!c)return CH_STALE;if(!scratch_of(s))return CH_MEMORY;
+ void *temp=(void*)s->scratch;unsigned count=W(c,0x3000),moved=0;uint32_t raw[6];NFN(0x0810d16c,void(*)(void*))(temp);
+ for(unsigned i=0;i<count;i++){if(!read_note(c,i,raw))return CH_INVALID;if(B(raw,0)!=1||H(raw,2)!=0||raw[1]!=at||own(s,raw[3]))continue;
+  uint32_t end=raw[1]+raw[2];if(end<=to)return CH_RANGE; /* refuse rather than lose a note */
+  raw[1]=to;raw[2]=end-to;NFN(0x0810d176,void(*)(void*,void*))(temp,raw);moved++;}
  if(!moved)return CH_OK;
  if(!s->no_snapshot)NFN(0x081338dc,void(*)(void*,void*))(m,&s->seq);
  NFN(0x08136544,void(*)(void*,void*,void*))(m,&s->seq,temp);changed(s,m);return CH_OK;

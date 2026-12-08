@@ -45,7 +45,9 @@ float Compressor::Process(float in)
     gain_rec_     = ((atk_slo2_ * gain_rec_)
                  + (ratio_mul_
                     * fmax(((20.f * fastlog10f(slope_rec_)) - thresh_), 0.f)));
-    gain_         = pow10f(0.05f * (gain_rec_ + makeup_gain_));
+    // BENTO perf1: 10^0 is exactly 1; skip the exponential while there is no gain change (bit-identical).
+    float db      = gain_rec_ + makeup_gain_;
+    gain_         = db == 0.f ? 1.f : pow10f(0.05f * db);
 
     return gain_ * in;
 }

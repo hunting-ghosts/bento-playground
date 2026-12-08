@@ -1,4 +1,4 @@
-"""P168 exp8: XY per-track send (owner design, 12 Nov 2026). 1.6.8 only.
+"""P168 exp8: XY per-track send (design, 12 Nov 2026). 1.6.8 only.
 
 Emulator evidence, not hardware evidence. The native per-track mixer function, the summer and the master
 compressor's first instructions run in the ARM emulator, on the stock image and on the candidate (Track FX at
@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from unicorn.arm_const import UC_ARM_REG_R0,UC_ARM_REG_R1,UC_ARM_REG_SP,UC_ARM_REG_LR,UC_ARM_REG_PC
 from test_integration import Fixture,IMAGE,UU,MANIFEST,CANDIDATE
-if N.BENTO_FW==168:
+if N.BENTO_FW>=168:
  sys.path.insert(0,str(Path(__file__).resolve().parent/'port'));import xy_168 as XY;sys.path.pop(0)
 WORD,BLOCK,PROJECT=0x240416ac,0x240416b0,0x240416b4
 TAG=0x58590000;RETURNS_OFF=0x100;MAGIC=0x58585858;FRAMES=128
@@ -72,7 +72,7 @@ class Absent161(unittest.TestCase):
   self.assertFalse([w for w in MANIFEST['writes'] if 'XY' in w['reason']])
   for name in ('xy_bar','xy_receive','xy_state','xy_tick','xy_toggle_track'):self.assertNotIn(name,UU)
 
-@unittest.skipUnless(N.BENTO_FW==168,'1.6.8 build')
+@unittest.skipUnless(N.BENTO_FW>=168,'1.6.8 build')
 class Audio(unittest.TestCase):
  def test_all_tracks_on_returns_on_is_bit_identical_to_stock(self):
   ref=Chain(stock()).run(SIGNALS,RETURNS)
@@ -124,7 +124,7 @@ class Audio(unittest.TestCase):
   self.assertEqual([p.r(a) for a in (WORD,BLOCK,PROJECT)],[0,0,0])
   self.assertEqual(p.r(0x24040000),0)
 
-@unittest.skipUnless(N.BENTO_FW==168,'1.6.8 build')
+@unittest.skipUnless(N.BENTO_FW>=168,'1.6.8 build')
 class Tracks(unittest.TestCase):
  def tracks(self):
   from test_tracks import Tracks as T
@@ -132,22 +132,22 @@ class Tracks(unittest.TestCase):
  def square(self,p,i):
   """outline (top-left), fill (centre), gap between them, column ground above the square"""
   px=p.pixels();x=6+159*i
-  return px[378,x+66],px[390,x+78],px[380,x+68],px[372,x+20]
+  return px[364,x+66],px[376,x+78],px[366,x+68],px[358,x+20]   # run 20: the square 14 px higher (version 3)
  def test_squares_c2_on_by_default_tap_toggles(self):
   p=self.tracks();p.paint()
   for i in range(8):
    colour=p.call(0x08140ebc,i);outline,fill,gap,ground=self.square(p,i)
    self.assertEqual((outline,fill,gap),(colour,(colour&15)|0xc0,ground),i)
-  p.events.clear();p.tap(2,390,tick=5000)
+  p.events.clear();p.tap(2,376,tick=5000)
   self.assertEqual(p.call('xy_state'),1<<2)
   self.assertNotIn(0x37,[e[0] for e in p.events]) # the square toggles only; no track selection (0x37)
-  p.tap(6,385,tick=9000);self.assertEqual(p.call('xy_state'),1<<2|1<<6)
+  p.tap(6,371,tick=9000);self.assertEqual(p.call('xy_state'),1<<2|1<<6)
   p.paint();outline,fill,gap,ground=self.square(p,2)
   self.assertEqual((outline,fill,gap),(p.call(0x08140ebc,2),ground,ground))
   self.assertEqual(self.square(p,1)[1],(p.call(0x08140ebc,1)&15)|0xc0)
   p.save()
   import shutil;shutil.copy(Path(os.environ.get('BENTO_FX_CANDIDATE',CANDIDATE))/'screens'/'tracks.png',Path(os.environ.get('BENTO_FX_CANDIDATE',CANDIDATE))/'screens'/'xy_squares.png')
-  p.tap(2,390,tick=13000);self.assertEqual(p.call('xy_state'),1<<6)
+  p.tap(2,376,tick=13000);self.assertEqual(p.call('xy_state'),1<<6)
  def test_rest_of_the_lower_zone_keeps_select_and_double_tap(self):
   p=self.tracks();p.events.clear()
   p.tap(4,420,tick=5000);self.assertIn(0x37,[e[0] for e in p.events]);self.assertEqual(p.call('xy_state'),0)
@@ -158,7 +158,7 @@ class Tracks(unittest.TestCase):
   p.call('xy_tick');self.assertEqual(p.e.r(BLOCK),b)
   self.assertEqual(p.call('xy_state'),2)
 
-@unittest.skipUnless(N.BENTO_FW==168,'1.6.8 build')
+@unittest.skipUnless(N.BENTO_FW>=168,'1.6.8 build')
 class Persistence(unittest.TestCase):
  def master(self,p):
   obj=0x20031200;p.u.mem_write(obj,bytes(0x40));p.u.mem_write(obj+4,b'\x15');p.w(obj+0x10,300);return obj
@@ -175,7 +175,7 @@ class Persistence(unittest.TestCase):
   p.call(UU['kick_ui_load'],0x20017100,obj);self.assertEqual(p.call(UU['xy_state']),RETURNS_OFF|1<<1|1<<7)
   del p.attrs['bento_xy_v1'];p.call(UU['kick_ui_load'],0x20017100,obj);self.assertEqual(p.call(UU['xy_state']),0)
 
-@unittest.skipUnless(N.BENTO_FW==168,'1.6.8 build')
+@unittest.skipUnless(N.BENTO_FW>=168,'1.6.8 build')
 class XyPage(unittest.TestCase):
  def page(self):
   sys.path.insert(0,str(next(p for p in Path(__file__).resolve().parents if (p/'research').exists())/'research/display_emulator'))

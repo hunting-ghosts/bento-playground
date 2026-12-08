@@ -68,7 +68,8 @@
   "0x0810b7d4": "0x0810baa4",
   "0x081082d8": "0x081085a8",
   "0x08112bf0": "0x08112f48",
-  "0x0812236e": "0x081226da"
+  "0x0812236e": "0x081226da",
+  "0x0808e15e": "0x0808ec34"
  },
  "_root_header": "0x30034D48 -> 0x300366E8: native literal evidence (+0x19A0, 2 sites). The object grew by 0x18 internally (root+0x117C -> +0x1194); field offsets are the data-layout layer's job. 0x30034F84 = root+0x23C -> root+0x254 = 0x3003693C (header_apply 0817FB9C add.w r5,r4,#0x23c -> 08181D50 #0x254)."
 }

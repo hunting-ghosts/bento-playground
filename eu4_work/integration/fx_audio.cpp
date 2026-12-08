@@ -1,6 +1,6 @@
 #include "fx_shared.h"
 #include "../track_fx/track_fx.h" /* run 17: this tree's DSP header (identical to tf2_work's without TF_SATURATOR) */
-#if BENTO_FW==168&&!defined(TF_SATURATOR)
+#if BENTO_FW>=168&&!defined(TF_SATURATOR)
 #error "1.6.8 Track FX mailbox carries the packed saturator word: build the DSP with TF_SATURATOR"
 #endif
 struct Meta {u32 magic,serial,ready;int prior[8][18];u32 handles[8],active[8],calls[8],bad,requested_track;FxMeterPub meter;};
@@ -39,10 +39,10 @@ static void sync(){
  int values[8][18];u32 handles[8];int any=0;
  for(int t=0;t<8;t++)handles[t]=MAIL->handles[t];
  u32 meter_track=MAIL->meter_track;if(meter_track>FX_METER_TRACKS)return;
-#if BENTO_FW==168
+#if BENTO_FW>=168
  /* run 17: value 16 is the packed saturator word (On | Mode<<1 | Level<<8, track_fx.h), 17 the Drive in dB */
  for(int t=0;t<8;t++)for(int i=0;i<18;i++){int v=MAIL->values[t][i];
-  if(i==16?((u32)v&~0xff03u)||TF_CLIP_LEVEL_DB((u32)v)<FX_LEVEL_LO||TF_CLIP_LEVEL_DB((u32)v)>FX_LEVEL_HI:v<fx_lo[i]||v>fx_hi[i])return;values[t][i]=v;}
+  if(i==16?((u32)v&~0xff07u)||TF_CLIP_LEVEL_DB((u32)v)<FX_LEVEL_LO||TF_CLIP_LEVEL_DB((u32)v)>FX_LEVEL_HI:v<fx_lo[i]||v>fx_hi[i])return;values[t][i]=v;}
 #else
  for(int t=0;t<8;t++)for(int i=0;i<18;i++){int v=MAIL->values[t][i];if(v<fx_lo[i]||v>fx_hi[i])return;values[t][i]=v;}
 #endif
@@ -57,7 +57,7 @@ static void sync(){
    TfSettings s;tf_defaults(&s);int *v=values[t];
    s.eq_enabled=v[0];s.low_hz=v[1];s.low_db=(float)v[2]*.1f;s.mid_hz=v[3];s.mid_db=(float)v[4]*.1f;s.mid_q=(float)v[5]*.01f;s.high_hz=v[6];s.high_db=(float)v[7]*.1f; /* exp6: tenths of dB, Q hundredths */
    s.comp_enabled=v[8];s.threshold_db=v[9];s.ratio=v[10];s.attack_ms=v[11];s.release_ms=v[12];s.auto_makeup=v[13];s.makeup_db=v[14];s.comp_mix=(float)v[15]*.01f;
-#if BENTO_FW==168
+#if BENTO_FW>=168
    s.clip_enabled=(u32)v[16];s.clip_ceiling_db=(float)-v[17]; /* run 17: packed saturator word; Drive d dB = ceiling -d dB */
 #else
    s.clip_enabled=v[16];s.clip_ceiling_db=v[17];
@@ -85,6 +85,9 @@ extern "C" __attribute__((used)) void fx_audio(void *mixer,void *buffer,u32 trac
  }
  u32 n=W(buffer,4);if(!n)n=W(buffer,0);u32 left=W(buffer,8),right=B(buffer,0x11)?W(buffer,12):0;
  if(!n||n>1024||W(buffer,0)<n||!memory(left,n*4)||(right&&!memory(right,n*4))||(right&&(left>right?left-right<n*4:right-left<n*4))){A->bad++;if(track==A->requested_track)publish_meter(FX_METER_TRACKS,0);return;}
+ /* perf1 silence gate: a silent native block on a strip whose output has died out and whose controls have settled
+    is left silent (flag kept), so neither the DSP nor the native mixer works on it; the strip's state is kept. */
+ if(B(buffer,0x10)&&tf_quiet((void*)DSP_ADDR,track)){if(track==A->requested_track)publish_meter(track,0);return;}
  if(B(buffer,0x10)){for(u32 i=0;i<n;i++){((float*)left)[i]=0;if(right)((float*)right)[i]=0;}B(buffer,0x10)=0;W(buffer,4)=n;}
  int processed=tf_process((void*)DSP_ADDR,track,(float*)left,(float*)right,n);
  if(processed)A->calls[track]++;

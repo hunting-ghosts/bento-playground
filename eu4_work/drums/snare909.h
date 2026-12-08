@@ -1,4 +1,4 @@
-/* P10 (owner: "a 909 type snare"). The TR-909 snare structure: two shell
+/* P10. The TR-909 snare structure: two shell
  * oscillators (about 1 : 1.62, near-sine) with a short downward pitch bend at
  * the hit and their own decays, plus white noise through a high-pass and a
  * tone low-pass with its own envelope ("snappy"). Own code, GPL like the
@@ -18,7 +18,7 @@ class Snare909 {
   void SetAccent(float a){accent_=a;}  /* 0..1: level and attack */
   void SetSnappy(float s){snappy_=s;}  /* 0..1: noise against shells */
   void Trig(){ph1_=ph2_=.25f;a1_=1.f;a2_=1.f;pe_=1.f;na_=1.f;}
-  BlockCoefficients PrepareBlock() const{
+  __attribute__((noinline)) BlockCoefficients PrepareBlock() const{
    BlockCoefficients c;float inv=1.f/sr_;
    c.d1=freq_*inv;c.d2=freq_*1.62f*inv;
    float t1=.06f+.11f*decay_,t2=t1*.55f,tn=.05f+.37f*decay_*decay_;
@@ -42,11 +42,11 @@ class Snare909 {
    float filtered=.5f*low_;
    low_+=c.f*band_;high=hp_-low_-c.q*band_;band_+=c.f*high;
    float noise=(filtered+.5f*low_)*na_;na_*=c.kn;
-   float y=shell*c.gs+noise*c.gn;if(y>3.f)y=3.f;if(y<-3.f)y=-3.f;
+   float y=shell*c.gs+noise*c.gn;y=__builtin_fminf(__builtin_fmaxf(y,-3.f),3.f);
    return y*(27.f+y*y)/(27.f+9.f*y*y); /* soft limit: loud settings round off instead of clipping */
   }
  private:
-  static float sine(float ph){float x=ph*2.f-1.f;float ax=x<0?-x:x;float y=4.f*x*(1.f-ax);float ay=y<0?-y:y;return .225f*(y*ay-y)+y;}
+  static float sine(float ph){float x=ph*2.f-1.f;float y=4.f*x*(1.f-__builtin_fabsf(x));return .225f*(y*__builtin_fabsf(y)-y)+y;} /* drum-eco: vabs */
   float sr_,ph1_,ph2_,a1_,a2_,pe_,na_,hp_,hx_,low_,band_,freq_,decay_,tone_,accent_,snappy_;
   unsigned rng_;
 };

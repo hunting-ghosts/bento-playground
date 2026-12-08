@@ -22,8 +22,8 @@ from fwmatch import BASE,bl_target
 WEAK=64   # an identical block shorter than this is weak evidence on its own
 def main():
  args=[a for a in sys.argv[1:] if not a.startswith('--')];flags={a for a in sys.argv[1:] if a.startswith('--')}
- old=open(os.environ.get('BENTO_STOCK_OLD','/home/claude/stock/bento1.bin'),'rb').read()
- new=open(os.environ.get('BENTO_STOCK_NEW','/home/claude/fw168/bento1.bin'),'rb').read()
+ old=open(os.environ.get('BENTO_STOCK_OLD','stock/bento1.bin'),'rb').read()
+ new=open(os.environ.get('BENTO_STOCK_NEW','fw168/bento1.bin'),'rb').read()
  prof=json.load(open(args[0]))
  ov=json.load(open(os.path.dirname(os.path.abspath(__file__))+'/../../bento_mods/profiles/bento-1.6.8.overrides.json'))['addresses']
  ovm={int(k,16):int(v,16) for k,v in ov.items()}

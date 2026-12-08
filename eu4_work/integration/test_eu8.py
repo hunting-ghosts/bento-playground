@@ -147,7 +147,7 @@ class Tests(unittest.TestCase):
   p.u.hook_add(UC_HOOK_CODE,bubble,begin=0x0816fc34,end=0x0816fc34)
   event=0x2002e000;p.w(event,0x7a);p.w(event+8,4);p.call(0x08177ee2,menu,event)
   self.assertEqual(len(emitted),1);p.u.mem_write(event,emitted[0]);p.call(0x0815d600,p.seqview,event)
-  self.assertEqual(p.text(p.r(definition+88)),"Select ON")
+  self.assertEqual(p.text(p.r(definition+88)),"Select")
  def test_alternate_counts_hits_across_gaps_not_grid_positions(self):
   p=Edit(notes=[]);p.generated(7,3);self.dyn(p,1,100);p.sync();p.across(7)
   self.assertEqual([round(t/6000) for pad,t in p.absolute if pad==2 and round(t/6000)<7],[0,3,5])

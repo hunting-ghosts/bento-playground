@@ -2,7 +2,7 @@
 Actual stock buffer, gain/pan/mixer and widget code execute in the ARM emulator.
 """
 import sys as _s,pathlib as _p;_s.path.insert(0,str(next(p for p in _p.Path(__file__).resolve().parents if (p/'eu4_work/integration/native_ids.py').exists())/'eu4_work/integration'));import native_ids as N # 1.6.8 port: version-dependent native offsets
-import ctypes,gc,json,math,struct,unittest,os
+import ctypes,gc,json,math,struct,unittest,os,sys
 from pathlib import Path
 import numpy as np
 from unicorn import Uc,UC_ARCH_ARM,UC_MODE_THUMB,UC_HOOK_CODE
@@ -20,7 +20,7 @@ DEFAULT=[0,120,0,1000,0,100,6000,0,0,-18,3,10,120,1,0,100,0,1 if N.FW168 else -1
 class Fixture:
  def __init__(self,image=IMAGE):
   self.u=Uc(UC_ARCH_ARM,UC_MODE_THUMB);self.u.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_M7)
-  for a,n in [(0x08040000,0x1c0000),(0x20000000,0x40000),(0x24000000,0x80000),(0x30000000,0x40000),(0xc0000000,N.SDRAM_MAP),(0xe000e000,0x2000)]:self.u.mem_map(a,n)
+  for a,n in [(0x08040000,0x1c0000),(0x20000000,0x40000),(0x24000000,0x80000),(0x30000000,0x40000),(0xc0000000,N.SDRAM_MAP),(0xe000e000,0x2000)]+([(int('38000000',16),0x10000)] if N.BENTO_FW>=168 else []):self.u.mem_map(a,n) # exp28: SRAM4 (extension, Undo gate word) is always mapped on the device (M4 MPU region 7)
   self.u.mem_write(0x08040000,image);self.u.reg_write(UC_ARM_REG_C1_C0_2,0xf<<20);self.u.reg_write(UC_ARM_REG_FPEXC,0x40000000)
   self.w(0x30000088,0x100000) # native handle counter above fixture handles (0812D8AC)
   self.stop=0x081ff000;self.next=0xc0100000;self.tracks=[100+i for i in range(8)];self.selected=0;self.attrs={};self.handles={};self.nextattr=0x20018000;self.navlog=[];self.ui_mode=False;self.force_registry=False;self.mailserial=0
@@ -29,6 +29,7 @@ class Fixture:
    self.w(0x300000cc+i*4,0x2001c000+i*32);self.u.mem_write(0x2001c000+i*32+9,b"\x10")
   self.u.mem_write(0x081ff100,bytes.fromhex("08207047"))
   for i in range(7):self.w(0x2001c000+i*32+0x14,0x081ff101);self.u.mem_write(0x2001c000+i*32+0xf,b"\x01")
+  if N.BENTO_FW>=168:sys.path.insert(0,str(R/'port'));import ext_fixture;sys.path.pop(0);self.ext=ext_fixture.attach(self.u) # exp54: FIXTURE_EXT=1 runs the page overlays
   self.h=[self.u.hook_add(UC_HOOK_CODE,self.hook,begin=a,end=a) for a in [0x0809f940,0x0809f960,0x08104c08,0x08133960,0x0812dc74,0x0813bc3c,0x0813130c,0x08109cdc,0x0810958e,0x08109268,0x08109c64,0x08109566,0x08082100]]
  def w(self,a,v):self.u.mem_write(a,struct.pack('<I',v&0xffffffff))
  def r(self,a):return struct.unpack('<I',self.u.mem_read(a,4))[0]
@@ -68,7 +69,7 @@ class Fixture:
  def registry(self):
   self.force_registry=True;self.call(0x081639a8,0);self.force_registry=False
  def open(self):
-  # R6 (owner spec): a short TRACKS press on the Tracks page opens Track FX on release.
+  # R6 (spec): a short TRACKS press on the Tracks page opens Track FX on release.
   self.registry();self.u.mem_write(0x30024b00+0x12c,b'\x02');self.w(0x3001fe2c,1000);self.call(UU['fx_dispatch'],0x30024b00,0xaf,0,2)
   self.w(0x3001fe2c,1060);self.call(UU['fx_dispatch'],0x30024b00,0xb0,0,2)
  def direct_open(self):

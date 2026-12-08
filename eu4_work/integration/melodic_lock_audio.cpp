@@ -1,5 +1,6 @@
 #define _Static_assert static_assert
 #include "live_shared.h"
+#include "own_api.h" /* 1.7.1 port: our own fixed entry points (m7core: link symbols) */
 #define LOCK_M7
 #include "step_lock_shared.h"
 static void invalidate(u32 a,u32 n){__asm__ volatile("dsb" ::: "memory");if(W((void*)0xe000ed14u,0)&(1u<<16))for(u32 end=a+n;a<end;a+=32)W((void*)0xe000ef5cu,0)=a;__asm__ volatile("dsb" ::: "memory");}
@@ -75,7 +76,7 @@ static int mel_apply(void *parameter,u32 w){
  struct {u32 opaque;float value;} source={0,(float)decode_value(w)/1000.0f};
  copy[0]=(u32)&source;copy[1]=0x3f800000u;copy[8]=copy[9]=0;
  u32 count=0;for(u32 j=0;j<5;j++)if(copy[2*j])((u8*)copy)[0x28+count++]=(u8)j;copy[12]=count;
- FN(0x080d1f00,void(*)(void*))(copy);W(parameter,0x3c)=copy[15];return 1;
+ FN(OWN_EVAL_ORIGINAL,void(*)(void*))(copy);W(parameter,0x3c)=copy[15];return 1;
 }
 extern "C" __attribute__((used,retain)) int mel_envelope(void *parameter,u32 kind){
  MelAudio *s=mel_state(0);if(!s||!(s->activity&ML_ENVELOPE_COUNT))return 0;

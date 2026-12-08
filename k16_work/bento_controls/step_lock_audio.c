@@ -1,5 +1,6 @@
 /* BENTO_MOD L7: two voice locks plus step-scoped shared one-shot sends. */
 #include "step_lock_shared.h"
+#include "own_api.h" /* 1.7.1 port: our own fixed entry points (m7core: link symbols) */
 typedef struct {u32 parameter,voice,word;int pitch_base;u32 source;} Entry;
 typedef struct {u32 magic,pending,root,word,count,queue,sequence,route;Entry entries[256];} Audio;
 #define A ((volatile Audio*)0x24046000u)
@@ -107,7 +108,7 @@ __attribute__((used)) void sends_begin(void *root){
   if(x->in_render)return;
   x->saved_delay=W(root,0x608);x->saved_reverb=W(root,0x60c);x->saved_enabled=B(root,0x624);x->in_render=1;
   for(u32 j=0;j<2;j++){u32 w=j?b:a,k=lock_kind(w);if(k<10 || k>11)continue;
-   u32 gain=FN(0x080d33c0,u32(*)(int))(decode_value(w));W(root,k==10?0x608:0x60c)=gain;
+   u32 gain=FN(OWN_LOCK_GAIN,u32(*)(int))(decode_value(w));W(root,k==10?0x608:0x60c)=gain;
   }
   if(W(root,0x608) || W(root,0x60c))B(root,0x624)=1;
   return;
@@ -145,5 +146,5 @@ __attribute__((used,section(".entry"))) int edited_evaluate(void *parameter){
   copy[13]=0xc0800000u;copy[14]=0x40800000u;
  }
  u32 count=0;for(u32 i=0;i<5;i++)if(copy[i*2])((u8*)copy)[0x28+count++]=(u8)i;
- copy[12]=count;FN(0x080d1f00,void(*)(void*))(copy);W(parameter,0x3c)=copy[15];return 1;
+ copy[12]=count;FN(OWN_EVAL_ORIGINAL,void(*)(void*))(copy);W(parameter,0x3c)=copy[15];return 1;
 }

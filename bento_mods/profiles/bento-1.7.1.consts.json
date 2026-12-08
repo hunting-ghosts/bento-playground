@@ -1,0 +1,440 @@
+{
+ "_ext_offsets_6dec_s9": "Session 9: ext/port sources written in 1.6.8 terms whose struct offsets were never translated: drumsyn.c/msdash.c (sample pad page = kickview, same values as the eu4 kick_ui decisions), msteps/berlin/drummer piano-view fields (+125DAC.. +0xB0, +11BCC0.. +0xB0 as decided for device.c/bars_ui.c), MODEL pads 1.6.8 +19D0 -> 1.7.1 +19EC (NOFF_MODEL_PADS), arrange.c header template MODEL+4338 -> +4354 (MODEL +19CC..+C7C0: +0x1C). Still open (no evidence yet): SHM +4888/+7A70 (playground.c, arrange.c), slope.c +2878/+28B8, diag_ui.c +93C4/+9418/+9438/+9448/+1198, playground.c +700.",
+ "_fxv_6dec_s9": "Session 9: fxv_ui.c SG(v)=v+0x9180 is the FX settings view (vt 081A0A20) SectionGroup: views171 fxsettings maps +9180 -> +9280; emulator with ext.bin: FX button faulted in fxpic norm() with g=garbage (vt 0) before.",
+ "_k16_views_6dec_s9": "Session 9: the K16 M4 C code (k16_work holdstep/step_lock_ui/kick_ui/kick_install, k16_overlay clean.c) is live in the 1.7.1 image (native sites 08164770/0815AD30/08171A50.. reach it) but its view offsets were never translated (1.6.1 = 1.6.8 for these views: native 0815BAB0 (1.6.1) / 0815D830 (1.6.8) read the step-selection array at +0x11420, 1.7.1 08164770 at +0x11460). Values from views171.json (stepview/kickview), equal to the decisions already made for the eu4_work copies of the same constants. controls.c is replaced by build_fx (no reference into it), conditions.c is M7.",
+ "_pending_resolved_6dec_run2": "39 pending entries decided by native evidence (stock 1.6.8 vs 1.7.1 instructions): mod_rows object view+0x8A000 is +0x58 throughout (builder 0814E900/081559B0: c44/c50/cc8/dbc/dfc/e04 -> c9c/ca8/d20/e14/e54/e5c; the proposed +0x10/+0x18 came from another view's layout); wave pane knob 1 +3550 -> +3590 (synth view 08166544: +3590/+3870 pair); FX Settings group +9018/+9558 -> +0x100 (view 0814AE70: +93BC -> +94BC); mixer +E0B4 -> +EBBC (segment +0xB08, mixer down +9A09 -> +A511); synth tile frame +2734 -> +2774 (08167DCC); INST bank row boxes +40D0/+4110 unchanged (08159278 builds the same +4110/+4150; the shift +0x40 starts after +4150) - no entry; NUI(0x102a)/NUI(0x1046) left alone (the NUI macro translates them).",
+ "_slot_layout_6dec_s9": "Encoder slot (cell) 1.6.8 0x468 B -> 1.7.1 0x470 B: stride bar+0x38+k*0x470; fields >= +0x440 +8 (range lo/hi +450/+454 -> +458/+45C: 1.6.8 08173106 ldr [r0,#0x454]/[r0,#0x450] = 1.7.1 0817A33A [r0,#0x45c]/[r0,#0x458]; 0817A5E0 str +458/+45C); fields below +0x440 (+0x30,+0x9c,+0xa0,+0xa8,+0x3c8) unchanged (emulator: cell children at +0xa8/+0x118/+0x188/+0x3c8, stride 0x470 between cells c7054ab8/c7054f28). Found by session 9: pg_sg_tick wrote cell 7 name ink 0x38 B early -> child pointer of the label at cell+0x3c8 (+0x18) = F6000000 -> 13 emulator faults in the widget walk 08178DBE/08178D7A. All 0x468/0x450/0x454 tokens in these files were checked by hand to be slot strides/fields.",
+ "chord_work/device.c": {
+  "0x11bca0": "0x11bd50",
+  "0x11bcc0": "0x11bd70",
+  "0x11bcd0": "0x11bd80",
+  "0x11cd00": "0x11cdb0",
+  "0x11cd18": "0x11cdc8",
+  "0x125dae": "0x125e5e",
+  "0x468": "0x470",
+  "0x93c4": "0x94c4"
+ },
+ "eu4_work/integration/bars_ui.c": {
+  "0x11bca0": "0x11bd50",
+  "0x11bcc0": "0x11bd70",
+  "0x11bcd0": "0x11bd80",
+  "0x11cd00": "0x11cdb0",
+  "0x11cd14": "0x11cdc4",
+  "0x11cd18": "0x11cdc8",
+  "0x125dac": "0x125e5c",
+  "0x468": "0x470"
+ },
+ "eu4_work/integration/clip_motion.h": {
+  "0x1032": "0x1034",
+  "0x450": "0x458",
+  "0x454": "0x45c"
+ },
+ "eu4_work/integration/euclidean.c": {
+  "0x113dc": "0x1141c",
+  "0x113e4": "0x11424",
+  "0x113e8": "0x11428",
+  "0x113f8": "0x11438",
+  "0x11400": "0x11440"
+ },
+ "eu4_work/integration/fx_ui.c": {
+  "0x1138c": "0x113cc",
+  "0x113ac": "0x113ec",
+  "0x113bc": "0x113fc",
+  "0x113dc": "0x1141c",
+  "0x113e0": "0x11420",
+  "0x113e4": "0x11424",
+  "0x113e8": "0x11428",
+  "0x113f4": "0x11434",
+  "0x113f8": "0x11438",
+  "0x11400": "0x11440",
+  "0x11404": "0x11444",
+  "0x11408": "0x11448",
+  "0x1140c": "0x1144c",
+  "0x11420": "0x11460",
+  "0x468": "0x470",
+  "0x6b34": "0x6b74",
+  "0x93bc": "0x94bc",
+  "0x93c4": "0x94c4"
+ },
+ "eu4_work/integration/header_actions.c": {
+  "0x1032": "0x1034",
+  "0x125dac": "0x125e5c"
+ },
+ "eu4_work/integration/inst_bank_ui.c": {
+  "0x6b34": "0x6b74",
+  "0x6b4c": "0x6b8c"
+ },
+ "eu4_work/integration/kick_ui.c": {
+  "0x100c": "0x100e",
+  "0x100e": "0x1010",
+  "0x1041": "0x1043",
+  "0x1042": "0x1044",
+  "0x23f8": "0x2438",
+  "0x2430": "0x2470",
+  "0x3550": "0x3590",
+  "0x450": "0x458",
+  "0x454": "0x45c",
+  "0x468": "0x470",
+  "0x4828": "0x48a8",
+  "0x6fdc": "0x709c",
+  "0x701c": "0x70dc",
+  "0x703c": "0x70fc",
+  "0x710c": "0x71cc",
+  "0x715c": "0x721c",
+  "0x71c0": "0x7280",
+  "0x7e60": "0x7f20",
+  "0x7f30": "0x7ff0",
+  "0x803c": "0x80fc",
+  "0x8078": "0x8138",
+  "0x80b4": "0x8174",
+  "0x8124": "0x81e4",
+  "0x8194": "0x8254",
+  "0x8204": "0x82c4",
+  "0x8244": "0x8304",
+  "0x8284": "0x8344",
+  "0x87bc": "0x887c",
+  "0x87c4": "0x8884",
+  "0x87cc": "0x888c",
+  "0xc44": "0xc9c",
+  "0xc4d": "0xca5",
+  "0xc50": "0xca8",
+  "0xccc": "0xd24",
+  "0xdbc": "0xe14",
+  "0xe04": "0xe5c"
+ },
+ "eu4_work/integration/kit_seq_ui.c": {
+  "0x1032": "0x1034",
+  "0x113e4": "0x11424",
+  "0x113e8": "0x11428",
+  "0x11400": "0x11440",
+  "0x11420": "0x11460",
+  "0x23f8": "0x2438",
+  "0x468": "0x470",
+  "0x87bc": "0x887c",
+  "0x87cc": "0x888c",
+  "0x80b4": "0x8174",
+  "0x4828": "0x48a8"
+ },
+ "eu4_work/integration/lanes_ui.c": {
+  "0x11cd00": "0x11cdb0",
+  "0x11cd08": "0x11cdb8",
+  "0x11cd10": "0x11cdc0"
+ },
+ "eu4_work/integration/macro_ui.c": {
+  "0x450": "0x458",
+  "0x454": "0x45c",
+  "0x468": "0x470"
+ },
+ "eu4_work/integration/melodic_eu.c": {
+  "0x11bca0": "0x11bd50",
+  "0x11bcc0": "0x11bd70",
+  "0x11bcd0": "0x11bd80",
+  "0x11cd00": "0x11cdb0",
+  "0x11cd08": "0x11cdb8",
+  "0x11cd10": "0x11cdc0",
+  "0x11cd14": "0x11cdc4",
+  "0x11cd18": "0x11cdc8",
+  "0x125dae": "0x125e5e",
+  "0x468": "0x470"
+ },
+ "eu4_work/integration/melodic_lock_ui.c": {
+  "0x102d": "0x102f",
+  "0x11bca0": "0x11bd50",
+  "0x11bcc0": "0x11bd70",
+  "0x11bcd0": "0x11bd80",
+  "0x11cd00": "0x11cdb0",
+  "0x11cd08": "0x11cdb8",
+  "0x11cd14": "0x11cdc4",
+  "0x125da8": "0x125e58",
+  "0x125dac": "0x125e5c",
+  "0x125dae": "0x125e5e",
+  "0x450": "0x458",
+  "0x454": "0x45c",
+  "0x468": "0x470"
+ },
+ "eu4_work/integration/mod_ui.c": {
+  "0x2430": "0x2470",
+  "0x2434": "0x2474",
+  "0x2734": "0x2774",
+  "0x450": "0x458",
+  "0x454": "0x45c",
+  "0x468": "0x470"
+ },
+ "eu4_work/integration/native_ids.h": {
+  "0x11ca4": "0x11ce4",
+  "0x11d88": "0x11dc8",
+  "0x45cc": "0x45e8"
+ },
+ "eu4_work/integration/native_motion_ui.c": {
+  "0x11cd00": "0x11cdb0",
+  "0x11cd08": "0x11cdb8",
+  "0x450": "0x458",
+  "0x454": "0x45c",
+  "0x468": "0x470"
+ },
+ "eu4_work/integration/perf_ui.c": {
+  "0x2430": "0x2470",
+  "0x450": "0x458",
+  "0x454": "0x45c",
+  "0x468": "0x470",
+  "0x4828": "0x48a8",
+  "0x9018": "0x9118",
+  "0x93c4": "0x94c4",
+  "0x9558": "0x9658"
+ },
+ "eu4_work/integration/playground_ui.c": {
+  "0x1042": "0x1044",
+  "0x113dc": "0x1141c",
+  "0x113f4": "0x11434",
+  "0x468": "0x470",
+  "0x4aa4": "0x4ae4",
+  "0x4ab8": "0x4af8",
+  "0xe434": "0xe474",
+  "0x7610": "0x80d8",
+  "0x75bc": "0x8080",
+  "0x75b4": "0x8074",
+  "0x9a08": "0xa510",
+  "0x11400": "0x11440",
+  "0x750": "0x7fc",
+  "0x2540": "0x255c"
+ },
+ "eu4_work/integration/port/fxv_ui.c": {
+  "0x468": "0x470",
+  "0x9180": "0x9280"
+ },
+ "eu4_work/integration/ratchet_ui.c": {
+  "0x11cd00": "0x11cdb0"
+ },
+ "eu4_work/integration/seq_nav_ui.c": {
+  "0x1014": "0x1016",
+  "0x102d": "0x102f",
+  "0x102e": "0x1030",
+  "0x102f": "0x1031",
+  "0x1030": "0x1032",
+  "0x1032": "0x1034",
+  "0x1041": "0x1043",
+  "0x1042": "0x1044",
+  "0x125dac": "0x125e5c"
+ },
+ "eu4_work/integration/step_lock_ui.c": {
+  "0x113ac": "0x113ec",
+  "0x113bc": "0x113fc",
+  "0x113dc": "0x1141c",
+  "0x113e0": "0x11420",
+  "0x113e4": "0x11424",
+  "0x113e8": "0x11428",
+  "0x113f4": "0x11434",
+  "0x113f8": "0x11438",
+  "0x11400": "0x11440",
+  "0x11404": "0x11444",
+  "0x11408": "0x11448",
+  "0x11420": "0x11460",
+  "0x114a0": "0x114e0",
+  "0x114a1": "0x114e1",
+  "0x114a4": "0x114e4",
+  "0x468": "0x470"
+ },
+ "eu4_work/integration/workflow_ui.c": {
+  "0x113e0": "0x11420",
+  "0x125dac": "0x125e5c",
+  "0x11400": "0x11440"
+ },
+ "k16_overlay/clean.c": {
+  "0x4828": "0x48a8",
+  "0x6c20": "0x6ce0",
+  "0x6d44": "0x6e04",
+  "0x6db4": "0x6e74",
+  "0x6ef0": "0x6fb0",
+  "0x6fbc": "0x707c",
+  "0x710c": "0x71cc",
+  "0x80b4": "0x8174",
+  "0x8124": "0x81e4",
+  "0x8790": "0x8850"
+ },
+ "k16_work/bento_controls/holdstep.c": {
+  "0x113dc": "0x1141c",
+  "0x113e4": "0x11424",
+  "0x113f4": "0x11434",
+  "0x113f8": "0x11438",
+  "0x11400": "0x11440",
+  "0x11420": "0x11460",
+  "0x114a4": "0x114e4",
+  "0x4508": "0x4518"
+ },
+ "k16_work/bento_controls/kick_install.c": {},
+ "k16_work/bento_controls/kick_ui.c": {
+  "0x23f8": "0x2438",
+  "0x2430": "0x2470",
+  "0x468": "0x470",
+  "0x4828": "0x48a8",
+  "0x6fdc": "0x709c",
+  "0x701c": "0x70dc",
+  "0x703c": "0x70fc",
+  "0x710c": "0x71cc",
+  "0x71c0": "0x7280",
+  "0x80b4": "0x8174",
+  "0x87bc": "0x887c",
+  "0x87c4": "0x8884",
+  "0x87cc": "0x888c"
+ },
+ "k16_work/bento_controls/step_lock_ui.c": {
+  "0x113dc": "0x1141c",
+  "0x113e0": "0x11420",
+  "0x113e4": "0x11424",
+  "0x113e8": "0x11428",
+  "0x113f4": "0x11434",
+  "0x113f8": "0x11438",
+  "0x11400": "0x11440",
+  "0x11420": "0x11460",
+  "0x468": "0x470"
+ },
+ "tools/ext/port/arrange.c": {
+  "0x19d0": "0x19ec",
+  "0x4338": "0x4354",
+  "0x468": "0x470"
+ },
+ "tools/ext/port/berlin_view.c": {
+  "0x1034": "0x1036",
+  "0x11cd00": "0x11cdb0",
+  "0x11cd08": "0x11cdb8",
+  "0x125dae": "0x125e5e",
+  "0x19d0": "0x19ec",
+  "0x468": "0x470",
+  "0x4a9": "0x4e9"
+ },
+ "tools/ext/port/chordview.c": {
+  "0x11cd00": "0x11cdb0",
+  "0x11cd08": "0x11cdb8",
+  "0x468": "0x470"
+ },
+ "tools/ext/port/drummer_view.c": {
+  "0x1030": "0x1032",
+  "0x1032": "0x1034",
+  "0x1034": "0x1036",
+  "0x113e4": "0x11424",
+  "0x113e8": "0x11428",
+  "0x113ec": "0x1142c",
+  "0x11cd00": "0x11cdb0",
+  "0x11cd08": "0x11cdb8",
+  "0x125dad": "0x125e5d"
+ },
+ "tools/ext/port/drumsyn.c": {
+  "0x23f8": "0x2438",
+  "0x2430": "0x2470",
+  "0x468": "0x470",
+  "0x4828": "0x48a8",
+  "0x6fdc": "0x709c",
+  "0x701c": "0x70dc",
+  "0x703c": "0x70fc",
+  "0x710c": "0x71cc",
+  "0x715c": "0x721c",
+  "0x71c0": "0x7280",
+  "0x7e60": "0x7f20",
+  "0x7f30": "0x7ff0",
+  "0x803c": "0x80fc",
+  "0x8078": "0x8138",
+  "0x80b4": "0x8174",
+  "0x8124": "0x81e4",
+  "0x8194": "0x8254",
+  "0x8204": "0x82c4",
+  "0x8244": "0x8304",
+  "0x8284": "0x8344",
+  "0x87bc": "0x887c",
+  "0x87cc": "0x888c"
+ },
+ "tools/ext/port/eucview.c": {
+  "0x11cd00": "0x11cdb0"
+ },
+ "tools/ext/port/eufreeze.h": {
+  "0x11cd00": "0x11cdb0",
+  "0x11cd08": "0x11cdb8",
+  "0x11cd10": "0x11cdc0",
+  "0x11cd14": "0x11cdc4"
+ },
+ "tools/ext/port/fxpic.c": {
+  "0x468": "0x470"
+ },
+ "tools/ext/port/msdash.c": {
+  "0x710c": "0x71cc",
+  "0x715c": "0x721c",
+  "0x71c0": "0x7280",
+  "0x7e60": "0x7f20",
+  "0x7f30": "0x7ff0",
+  "0x803c": "0x80fc",
+  "0x8078": "0x8138",
+  "0x80b4": "0x8174",
+  "0x8124": "0x81e4",
+  "0x8194": "0x8254",
+  "0x8204": "0x82c4",
+  "0x8244": "0x8304",
+  "0x8284": "0x8344"
+ },
+ "tools/ext/port/msteps.c": {
+  "0x11bcc0": "0x11bd70",
+  "0x11bcd0": "0x11bd80",
+  "0x11cd00": "0x11cdb0",
+  "0x11cd08": "0x11cdb8",
+  "0x125dac": "0x125e5c",
+  "0x125dae": "0x125e5e"
+ },
+ "tools/ext/port/playground.c": {
+  "0x19d0": "0x19ec"
+ },
+ "tools/ext/port/seqview.c": {
+  "0x102f": "0x1031",
+  "0x113ac": "0x113ec",
+  "0x113bc": "0x113fc",
+  "0x113e0": "0x11420",
+  "0x113e4": "0x11424",
+  "0x11bca0": "0x11bd50",
+  "0x11bcc0": "0x11bd70",
+  "0x11bcd0": "0x11bd80",
+  "0x11cd00": "0x11cdb0",
+  "0x11cd08": "0x11cdb8",
+  "0x11cd14": "0x11cdc4",
+  "0x11cd18": "0x11cdc8",
+  "0x125dac": "0x125e5c",
+  "0x125dae": "0x125e5e",
+  "0x468": "0x470",
+  "0x7a2c": "0x7a6c",
+  "0x7d64": "0x7da4",
+  "0x7da0": "0x7de0",
+  "0xebf0": "0xeea4",
+  "0xebf0@282": "0xebf0"
+ },
+ "tools/ext/port/slope.c": {
+  "0x468": "0x470",
+  "0x87bc": "0x887c"
+ },
+ "tools/ext/port/trackfx.c": {
+  "0x468": "0x470"
+ },
+ "_diag_ext_s10": "Session 10 (tools/port171/immev171.py): Settings Set-Time view (diag_ui.c clock_from_view, 1.6.8 view of 08147B64): 1.6.8 +93B4/+93BC/+93C0/+93C4/+95C8 = 1.7.1 +94B4/+94BC/+94C0/+94C4/+96C8 in the mapped functions 08147912->0814AC0A, 08147968->0814AC60, 08147A88->0814AD80, 08147D18->0814B012 (uniform +0x100 over 93B4..95C8) -> +93C4/+9418/+9438/+9448 +0x100. SHM +7A70 unchanged (header bar:beat 08135E58 -> 08138FF8 and 5 more sites read +7A70). playground.c +700 unchanged (10 native sites, 7 high-confidence matches, all +700). Still without static evidence (M7-written / computed): SHM +4888 (playground.c playing()), SHM +1198/+188 (diag_ui.c external-clock flag), slope.c +2878/+28B8 (view tile selection).",
+ "eu4_work/integration/port/diag_ui.c": {
+  "0x93c4": "0x94c4",
+  "0x9418": "0x9518",
+  "0x9438": "0x9538",
+  "0x9448": "0x9548"
+ },
+ "_seqview_s10": "Session 10: seqview.c uses +EBF0 in TWO views: line 282 (cell27, one-shot step view page 27: its header bar, stepview map: unchanged; the fields after it +113AC/+113BC move +0x40) and the piano view (pianoview map +EBF0 -> +EEA4). The file-wide 0xebf0 -> 0xeea4 made the Drummer overlay write 8 slot flags at step view +EEA4+.. (inside other widgets) -> emulator fault in the native widget walk 08178E26 after SEQ on a kit track with ext.bin (exp2 and exp3).",
+ "eu4_work/drums/controls.c": {
+  "0x9a08": "0xa510"
+ },
+ "_mixer_view_7dec_s13": {
+  "note": "p171 exp3e: mixer view (vt 081A0BE8 / 1.7.1 081AF460) members, views171 mixer segments (+0xAC8 / +0xB08), emulator 1.7.1: +0x80D8 = bar object (vt 081C4100, slot 0x20 = 08179653), +0x8080 = 0x134 (first mix key), +0xA510 = pad mode byte"
+ },
+ "eu4_work/integration/synth_draw.c": {
+  "0x8790": "0x8850",
+  "0x710c": "0x71cc",
+  "0x80b4": "0x8174",
+  "0x8124": "0x81e4",
+  "0x4828": "0x48a8",
+  "0x6c20": "0x6ce0",
+  "0x6d44": "0x6e04",
+  "0x6db4": "0x6e74",
+  "0x6ef0": "0x6fb0",
+  "0x6fbc": "0x707c"
+ },
+ "_s15_7dec": "Session 15 (exp3g): scan of compiled sources for view offsets that other files already translate but these did not (views171 stepview/pianoview/kickview give the same values): workflow_ui/header_actions/seq_nav_ui piano tab +125DAC -> +125E5C, workflow_ui/playground_ui step-view pad +11400 -> +11440, kit_seq_ui/synth_draw sample pad page (vt 0819E624) members. holdstep.c: native step press encodes the held-table index as i+0x4508 (1.6.8 0815F056 add #0x4500; adds #8) = i+0x4518 in 1.7.1 (08165FA2 add #0x4500; adds #0x18), so step_press computed i+16 and never remembered a physical step. Mixer: column stride MIXER_COLUMN 0x750 -> 0x7FC (views171 mixer: column i at +0x34+i*0x750 moves by i*0xAC for all 16 columns, fields +0x34/+0x1F5/+0x2A4 inside a column unchanged); with 0x750 every strip read its track handle from the wrong place (Mixer static on hardware exp3e).",
+ "_s16_7dec": "playground_ui.c 0xe0b4 (step view's native 16-step frame child, hidden from the Playground cell paint) is NOT the mixer member 0xe0b4: the step view (vtable 081AFFB4) keeps it at +0xE0B4 in 1.7.1 (emulator child walk: box vtable 081C4810, rect 6,230,1270,176, colour F2; 1.6.8 exp52d same offset, hidden). The s9 'view mixer' translation to 0xebbc wrote +0xEBEC and left the frame visible (exp3h Steps/Euclid). | playground_ui.c MODEL+0x2540 (Launch pad window, 1.6.8 store 0813B4EC str [MODEL+0x2000,#0x540]) -> +0x255C (1.7.1 0813E312/0813E328 str [MODEL+0x2000,#0x55C]); STATUS.md's +2580 guess was wrong. Gesture test: Launch Down did not move the pad window."
+}

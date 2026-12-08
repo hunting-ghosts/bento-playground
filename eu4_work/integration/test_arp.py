@@ -19,9 +19,10 @@ class Arp(Pads):
  def __init__(self,layer=False,**cfg):
   super().__init__(layer=layer);self.u.mem_write(ARP,bytes(0x400));self.w(BANK+28,ARP);self.tick=None
   self.u.hook_add(UC_HOOK_CODE,self.clock,begin=0x080a21c0,end=0x080a21c0);self.config(**cfg)
- def config(self,on=1,mode=0,rate=4,octaves=1,gate=50,bpm=120,track=TRACK,serial=None,background=0):
+ def config(self,on=1,mode=0,rate=4,octaves=1,gate=50,bpm=120,track=TRACK,serial=None,background=0,swing=0):
   serial=serial or (self.r(ARP)+2)
   self.u.mem_write(ARP,struct.pack('<10I',serial,0x50524141,on,track,mode,rate,octaves,gate,bpm,background))
+  self.u.mem_write(ARP+48,struct.pack('<i',swing)) # exp17: spare[3] = project swing - 50
  def clock(self,u,a,n,d):
   out=u.reg_read(UC_ARM_REG_R0);self.u.mem_write(out,struct.pack('<q',self.tick));self.ret()
  def run(self,frames,block=64):
@@ -116,6 +117,25 @@ class GraphTests(unittest.TestCase):
    events=a.run(7000)
    if mode==2:self.assertTrue(ons(events))
 
+ @unittest.skip('exp21: the CPU Log profiler is out of the audio loop (the arp adapter goes straight to the native traversal)')
+ def test_perf1_profiler_times_every_node_and_leaves_the_graph_result_unchanged(self):
+  """perf1: with the CPU Log's PROF_ON in the arp mail (spare[2]), prof_graph walks the same nodes the native
+  traversal walks (fixture instrument, native mixer) and sums DWT cycles per vtable; the graph's result is the
+  same as with the profiler off, and a reset request (spare[1]) restarts the sums."""
+  off=GraphArp();off.press(8);expect=[pitches(off.graph_block(),2) for _ in range(3)]
+  a=GraphArp();a.w(ARP+44,0x464f5250);a.press(8);cc=0xe0001004
+  try:a.u.mem_map(0xe0001000,0x1000)
+  except Exception:pass # the DWT block, if the fixture has not mapped it
+  def tick(u,addr,n,d):u.mem_write(cc,struct.pack('<I',(struct.unpack('<I',u.mem_read(cc,4))[0]+1000)&0xffffffff))
+  a.u.hook_add(UC_HOOK_CODE,tick,begin=0x081ff200,end=0x081ff200)
+  self.assertEqual([pitches(a.graph_block(),2) for _ in range(3)],expect)
+  P=ARP+0x1e0;w=lambda i:a.r(P+4*i)
+  self.assertEqual((w(1),w(3)),(3,1)) # blocks, on
+  vts={w(134+i):w(6+2*i)|w(7+2*i)<<32 for i in range(64) if w(134+i)}
+  instrument=a.r(0x20034000);self.assertEqual(set(vts),{instrument,a.r(a.root)})
+  self.assertEqual(vts[instrument],3000);self.assertGreaterEqual(w(4)|w(5)<<32,3000);self.assertGreaterEqual(w(2),1000)
+  a.w(ARP+40,7);a.graph_block();self.assertEqual((w(0),w(1)),(7,1))
+  a.w(ARP+44,0);a.graph_block();self.assertEqual(w(3),0) # off again: native traversal, table left alone
  def test_off_keeps_real_native_pad_queue_delivery(self):
   a=GraphArp(on=0);a.press(8)
   self.assertEqual(pitches(a.graph_block(),2),[48])
@@ -168,7 +188,12 @@ class GraphTests(unittest.TestCase):
   entry=[]
   def capture(u,address,size,data):entry.extend(u.reg_read(reg) for reg in regs)
   a.u.hook_add(UC_HOOK_CODE,capture,begin=0x080654a0,end=0x080654a0)
-  a.graph_block();self.assertEqual(entry,expected)
+  a.graph_block()
+  # perf1: the native traversal is now entered from prof_graph (a C function, tail call when the profiler is off).
+  # Its arguments, callee-saved registers, SP, LR and s0-s15 still arrive unchanged; r2/r3/r12 and the flags are
+  # scratch at a call boundary (AAPCS) and the native 080654A0 does not read them (push {r3-r7,lr} only saves r3).
+  scratch={2,3,12,15}
+  self.assertEqual([v for i,v in enumerate(entry) if i not in scratch],[v for i,v in enumerate(expected) if i not in scratch])
  def test_latch_replacement_and_track_switch_cleanup_reach_native_queue(self):
   a=GraphArp(on=2);a.press(8);a.release(8)
   self.assertEqual(pitches(a.graph_block(),2),[48])
@@ -217,6 +242,13 @@ class Tests(unittest.TestCase):
  def test_rate_and_tempo(self):
   a=Arp(rate=2,bpm=60);a.press(8);starts=[t for t,k,h,p,v in a.run(48000*2) if k==2] # 1/8 at 60 BPM = 24000 frames
   self.assertTrue(all(23900<=starts[i+1]-starts[i]<=24100 for i in range(len(starts)-1)),starts)
+ def test_project_swing_moves_every_second_step(self):
+  # exp17: 1/8 at 60 BPM = 24000 frames per step; swing 75 (spare 25) puts
+  # every second step 24000*25/50 = 12000 frames late, swing 25 (spare -25) as much early; 50 stays straight.
+  for sw,first,second in [(25,36000,12000),(-25,12000,36000),(0,24000,24000)]:
+   a=Arp(rate=2,bpm=60,swing=sw);a.press(8);starts=[t for t,k,h,p,v in a.run(48000*4) if k==2]
+   gaps=[starts[i+1]-starts[i] for i in range(len(starts)-1)]
+   self.assertTrue(len(gaps)>=4 and all(abs(g-(first if i%2==0 else second))<=128 for i,g in enumerate(gaps)),(sw,starts))
  def test_song_position_puts_steps_on_the_grid(self):
   a=Arp();a.tick=1000;a.press(8) # tick 1000: next 1/16 grid line is 1200 (240 ticks per 1/16)
   ev=[];t=0
@@ -231,7 +263,7 @@ def page():
 class PageTests(unittest.TestCase):
  def test_main_perform_has_separate_banks_and_values_are_per_track(self):
   p=page()
-  self.assertEqual(p.keys(3),[[0]*8,[0x104,0x132,N.NKEY(0x14a),N.NKEY(0x144),0,0x11c,0x102,0],[0xa6,0xa7,0xaa,0xb2,0xb3,0xb6,0x8f,0x8c]])  # R6.14: Ratchet amount beside the arp; run 18 (native_perform.png): Velocity/Fixed Vel in the Chord row, Swing/BPM end the Arp row
+  self.assertEqual(p.keys(3),[[N.NKEY(0x178),0x11c,0x102,0x8e,0x8d,0,0x8f,0x8c],[0x104,0x132,N.NKEY(0x14a),N.NKEY(0x144),0,0,0,0],[0xa6,0xa7,0xaa,0xb2,0xb3,0,0,0]])  # R6.14: Ratchet amount beside the arp; run 18 (native_perform.png): Velocity/Fixed Vel in the Chord row, Swing/BPM end the Arp row
   r=p.r(0x30031484);self.assertEqual([p.text(p.r(r+k*32+4)) for k in KEYS.values()],['Arp','Arp Mode','Rate','Octaves','Gate'])
   self.assertEqual([p.get(k) for k in KEYS.values()],[0,0,4,1,50])
   p.edit(0xa6,2);p.edit(0xa7,3);p.edit(0xaa,6);p.edit(0xb2,9);p.edit(0xb3,5)

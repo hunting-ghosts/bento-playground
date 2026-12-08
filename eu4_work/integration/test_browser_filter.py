@@ -169,7 +169,7 @@ class BrowserFilter(unittest.TestCase):
    self.assertEqual(got,[n for n in ALL_SYN if n not in('Subtractive.wav','Syncussion.wav','Syncussion Melodic.wav')]) # run 14: melodic hidden everywhere
    self.assertNotIn('Subtractive.wav',e.listing(SYN,pattern='*'))
  def test_old_syncussion_carrier_hidden_metal_listed(self):
-  # R6.6 (owner: the browser still said Syncussion): Metal.wav is the carrier;
+  # R6.6 (the browser still said Syncussion): Metal.wav is the carrier;
   # the old same-size Syncussion.wav stays readable but is not listed.
   card=CARD+[(SYN,'Metal.wav',288110,0x20)]
   for image in self.images():
@@ -177,7 +177,7 @@ class BrowserFilter(unittest.TestCase):
    got=e.listing(SYN)
    self.assertNotIn('Syncussion.wav',got);self.assertIn('Metal.wav',got)
  def test_melodic_hidden_in_every_context(self):
-  # Run 14 (owner, 13 Nov): melodic Syncussion is retired, so its carrier is not offered in any browser
+  # Run 14 (13 Nov): melodic Syncussion is retired, so its carrier is not offered in any browser
   # (until then it was listed for Multisample tracks).
   for image in self.images():
    e=Emu(image,Card(CARD))

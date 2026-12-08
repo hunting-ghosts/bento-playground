@@ -36,7 +36,9 @@ class Tests(unittest.TestCase):
     self.assertEqual(p[5:7],(key,1));self.assertEqual(p[7],track)
     self.assertEqual(f.r(f.engine+0x620),1)
     self.assertEqual(f.value(track,key),1)
-    self.assertEqual(struct.unpack('<5I',f.ui[-1]),(0xc3,77+track,key,1,0))
+    # Run 21: the event code is the low halfword (the firmware reads it with ldrh, e.g. H(event,0)); the native
+    # builder leaves the upper halfword as found on the stack, which differs between builds (0x2003 seen on exp8d).
+    ev=struct.unpack('<5I',f.ui[-1]);self.assertEqual((ev[0]&0xffff,)+ev[1:],(0xc3,77+track,key,1,0))
  def test_second_press_sends_native_off_command_and_clears_model(self):
   for action,key in [(5,N.NKEY(0x13e)),(6,N.NKEY(0x13d))]:
    f=NativeMixer();f.pad(action,4);f.pad(action,4)

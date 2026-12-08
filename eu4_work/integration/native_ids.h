@@ -43,7 +43,18 @@
 #ifndef BENTO_FW
 #define BENTO_FW 161
 #endif
-#if BENTO_FW==168
+/* p171 exp3e (7 Dec 2026, exp3c on hardware: TRACKS/LAUNCH/MIXER, footers, page cycling dead): model/view event codes
+   written as raw numbers (the 1.6.8 numbers, which these sites used on 1.6.8 hardware) -> 1.7.1 (event codes from 0x26
+   +2, from 0x113 +3; evidence: native button event 0x75 and pad-mode event 0x10F in the 1.7.1 emulator, 1.6.8 0x73/0x10C).
+   Identity for every other firmware, so the 1.6.x builds are unchanged. */
+#ifndef EV171
+#if defined(BENTO_FW)&&BENTO_FW==171
+#define EV171(c) ((c)<0x26u?(c):(c)<0x113u?(c)+2u:(c)+3u)
+#else
+#define EV171(c) (c)
+#endif
+#endif
+#if BENTO_FW>=168
 /* Native multisample/wavetable resource rebuild 0813CCB8 (1.6.8: 0813E4B8) gained a third
  * parameter in 1.6.8 (r2, kept at [sp+24]); five of the seven native callers pass 0. */
 #define NATIVE_RELOAD(m,h) NFN(0x0813ccb8,void(*)(void*,u32,u32))(m,h,0)
@@ -69,11 +80,45 @@
 #define NOFF_SYNTH_VALUES 0x11ca4u
 #define NOFF_SYNTH_TILE 0x11d88u
 #define NOFF_WAVE(o) ((o)<0x90u?(o):(o)+0x168u)
+#if BENTO_FW==171
+/* 1.7.1 on top of 1.6.8 (docs/port-1.7.1/STATUS.md, evidence/*): registry keys identical to 1.6.8 (353/353, emulator
+ * dumps), new keys 0x1F2..0x219 -> limit 0x21A; menu ids: 1.6.8 0x100C..0x1047 +2 ("Plugins" 0x100C new; ui_ids.py);
+ * model/view event codes (one enum, emulator trace of the model dispatcher 08145104 + case bodies): 1.6.8 code <= 0x25
+ * same, 0x26..0x112 +2, >= 0x113 +3 (hardware records AF/B0/AB.. from the M7 are unchanged); MODEL (emulator memory
+ * alignment + native evidence): < +19CC same, +19CC..+C7C0 +0x1C, +C7C0..+D948 +0x20, +D948..+DD58 +0x338,
+ * +DD58..+105D8 +0x340, +105D8..+125FC +0x380, >= +125FC +0x750; root header / header record unchanged; knob slot
+ * 0x468 -> 0x470 (8 bytes before +0x440), bar 0x23F8 -> 0x2438; synth view: >= +0x237C +0x40. */
+#undef NUI
+#undef NHID
+#undef NKEY_LIMIT
+#undef NOFF_MODEL_PADS
+#undef NOFF_MODEL_CHANGED
+#undef NOFF_MODEL_PADMODE
+#undef NOFF_MODEL_UNDO
+#undef NOFF_SYNTH_KNOB2
+#undef NOFF_SYNTH_VALUES
+#undef NOFF_SYNTH_TILE
+#define NUI168_(i) ((i)<0x1013u?(i):(i)<0x103cu?(i)+2u:(i)<0x1048u?(i)+3u:(i))
+#define NUI(i) (NUI168_(i)>=0x100cu&&NUI168_(i)<0x1048u?NUI168_(i)+2u:NUI168_(i))
+#define NEV168_(c) ((c)>=0x101u&&(c)<=0x122u?(c)+1u:(c))
+#define NHID(c) (NEV168_(c)<0x26u?NEV168_(c):NEV168_(c)<0x113u?NEV168_(c)+2u:NEV168_(c)+3u)
+#define NKEY_LIMIT 0x21au /* registry 0x4340 bytes: 538 descriptors */
+#define NOFF_MODEL_PADS 0x19ecu
+#define NOFF_MODEL_CHANGED 0x4010u
+#define NOFF_MODEL_PADMODE 0x45e8u
+#define NOFF_MODEL_UNDO 0xc3dcu
+#define NOFF_SYNTH_KNOB2 0x3870u
+#define NOFF_SYNTH_VALUES 0x11ce4u
+#define NOFF_SYNTH_TILE 0x11dc8u
+#endif
+/* Model/view event code (1.6.1 numbering in the sources) for this firmware: 1.6.8 = NHID, 1.7.1 = NHID (full map). */
+#define NEV(c) NHID(c)
 #else
 #define NATIVE_RELOAD(m,h) NFN(0x0813ccb8,void(*)(void*,u32))(m,h)
 #define NKEY(k) (k)
 #define NUI(i) (i)
 #define NHID(i) (i)
+#define NEV(c) (c)
 #define NKEY_LIMIT 0x1f4u /* registry 0x3E60 bytes: 499 descriptors */
 #define NOFF_MODEL_PADS 0x19c4u
 #define NOFF_MODEL_CHANGED 0x36c4u

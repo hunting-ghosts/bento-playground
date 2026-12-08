@@ -1,7 +1,7 @@
 /* P8 mod mode (M4): fast modulation on the native synth page.
  *
  * Synth page = native view class 0819E894 (Wavetable 18 incl. Analog, Granular
- * 19). Header (owner spec): MATRIX right next to the counter (opens the native
+ * 19). Header (spec): MATRIX right next to the counter (opens the native
  * Mod Matrix exactly like the burger menu's "Modulation", action 0x0A) and MOD
  * left of it (toggles mod mode). The page's three tabs move one slot left.
  *
@@ -100,7 +100,7 @@ static int route(u32 h,u32 key,u32 source,int *amount,int *free){
  return -1;
 }
 static void post_route(u32 h,u32 key,u32 source,u32 slot,int amount){
- u32 ev[5]={0xd1,h,(key&0xffffu)|1u<<16,source|slot<<16,(u32)amount};
+ u32 ev[5]={NEV(0xd1),h,(key&0xffffu)|1u<<16,source|slot<<16,(u32)amount};
  NFN(0x081403ec,int(*)(void*,void*))(MODEL,ev);
 }
 static int shown_amount(Mod *s,u32 h,u32 key){
@@ -146,12 +146,12 @@ static void frames(Mod *s,void *v){
   if(s->on&&(s->sources>>b&1))frame(v,t,ORANGE,3);else if(s->painted)frame(v,t,t==sel?0xf2u:0xf3u,t==sel?2u:1u);}
  s->painted=s->on&&s->sources;
 }
-/* P17 (owner: "I need to see whether a modulation target is blocked ... the
+/* P17 ("I need to see whether a modulation target is blocked ... the
  * actual value but with a * behind it"). Outside mod mode, an encoder whose
  * parameter has a Mod Matrix route shows its native value text plus "*".
  * Clearing the slot override (08170656 with 0) makes the native code format
  * the value again (label +D9); it is re-read whenever the value changes. */
-/* P26 (owner: "instead of just the * ... little symbols for the modulation
+/* P26 ("instead of just the * ... little symbols for the modulation
  * sources and the automation lanes"): tiny tags per active route, in slot
  * order: E1 E2 (envelopes, ids 1/2), L1 L2 (LFOs 4/5), S (Mod Seq 8), A-D
  * (automation lanes 9-12, which motion recording also uses), + (other). */
@@ -186,7 +186,7 @@ static void encoders(Mod *s,void *v){
  }
 }
 static void off(Mod *s,void *v){s->on=0;s->sources=0;if(v){frames(s,v);for(u32 i=0;i<8;i++)unmark(s,v,i);}}
-/* P11 (owner: MOD and MATRIX never appeared on 1.6P10). The P8 header waited
+/* P11 (MOD and MATRIX never appeared on 1.6P10). The P8 header waited
  * for the view's vtable entry [0], assumed to be its per-frame tick; on the
  * device it evidently isn't called per frame, so the buttons never showed.
  * Now the header is driven by what is certain: the synth page's own header
@@ -195,7 +195,7 @@ static void off(Mod *s,void *v){s->on=0;s->sources=0;if(v){frames(s,v);for(u32 i
  * per-frame work runs from the header tick (seq_toolbar, every UI tick). */
 static void periodic(Mod *s,void *v){
  u32 track=W(v,0x2430);
- if(s->on&&(track!=s->track||!synth(track)))off(s,v); /* owner: switching tracks turns mod mode off */
+ if(s->on&&(track!=s->track||!synth(track)))off(s,v); /* switching tracks turns mod mode off */
  extern int macro_overlay(void);
  frames(s,v);if(!macro_overlay())encoders(s,v);s->track=track; /* P27: the macro strip owns the encoder texts */
 }
@@ -225,8 +225,8 @@ __attribute__((used,retain)) int mod_view_event(void *v,void *e){
   frames(s,v);encoders(s,v);return 0;
  }
  if(s&&s->on&&s->view==(u32)v){
-  if(code==0x79||code==0x7a||code==0x7b){int b=source_bit(W(e,8));if(b>=0){if(code==0x79)s->sources^=1u<<b;frames(s,v);encoders(s,v);return 0;}}
-  if(code==0xcf&&s->sources&&modulate(s,v,e))return 0;
+  if(code==NEV(0x79)||code==NEV(0x7a)||code==NEV(0x7b)){int b=source_bit(W(e,8));if(b>=0){if(code==NEV(0x79))s->sources^=1u<<b;frames(s,v);encoders(s,v);return 0;}}
+  if(code==NEV(0xcf)&&s->sources&&modulate(s,v,e))return 0;
  }
  return FN(SYNTH_EVENT,int(*)(void*,void*))(v,e);
 }
@@ -240,34 +240,62 @@ static int put(u8 *d,u32 id,const char *label,int lit){
  u32 n=0;do{if(d[n]!=(u8)label[n])change=1;d[n]=(u8)label[n];}while(label[n++]&&n<31);d[31]=0;
  d[0x20]=0;d[0x22]=0;d[0x21]=lit?1:0;d[44]=(u8)id;d[45]=(u8)(id>>8);return change;
 }
+#if BENTO_FW>=168
+/* Run 22 (15 Nov): every synth page with MOD/MATRIX also gets Motion, right of MATRIX; MOD and MATRIX move one
+   slot left (slots 3, 4, Motion 5), the native tabs (Dashboard, Grain/WT 1, 2) two slots left into 0..2. */
+#define MOD_SLOT 3
+#else
+#define MOD_SLOT 4
+#endif
 __attribute__((used,retain)) int mod_toolbar(void *model,void *out){
- (void)model;u8 *m=REC(out,4),*x=REC(out,5);
- int page=(rid(REC(out,3))==0xeeu&&rid(m)==0xefu)||(rid(m)==MOD_ACTION&&rid(REC(out,3))==0xefu);
+ (void)model;u8 *m=REC(out,MOD_SLOT),*x=REC(out,MOD_SLOT+1);
+ int page=(rid(REC(out,3))==EV171(0xeeu)&&rid(REC(out,4))==EV171(0xefu))||(rid(m)==MOD_ACTION&&rid(REC(out,MOD_SLOT-1))==EV171(0xefu));
+#if BENTO_FW==171
+ /* p171 s16 (gesture test vs exp52d): the 1.7.1 synth page (09) has NO native tabs at all (stock 1.7.1 emulator: empty
+    footer), so the 1.6.8 test (Dashboard, Grain/WT EE/EF) never matched and Mod | Matrix | Motion were missing. An
+    all-empty footer on page 09 is the synth page; ours go to slots 3-5 as on 1.6.8. */
+ if(!page&&B(MODEL,0x12c)==9u){int all=1;for(u32 i=0;i<6;i++)if(!empty(REC(out,i)))all=0;page=all||(rid(m)==MOD_ACTION&&rid(x)==MATRIX_ACTION);}
+#endif
  u32 t=0;if(!page||!ui_owner(&t)||!synth(t))return 0;
  Mod *s=mod(1);if(!s)return 0;
  if(s->view&&W((void*)s->view,0x2430)==t)periodic(s,(void*)s->view);else if(s->on){s->on=0;s->sources=0;}
+#if BENTO_FW>=168
  if(rid(m)!=MOD_ACTION){
+  /* native: 0 and 1 empty, 2 Dashboard, 3 EE, 4 EF, 5 empty */
+  if(!empty(REC(out,0))||!empty(REC(out,1))||!empty(REC(out,5)))return 0;
+  for(u32 i=0;i<3;i++){u8 *d=REC(out,i),*f=REC(out,i+2);for(u32 j=0;j<48;j++)d[j]=f[j];}
+  zero(m,48);zero(x,48);
+ }
+ if(0){
+#else
+ if(rid(m)!=MOD_ACTION){
+#endif
   if(empty(m))return 0;
   if(!empty(x)&&rid(x)!=MATRIX_ACTION)return 0;
   if(!empty(m)){
    /* Only the synth page's own header: tabs ... Grain/WT 1 (EE), 2 (EF). */
-   if(rid(REC(out,3))!=0xeeu||rid(m)!=0xefu||!empty(REC(out,1)))return 0;
+   if(rid(REC(out,3))!=EV171(0xeeu)||rid(m)!=EV171(0xefu)||!empty(REC(out,1)))return 0;
    for(u32 i=1;i<4;i++){u8 *d=REC(out,i),*f=REC(out,i+1);for(u32 j=0;j<48;j++)d[j]=f[j];}
    zero(m,48);
   }
  }
- char label[32];const char *title="MOD";
+ char label[32];const char *title="Mod";
  if(s->on){
-  static const char *const names[5]={"ENV1","ENV2","LFO1","LFO2","SEQ"};
+  static const char *const names[5]={"Env1","Env2","LFO1","LFO2","Seq"};
   u32 count=0;for(u32 b=0;b<5;b++)count+=(s->sources>>b)&1;
-  u32 n=0;const char *prefix=s->sources?"MOD ":"MOD: SELECT";
+  u32 n=0;const char *prefix=s->sources?"Mod ":"Mod: Select";
   while(prefix[n]){label[n]=prefix[n];n++;}
   if(s->sources)for(u32 b=0;b<5;b++)if(s->sources>>b&1){if(n>4&&n<30)label[n++]='+';const char *t=names[b];while(*t&&n<30)label[n++]=*t++;}
-  if(count>2){label[0]='M';label[1]='O';label[2]='D';label[3]=' ';label[4]=(char)('0'+count);const char *tail=" SOURCES";n=5;while(*tail)label[n++]=*tail++;}
+  if(count>2){label[0]='M';label[1]='o';label[2]='d';label[3]=' ';label[4]=(char)('0'+count);const char *tail=" Sources";n=5;while(*tail)label[n++]=*tail++;}
   label[n]=0;title=label;
  }
  int change=put(m,MOD_ACTION,title,s->on!=0);
- change|=put(x,MATRIX_ACTION,"MATRIX",0);return change;
+ change|=put(x,MATRIX_ACTION,"Matrix",0);
+#if BENTO_FW>=168
+ extern int motion_synth_button(void*);change|=motion_synth_button(out);
+#endif
+ return change;
 }
+
 
 void **melodic_lock_state_slot(void){Mod *s=mod(1);return s?&s->melodic_locks:0;}

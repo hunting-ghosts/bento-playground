@@ -16,9 +16,16 @@ typedef unsigned (*ChordHits)(unsigned rhythm,uint32_t len,uint32_t *at,uint32_t
 __attribute__((used,retain)) int chord_native_rhythmize(ChordNative*,void*,uint32_t,unsigned,ChordHits);
 __attribute__((used,retain)) int chord_native_find(ChordNative*,void*,uint32_t,uint32_t*);
 __attribute__((used,retain)) int chord_native_clear_for(ChordNative*,void*,const Progression*);
-/* P24 (owner 5a): move every pitched note starting at/after `from` that is not
+/* P24 (5a): move every pitched note starting at/after `from` that is not
    part of the current chord by `delta` ticks, keeping IDs and locks. */
 __attribute__((used,retain)) int chord_native_shift(ChordNative*,void*,uint32_t from,int32_t delta);
-/* P24 (owner 7): delete exactly the current chord's notes. */
+/* exp25 item 9: the chord after the current one. Among pitched notes that are not the current chord's and start
+   at/after `from`: *start = the earliest start, *end = the earliest end of the notes starting there, *after = the next
+   start after it (clip end if none). Returns 0 when there is none. */
+__attribute__((used,retain)) int chord_native_next(ChordNative*,void*,uint32_t from,uint32_t *start,uint32_t *end,uint32_t *after);
+/* exp25 item 9: every pitched note that is not the current chord's and starts at `at` starts at `to` instead and keeps
+   its end (the next chord gives way to, or takes the time from, the current one); IDs and locks kept. */
+__attribute__((used,retain)) int chord_native_restart(ChordNative*,void*,uint32_t at,uint32_t to);
+/* P24 (7): delete exactly the current chord's notes. */
 __attribute__((used,retain)) int chord_native_delete(ChordNative*,void*);
 #endif

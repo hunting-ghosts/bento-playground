@@ -3,7 +3,7 @@ import argparse,os,subprocess,sys,re,json,hashlib
 from pathlib import Path
 R=Path(__file__).resolve().parents[1]
 p=argparse.ArgumentParser();p.add_argument('--build',type=Path,required=True);p.add_argument('--stock',type=Path,required=True);p.add_argument('--core',type=Path,required=True);p.add_argument('--resume',action='store_true');p.add_argument('--keep-going',action='store_true',help='port work: run every suite and summarise failures instead of stopping at the first (never a release gate)');p.add_argument('--only',default='',help='comma-separated name parts, e.g. motion,safety (quick check, no summary)');p.add_argument('--dsp-baseline',type=Path,help='Untouched source reproduction with DSP_RESULTS.txt; records an identical numerical failure explicitly');a=p.parse_args();out=a.build.resolve()
-env=dict(os.environ,MOTION_CANDIDATE=str(out),BENTO_CHORD_TEST_ORIGIN='0x081e0000',PYTHONPATH=os.pathsep.join([str(out/'workspace/chord_work'),str(out/'workspace/eu4_work/integration'),str(out/'workspace/motion_work')]),BENTO_FX_CANDIDATE=str(out),BENTO_K16_IMAGE=str(out/'baseline/bento1.bin'),BENTO_STOCK_IMAGE=str(a.stock.resolve()),BENTO_CHORD_BUILD=str(a.core.resolve()),BENTO_LOCK_IMAGE=str(a.stock.resolve()),BENTO_ZIG_PYTHON=sys.executable)
+env=dict(os.environ,MOTION_CANDIDATE=str(out),BENTO_CHORD_TEST_ORIGIN='0x081e0000',PYTHONPATH=os.pathsep.join([str(out/'workspace/chord_work'),str(out/'workspace/eu4_work/integration'),str(out/'workspace/motion_work')]),BENTO_FX_CANDIDATE=str(out),BENTO_K16_IMAGE=str(out/'baseline/bento1.bin'),BENTO_STOCK_IMAGE=str(a.stock.resolve()),BENTO_CHORD_BUILD=str(a.core.resolve()),BENTO_LOCK_IMAGE=str(a.stock.resolve()),BENTO_ZIG_PYTHON=sys.executable,BENTO_REPO=str(R))
 W=out/'workspace'
 runs=[(name.upper()+'_RESULTS',[sys.executable,str(W/f'eu4_work/integration/test_{name}.py')]) for name in ['safety','gestures','integration','previous_controls','live','editable_eu','eu7','eu8','eu9','eu10','melodic','chord_audition','record_takeover','mod_matrix','analog_ui','perf','drum_menu','mod','p12','macro','arp']]
 if (W/'eu4_work/integration/test_lock_codec.py').exists():
@@ -22,6 +22,12 @@ if (W/'eu4_work/test_kick_retrigger_native.py').exists():
  runs += [('KICK_RETRIGGER_NATIVE_RESULTS',[sys.executable,str(W/'eu4_work/test_kick_retrigger_native.py')])] # R6.15
 if (W/'eu4_work/integration/test_ratchet_ui.py').exists():
  runs += [('RATCHET_UI_RESULTS',[sys.executable,str(W/'eu4_work/integration/test_ratchet_ui.py')])] # R6.14
+if (W/'eu4_work/integration/test_ext.py').exists():
+ runs += [('EXT_RESULTS',[sys.executable,str(W/'eu4_work/integration/test_ext.py')])] # SD-card extension loader (docs/ext)
+if (W/'eu4_work/integration/test_drummer.py').exists():
+ runs += [('DRUMMER_RESULTS',[sys.executable,str(W/'eu4_work/integration/test_drummer.py')])] # exp28 Drummer (SD-card extension)
+ runs += [('EXP30_RESULTS',[sys.executable,str(W/'eu4_work/integration/test_exp30.py')])] # exp30 held step, merged Seq view, MPU
+ if (W/'eu4_work/integration/test_exp31.py').exists():runs += [('EXP31_RESULTS',[sys.executable,str(W/'eu4_work/integration/test_exp31.py')])] # exp31 Mixer open, New Clip, one-shot Seq view, Length oracle
 runs += [('MACRO_TOUCH_DISPATCH_RESULTS',[sys.executable,str(W/'eu4_work/integration/test_macro_touch_dispatch.py')])]
 if (W/'eu4_work/integration/test_ui_rt.py').exists():
  runs += [('UI_RT_RESULTS',[sys.executable,str(W/'eu4_work/integration/test_ui_rt.py')])] # 1.6.8 port: compact UI 64-bit division

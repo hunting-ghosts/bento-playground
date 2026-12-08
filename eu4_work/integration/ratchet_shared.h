@@ -4,12 +4,12 @@
  * pool). Its address is EuControl.reserved[3] (24041FDC; zeroed at UI startup,
  * unused before R6.13). First cache lines: M4 only. Everything after: M7 only.
  *
- * Owner spec (8 Nov): count 2..8 hits split the step evenly; each hit lasts
+ * Maintainer spec (8 Nov): count 2..8 hits split the step evenly; each hit lasts
  * note length / count; shape flat/fade/swell scaled by depth; the ratchet's own
  * probability uses the lock-condition coding and is rolled once per note (a
  * failed roll plays the note once, normally); a per-track amount 0..100 %
  * scales % probabilities (0 = no ratchets); an A:B ratchet always plays on its
- * loop. % rolls pass when roll <= p, like the lock filter. Owner (8 Nov, R6.14):
+ * loop. % rolls pass when roll <= p, like the lock filter. Maintainer (8 Nov, R6.14):
  * span = max(note length, one step), hits = span / count, never overlapping.
  * One step: the clip's grid (step clips) or the track's Seq view Step Len
  * published by M4 (absolute clips; 1/16 = 240 ticks until known). Chord notes
@@ -34,7 +34,7 @@ typedef struct {
  unsigned short pad;u8 pitch,vel,count,next,shape,depth,melodic,spare[3];
 } RtEntry;                  /* 64 bytes */
 typedef struct {u32 seq,word;long long t0;u32 pass,spare[2];} RtRoll;
-/* R6.16 mono roll (owner): hit k of a note cuts that note's previous hit. Each
+/* R6.16 mono roll: hit k of a note cuts that note's previous hit. Each
  * hit posts a request for its voice start (FIFO per track handle, consumed by
  * rt_voice at the native sampler voice start); rt_voice releases the entry's
  * previous voice (native 5 ms ramp release, as a mono retrigger) and records

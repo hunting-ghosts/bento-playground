@@ -67,12 +67,12 @@ SLS u32 row_count(u32 a,u32 pass){
 #else
 #define SLS_B1 static
 #endif
-/* R6.17 trigger conditions (owner): codes 0 none/Always, 1..99 %, 100..134
+/* R6.17 trigger conditions: codes 0 none/Always, 1..99 %, 100..134
  * A:B (T2 order), 135 1ST, 136 !1ST, 137 PRE, 138 !PRE. Existing values keep
  * their meaning; the new codes were invalid before, so no saved project has
  * them. Lock condition (record +8) and ratchet Prob (8-bit field) alike. */
 #define RT_CONDITIONS 139u
-/* P168 exp5 picker order (owner, 12 Nov: 1ST/PRE quick to reach, A:B at most 4:4 in every list): positions
+/* P168 exp5 picker order (12 Nov: 1ST/PRE quick to reach, A:B at most 4:4 in every list): positions
  * 0..98 %, 99 Always, 100..108 A:B 1:2..4:4, 109..112 1ST !1ST PRE !PRE are offered (COND_OFFERED);
  * a saved A:B above 4:4 (codes 109..134) keeps its code and is shown at positions 113..138, never offered.
  * Stored codes are unchanged (0 Always, 1..99 = 0..98 %, 100..134 A:B, 135..138 1ST..!PRE). */

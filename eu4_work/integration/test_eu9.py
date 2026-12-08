@@ -86,10 +86,10 @@ class Tests(unittest.TestCase):
  def test_actual_header_entry_inserts_persistent_select_and_preserves_other_actions(self):
   p=self.view_clear();out=self.header_data(p);native=bytes(p.u.mem_read(out,N.HDR_SIZE))
   self.native_header(p,out)
-  # R6 (owner spec): Euclid, Steps, Piano, Auto tabs, then Select rightmost.
+  # R6 (spec): Euclid, Steps, Piano, Auto tabs, then Select rightmost.
   self.assertEqual(p.text(self.slot(out,5)),'Select');self.assertEqual(struct.unpack('<H',p.u.mem_read(self.slot(out,5)+44,2))[0],0x1051)
   self.assertEqual(p.u.mem_read(self.slot(out,5)+0x20,3),b'\0\0\0')
-  # P17 (owner): slot 0 stays free for the on-screen pad selector; the row moved
+  # P17: slot 0 stays free for the on-screen pad selector; the row moved
   # right: Euclidean, Step, Sequence tabs, Select, Clear (native Clear Seq).
   self.assertEqual(p.text(self.slot(out,0)),'');self.assertEqual(p.u.mem_read(self.slot(out,0)+0x20,1)[0],1)
   self.assertEqual([p.text(self.slot(out,i)) for i in [1,2,3,4]],['Euclid','Steps','Seq','Auto'])
@@ -98,7 +98,7 @@ class Tests(unittest.TestCase):
   self.assertEqual(struct.unpack('<H',p.u.mem_read(self.slot(out,4)+44,2))[0],0x1084) # Auto crosses to the piano page
   self.assertEqual(p.call(UU['seq_toolbar'],p.model,out,0),0)
   event=0x2002e000;p.w(event,0x1051);p.call(0x0815d600,p.seqview,event)
-  self.assertEqual(p.call(UU['seq_toolbar'],p.model,out,0),1);self.assertEqual(p.text(self.slot(out,5)),'Select ON')
+  self.assertEqual(p.call(UU['seq_toolbar'],p.model,out,0),1);self.assertEqual(p.text(self.slot(out,5)),'Select')
  def test_select_added_after_first_apply_is_visible_in_real_header_root(self):
   # Native apply only updates visibility while root+117C is armed (page change).
   # Reproduces the hardware report: Select must still appear when the SEQ view
@@ -135,14 +135,14 @@ class Tests(unittest.TestCase):
   end=p.r(ROOT+N.ROOT(0x240))+p.r(ROOT+N.ROOT(0x248))
   self.assertEqual(190-end,322-(190+106))
  def test_select_on_lights_button_through_native_selected_state(self):
-  # Owner request: Select ON needs a visible indication. Native apply sets the
+  # Maintainer request: Select ON needs a visible indication. Native apply sets the
   # selected state (+AC) from record +21 only while layout is armed.
   p=self.view_clear();p.call(0x08180198,ROOT);out=self.header_data(p);self.native_header(p,out);p.call(0x0817faf8,ROOT,out)
   select=ROOT+N.ROOT_SLOTS+5*0xd0;self.assertEqual(p.u.mem_read(select+0xac,1)[0],0)
   event=0x2002e000;p.w(event,0x1051);p.call(0x0815d600,p.seqview,event)
   out=self.header_data(p);self.native_header(p,out);self.assertEqual(p.u.mem_read(self.slot(out,5)+0x21,1)[0],1)
   self.assertEqual(p.u.mem_read(ROOT+N.ROOT_LAYOUT,1)[0],1);p.call(0x0817faf8,ROOT,out)
-  self.assertEqual(p.text(select+0x3c+0x31),'Select ON');self.assertEqual(p.u.mem_read(select+0xac,1)[0],1)
+  self.assertEqual(p.text(select+0x3c+0x31),'Select');self.assertEqual(p.u.mem_read(select+0xac,1)[0],1)
   p.call(0x0815d600,p.seqview,event);out=self.header_data(p);self.native_header(p,out);p.call(0x0817faf8,ROOT,out)
   self.assertEqual(p.u.mem_read(select+0xac,1)[0],0)
  def test_native_persistent_header_renders_select_and_touch_action_reaches_selection(self):
@@ -154,19 +154,19 @@ class Tests(unittest.TestCase):
   self.assertEqual(p.r(select+0x14)&65535,0x1051)
   # Header routes the native release to the active SEQ view; parent is a fixture.
   p.u.mem_write(p.model+0x14c,b'\x00');event=0x2002e000;p.w(event,0x7a);p.w(event+8,0x1051)
-  # W14 HW3 (owner): the one-shot burger cell is now Select All, so the toggle
+  # W14 HW3: the one-shot burger cell is now Select All, so the toggle
   # is observed on the rebuilt persistent header button itself.
   p.call(0x0817fe70,root,event);out=self.header_data(p);self.native_header(p,out);p.call(0x0817faf8,root,out)
-  self.assertEqual(p.text(select+0x3c+0x31),'Select ON');self.assertEqual(p.r(select+0x14)&65535,0x1051)
+  self.assertEqual(p.text(select+0x3c+0x31),'Select');self.assertEqual(p.r(select+0x14)&65535,0x1051)
 
  def seq(self,p,code,ms):p.w(0x3001fe2c,ms);return p.call(UU['fx_dispatch'],p.model,code,0,11,0)
  def drum_view_name(self,p):
   return 'Euclid' if p.call(UU['seq_eu_mode'],p.seqview) else ('Seq' if p.u.mem_read(p.seqview+0x113e0,1)[0] else 'Steps')
  def test_r6_seq_button_cycles_euclid_steps_piano_on_one_shots(self):
-  # R6.3 (owner spec): one-shot SEQ presses cycle Euclid -> Steps -> Seq -> Auto -> Euclid.
+  # R6.3 (spec): one-shot SEQ presses cycle Euclid -> Steps -> Seq -> Auto -> Euclid.
   p=self.view();p.call(UU['nav_tick']);p.call(UU['seq_eu_leave'],p.seqview);p.u.mem_write(p.seqview+0x113e0,b'\0');p.call(0x0815c27c,p.seqview)
   self.assertEqual(self.drum_view_name(p),'Steps');seen=[]
-  # R6.3 (owner): the cycle includes Auto (the one-shot piano page 17).
+  # R6.3: the cycle includes Auto (the one-shot piano page 17).
   navs=[];p.u.hook_add(UC_HOOK_CODE,lambda u,a,n,d:(navs.append(u.reg_read(UC_ARM_REG_R1)),p.ret()),begin=0x081420ec,end=0x081420ec)
   self.assertEqual(self.seq(p,0xaf,1000),1);self.assertEqual(self.seq(p,0xb0,1050),1);seen.append(self.drum_view_name(p))
   self.assertEqual(seen,['Seq'])
@@ -187,7 +187,7 @@ class Tests(unittest.TestCase):
   p.w(event,0x1085);p.call(0x0815d600,p.seqview,event);self.assertEqual(p.call(UU['seq_selection_active'],p.seqview),0)
   p.call(UU['seq_nav_menus_tick']);self.assertEqual(menu()[7],(0x1065,'Select All'))
  def test_shared_f9_burger_binds_its_current_cells_at_every_opening(self):
-  # P168 exp3 (owner on exp2: the SEQ burger showed the PROJ burger). The oracle is the native
+  # P168 exp3 (on exp2: the SEQ burger showed the PROJ burger). The oracle is the native
   # header: 0817FFF8(root, header record, 1) opens the popup and binds the RAM menu's cells
   # (0817818C, cell count to popup +904) only when the menu index differs from the one it
   # bound last (root +FE0). F9 is one menu for the Projects/Perform pages and the piano roll.
@@ -205,7 +205,7 @@ class Tests(unittest.TestCase):
   p.u.mem_write(p.model+0x12c,b'\x13');p.call(UU['seq_nav_menus_tick'])
   self.assertEqual(count(),3);self.assertEqual(opened(),count())
  def test_exp3_one_shot_burger_shows_the_shared_list_with_undo_after_an_earlier_opening(self):
-  # P168 exp3 (owner: an Undo entry in the one-shot SEQ burger). FA (page 27) gets the shared sequencer
+  # P168 exp3 (an Undo entry in the one-shot SEQ burger). FA (page 27) gets the shared sequencer
   # list, Undo last; the native popup kept the cells of FA's FIRST opening (native binding cache, root +FE0),
   # which at boot are the native ones without Undo. Oracle: native header 0817FFF8 and native popup.
   p=self.view();p.call(0x08180198,ROOT);p.call(0x081412ec) # native menus as after boot
@@ -226,7 +226,7 @@ class Tests(unittest.TestCase):
   self.assertEqual(p.u.mem_read(popup+0x34+9*0xd0+0x30,1)[0],1)
   p.call(0x0817fff8,ROOT,rec,2)
  def test_exp3_a_pad_without_a_remembered_view_opens_on_steps(self):
-  # P168 exp3 (owner: opening a pad shows Steps by default; it was Euclid).
+  # P168 exp3 (opening a pad shows Steps by default; it was Euclid).
   p=self.view();p.call(UU['seq_eu_leave'],p.seqview);p.u.mem_write(p.model+0x12c,b'\x02')
   self.assertEqual(self.seq(p,0xaf,1000),0);self.seq(p,0xb0,1050) # SEQ from Tracks: the native page change opens the sequencer
   p.u.mem_write(p.model+0x12c,b'\x27');p.u.mem_write(p.seqview+0x113e0,b'\0');p.call(0x0815c27c,p.seqview)
@@ -250,7 +250,7 @@ class Tests(unittest.TestCase):
   self.assertEqual(len(paints),6);self.assertEqual([c for r,c in paints],[0xf1]+[0xf2]*5)
   self.assertEqual(paints[0][0][3],16)
  def test_clear_with_selected_steps_removes_only_those_notes(self):
-  # P20 (owner plan: Clear acts on the selection; header Clear = native Clear Seq 102C).
+  # P20 (plan: Clear acts on the selection; header Clear = native Clear Seq 102C).
   p=Native();p.generated(7,3);test_eu8.Tests().full_view(p);p.call(0x0815c27c,p.seqview);ev=0x2002e000;pad=p.r(p.seqview+0x11400)
   mine=lambda:sorted(struct.unpack_from('<I',e,4)[0]//960 for e in p.events() if struct.unpack_from('<H',e,2)[0]==pad)
   steps=mine();self.assertGreaterEqual(len(steps),2,steps)
@@ -264,7 +264,7 @@ class Tests(unittest.TestCase):
   self.assertEqual([e for e in p.events() if struct.unpack_from('<H',e,2)[0]!=pad],others)
   self.assertFalse(p.call(UU['seq_selection_active'],p.seqview))
  def test_one_shot_euclidean_view_drops_native_tab_relight(self):
-  # P21 (owner on P20: Step/Sequence flickered while Euclidean was selected).
+  # P21 (on P20: Step/Sequence flickered while Euclidean was selected).
   p=self.view();p.call(0x08180198,ROOT);out=self.header_data(p);self.native_header(p,out);p.call(0x0817faf8,ROOT,out)
   ev=0x2002e000;p.w(ev,0x1055);p.call(0x0815d600,p.seqview,ev)
   out=self.header_data(p);self.native_header(p,out);p.call(UU['device_header_prepare'],out);p.call(0x0817faf8,ROOT,out)
@@ -274,7 +274,7 @@ class Tests(unittest.TestCase):
   p.call(UU['seq_eu_leave'],p.seqview);p.call(slot13,ROOT,E);self.assertEqual(p.u.mem_read(step+0xac,1)[0],1) # Euclidean left: native
 class PadsSeq(unittest.TestCase):
  view=Tests.view;header_data=Tests.header_data;slot=Tests.slot;native_header=Tests.native_header
- """R6.2 (owner spec): Pads/Seq on the one-shot SEQ page, per track and shared
+ """R6.2 (spec): Pads/Seq on the one-shot SEQ page, per track and shared
  with INST. The M7 Kit/Seq gate (K16 state 24048CA0 +14) owns the pads there."""
  STATE=0x24048ca0
  def seq_page(self):
@@ -292,12 +292,12 @@ class PadsSeq(unittest.TestCase):
   p=self.seq_page();self.assertEqual(p.u.mem_read(self.STATE+14,1)[0],1)
   repaint=[];p.u.hook_add(UC_HOOK_CODE,lambda u,a,n,d:repaint.append(u.reg_read(UC_ARM_REG_R0)),begin=0x0815b82a,end=0x0815b82a)
   before=p.events();self.assertEqual(self.press(p,5),1)
-  self.assertEqual(repaint,[p.seqview]) # R6.5 (owner): the footer pad selector follows the pads (native refresh)
+  self.assertEqual(repaint,[p.seqview]) # R6.5: the footer pad selector follows the pads (native refresh)
   self.assertEqual(p.r(p.seqview+0x11400),5);self.assertEqual(p.events(),before)
   # R6.3: one shared selection: the track's selected pad (property 0x74) follows
   self.assertTrue(any(e[0]==0xcf and e[2]==0x74 and e[3]==5 for e in p.posted),p.posted)
  def test_tracks_hold_owns_the_pads_over_pads_mode_lights(self):
-  # R6.4 (owner: holding TRACKS showed the one-shot's sounds): while TRACKS is
+  # R6.4 (holding TRACKS showed the one-shot's sounds): while TRACKS is
   # held (and nothing picked), play_mute_flush skips kit_seq_lights.
   p=self.seq_page();self.assertEqual(p.call(UU['tracks_hold_active']),0)
   p.w(0x3001fe2c,9000);p.call(UU['fx_dispatch'],p.model,0xaf,0,2) # TRACKS down
@@ -330,7 +330,7 @@ class PadsSeq(unittest.TestCase):
   p.call(UU['fx_dispatch'],p.model,0xb0,0,9);p.call(UU['fx_dispatch'],p.model,0xb0,0,0)
   self.assertEqual(p.call(UU['kit_seq_track_mode']),1)
   ev=0x2002e000;p.w(ev,0x107e);p.w(ev+4,0)
-  # R6.7b (owner: R6.4 + releasing a held step deselects it). R6.4: a tap
+  # R6.7b (R6.4 + releasing a held step deselects it). R6.4: a tap
   # toggles on release; a hold >=350 ms opens the step natively (0815D1EC).
   calls=[];p.u.hook_add(UC_HOOK_CODE,lambda u,a,n,d:(calls.append((a,u.reg_read(UC_ARM_REG_R1))),p.ret()),begin=0x0815d1ec,end=0x0815d1ec)
   p.u.hook_add(UC_HOOK_CODE,lambda u,a,n,d:(calls.append((a,u.reg_read(UC_ARM_REG_R1))),p.ret()),begin=0x0815d23c,end=0x0815d23c)

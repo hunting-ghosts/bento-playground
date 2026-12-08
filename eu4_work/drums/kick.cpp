@@ -1,6 +1,7 @@
 /* BENTO_MOD K1: DaisySP live kick in native one-shot sample position.
  * Application only. DSP MIT; see vendor/daisysp/LICENSE. */
 #include "vendor/daisysp/Source/Drums/synthbassdrum.h"
+#include "own_api.h" /* 1.7.1 port: our own fixed entry points (m7core: link symbols) */
 #include "vendor/daisysp/Source/Drums/synthsnaredrum.h"
 #include "vendor/daisysp/Source/Drums/hihat.h"
 #include "clap.h"
@@ -39,7 +40,7 @@ static daisysp::HiHat<> *hat(Slot*s){return (daisysp::HiHat<>*)snare(s);}
 /* CH12: Clap shares the snare/hat pool; Tom uses the Slot's own kick engine. */
 static_assert(sizeof(bento::Clap)<=256,"Clap overlaps retrigger bridge");
 static bento::Clap *clap(Slot*s){return (bento::Clap*)snare(s);}
-/* P10: the Snare engine is the 909 model (owner); same pool cell. */
+/* P10: the Snare engine is the 909 model; same pool cell. */
 static_assert(sizeof(bento::Snare909)<=256,"909 Snare overlaps retrigger bridge");
 static bento::Snare909 *s909(Slot*s){return (bento::Snare909*)snare(s);}
 #ifdef BENTO_SYNCUSSION
@@ -57,14 +58,14 @@ static __attribute__((noinline)) float wide_pitch(Slot *s,float ratio){
  return ratio>0 && ratio<=64.f && drum_sync(model(s))?ratio:1.f;
 }
 static const u8 snare_defaults[7]={10,45,50,65,70,0,0};
-/* P10 (owner: "punch for the kick, weight for the snare").
+/* P10.
  * Kick: knob 7 is Punch (was Dirt; the engine's own dirt is off on the Kick):
  * a fast extra pitch dive (6 ms) on top of Sweep, then warm saturation.
  * Snare: the 909 model (snare909.h); knob 3 is Tone (was FM).
  * Punch 0 sounds exactly as before. The Kick's dive envelope lives in the
  * slot's snare-pool cell, unused by Kick voices. */
 static float *punch_env(Slot *s){return (float*)snare(s);}
-/* R6.11 de-click (owner 8 Nov: Kick clicks when retriggered before its decay
+/* R6.11 de-click (8 Nov: Kick clicks when retriggered before its decay
  * ends). Kick and Tom do not use their pool cell beyond the Punch float at +0,
  * so the old voice is kept there on a retrigger and faded out under the new
  * hit (TAIL samples, smoothstep) instead of being cut. +4: the voice's last
@@ -73,9 +74,18 @@ static float *punch_env(Slot *s){return (float*)snare(s);}
 #define TAIL 240u
 struct KickTail {u32 remaining,left,random;float velocity,pe,out,step;daisysp::SyntheticBassDrum kick;};
 static_assert(8+sizeof(KickTail)<=256,"Kick tail overlaps the retrigger bridge");
-static float *last_velocity(Slot *s){return (float*)((u8*)snare(s)+4);}
-static KickTail *kick_tail(Slot *s){return (KickTail*)((u8*)snare(s)+8);}
-static bool tailed(u32 engine){return engine==1||engine==9;}
+/* perf2 (17 Nov: the synth Snare clicks when a hit overlaps the previous
+ * decay, "the same problem we had with the kick"): Snare and Clap get the same
+ * old-voice tail. Their engines are small (68 / 52 bytes at +0 of the cell), so
+ * the tail head and a copy of the old engine sit at +128 and the voice's last
+ * velocity at +124. HiHat (204 bytes) has no room and keeps the bridge. */
+#define NOISE_TAIL 128u
+static bool noisy(u32 engine){return engine==3||engine==7;}
+static_assert(sizeof(bento::Snare909)<=124&&sizeof(bento::Clap)<=sizeof(bento::Snare909),"Snare/Clap reach the last velocity (the tail copies a Snare-sized cell)");
+static_assert(NOISE_TAIL+__builtin_offsetof(KickTail,kick)+sizeof(bento::Snare909)<=256&&NOISE_TAIL+__builtin_offsetof(KickTail,kick)+sizeof(bento::Clap)<=256,"Snare tail overlaps the retrigger bridge");
+static float *last_velocity(Slot *s,u32 engine){return (float*)((u8*)snare(s)+(noisy(engine)?NOISE_TAIL-4:4));}
+static KickTail *kick_tail(Slot *s,u32 engine){return (KickTail*)((u8*)snare(s)+(noisy(engine)?NOISE_TAIL:8));}
+static bool tailed(u32 engine){return engine==1||engine==9||noisy(engine);}
 static inline float warm(float x,float g){
  float y=g*x;if(y>3.f)y=3.f;if(y<-3.f)y=-3.f;float y2=y*y; /* t(3)=1: a true saturator */float t=y*(27.f+y2)/(27.f+9.f*y2);float n=g*(27.f+g*g)/(27.f+9.f*g*g);return t/n;
 }
@@ -99,14 +109,13 @@ extern "C" __attribute__((used)) void kick_command_probe(void *root,const u32 *r
 extern "C" void *memset(void *p,int value,unsigned n){for(unsigned i=0;i<n;i++)((u8*)p)[i]=(u8)value;return p;}
 extern "C" void *memcpy(void *p,const void *s,unsigned n){for(unsigned i=0;i<n;i++)((u8*)p)[i]=((const u8*)s)[i];return p;}
 extern "C" float sqrtf(float x){float out;__asm__("vsqrt.f32 %0,%1":"=t"(out):"t"(x));return out;}
-extern "C" float fabsf(float x){return x<0?-x:x;}
+extern "C" float fabsf(float x){return __builtin_fabsf(x);} /* drum-eco: one vabs instead of compare+select */
 extern "C" int rand(void){u32 v=K->random;v^=v<<13;v^=v>>17;v^=v<<5;K->random=v;return (int)(v&0x7fffffffu);}
 /* Bounded deterministic embedded math. No libc, double helpers or OS calls. */
-extern "C" float sinf(float x){
- const float pi=3.14159265358979323846f,twopi=6.2831853071795864769f;
- int n=(int)(x/twopi);x-=n*twopi;if(x>pi)x-=twopi;if(x<-pi)x+=twopi;
- if(x>pi*.5f)x=pi-x;else if(x<-pi*.5f)x=-pi-x;
- float q=x*x;return x*(1+q*(-.1666666666667f+q*(.0083333333333f+q*(-.0001984126984f+q*(.0000027557319f+q*(-.0000000250521f))))));
+/* drum-eco: only filter coefficients call sinf now (Svf, Snare, Clap: arguments 0..pi/4; the Kick's sine is a
+   parabola in its block renderer), so no range reduction; Taylor to x^9 (error < 4e-6 up to pi/2). */
+extern "C" __attribute__((noinline)) float sinf(float x){
+ float q=x*x;return x*(1+q*(-.1666666666667f+q*(.0083333333333f+q*(-.0001984126984f+q*.0000027557319f))));
 }
 static float exp2f_small(float x){
  if(x<-24)return 0;if(x>16)x=16;
@@ -121,6 +130,11 @@ extern "C" float powf(float a,float b){
  float l=2*z*(1+q*(1.f/3+q*(1.f/5+q*(1.f/7+q*(1.f/9+q*(1.f/11+q/13))))));
  return exp2f_small(b*((float)e+l*1.4426950408889634f));
 }
+/* exp9: init runs once per boot; it lives in the Syncussion control cave to
+   make room for the per-oscillator Analog code in the main Kick reservation. */
+#ifdef BENTO_SYNCUSSION
+__attribute__((noinline,section(".sync_control")))
+#endif
 static void init(){if(K->magic!=MAGIC){memset((void*)K,0,sizeof(State));memset((void*)0x24045820u,0,7*288);memset((void*)0x24047420u,0,9*288+16*4);memset(VOICE_LOCKS,0,32*4);K->random=0x51b37a29;K->magic=MAGIC;}}
 #ifdef BENTO_SYNCUSSION
 extern "C" __attribute__((used)) void kick_sync_clock(u32 frames){
@@ -330,12 +344,12 @@ extern "C" __attribute__((used)) void kick_voice(void *voice,void *root){
  bool tail=continuing && tailed(engine),handover=false;
  auto *t=transition(s);
  if(tailed(engine)){
-  KickTail *kt=kick_tail(s);
+  KickTail *kt=kick_tail(s,engine);
   /* Very fast retriggers (< TAIL apart): the older tail is still sounding; its
      last contribution and step go to the additive bridge instead of a cut. */
   if(tail && kt->remaining){t->last=kt->out;t->slope=kt->step;handover=true;}
   kt->remaining=0;kt->out=kt->step=0;
-  if(tail){memcpy(&kt->kick,&s->kick,sizeof(s->kick));kt->left=s->left;kt->velocity=*last_velocity(s);kt->pe=engine==1?punch_env(s)[0]:0;kt->random=K->random^0x9e3779b9u;kt->remaining=TAIL;}
+  if(tail){if(noisy(engine))memcpy((void*)&kt->kick,(void*)snare(s),sizeof(bento::Snare909)) /* >= Clap */;else memcpy((void*)&kt->kick,(void*)&s->kick,sizeof(s->kick));kt->left=s->left;kt->velocity=*last_velocity(s,engine);kt->pe=engine==1?punch_env(s)[0]:0;kt->random=K->random^0x9e3779b9u;kt->remaining=TAIL;}
  }
  t->Start(continuing,!tail||handover);
 #ifdef BENTO_SYNCUSSION
@@ -360,7 +374,7 @@ extern "C" __attribute__((used)) void kick_voice(void *voice,void *root){
  if(engine==5){u32 decay=values[1];for(u32 j=0;j<2;j++){u32 w=VOICE_LOCKS[(s-K->slots)*2+j];if(lock_kind(w)==26)decay=(u32)decode_value(w);}if(decay>70)MODELS[s-K->slots]|=0x100u;s->left=duration(s);}
  apply(s,values,1,voice,0);if(engine==3)s909(s)->Trig();else if(engine==5)hat(s)->Trig();else if(engine==7)clap(s)->Trig();else if(!drum_sync(engine))s->kick.Trig();K->starts++;D[18]++;D[12]=0;publish();
 }
-/* R6.3 (owner 7 Nov: drum synths quieter than samples): per-engine output
+/* R6.3 (7 Nov: drum synths quieter than samples): per-engine output
  * gain so a default hit peaks near -1 dBFS like a normalized drum sample.
  * Measured default peaks (emulator, old 0.6 scale): Kick -4.6, Snare -6.8,
  * HiHat -10.1, Clap -8.0, Tom -6.1, Metal -7.3 dBFS. Clip at +-1 unchanged. */
@@ -368,8 +382,8 @@ static inline float engine_gain(u32 e){return e==1?.906f:e==3?1.164f:e==5?1.716f
 #ifdef BENTO_SYNCUSSION
  static __attribute__((noinline)) u32 render_syncussion(Slot *s,const u8 *background,void *voice,int routes,float ratio,u32 n,float *samples,float velocity,u32 block_peak,u32 attack){
   float values[8];values_for(s,background,values,voice,routes,attack);
-  /* R6.3 (owner 7 Nov): Syncussion is retired; engine 15 is the Metal engine with fixed switches (R6.4: B Metallic,
-   * sweep down, LFO wave off, S&H on); run 14 (owner, 13 Nov) folded them into the engine (syncussion.h).
+  /* R6.3 (7 Nov): Syncussion is retired; engine 15 is the Metal engine with fixed switches (R6.4: B Metallic,
+   * sweep down, LFO wave off, S&H on); run 14 (13 Nov) folded them into the engine (syncussion.h).
    * A melodic Syncussion carrier left in an old project (Multisample zone, 144035 frames) plays this Metal
    * engine pitched by the played note at the old melodic level: audible, notes intact, no conversion on load. */
   float gain=engine_gain(15);
@@ -392,15 +406,26 @@ static inline float engine_gain(u32 e){return e==1?.906f:e==3?1.164f:e==5?1.716f
   return block_peak;
  }
 #endif
-/* R6.11: the previous Kick/Tom voice, faded out under the new hit. */
+/* drum-eco (18 Nov: cheaper drum synths): Snare, HiHat and Clap render a whole block per call
+ * (__restrict: the samples never alias the engine), one noinline copy per engine shared by hot loop and tail. */
+template<class E>static __attribute__((noinline)) void engine_block(E *o,const typename E::BlockCoefficients &c,float *__restrict out,u32 n){
+ for(u32 i=0;i<n;i++)out[i]=o->ProcessPrepared(c);
+}
+/* R6.11: the previous Kick/Tom voice, faded out under the new hit (exp11: also Snare/Clap,
+   whose old engine copy runs on its own block coefficients and its own noise state). */
 static __attribute__((noinline)) void render_tail(Slot *s,const Extra &ex,u32 engine,u32 n,float *samples){
- KickTail *kt=kick_tail(s);if(!kt->remaining)return;
+ KickTail *kt=kick_tail(s,engine);if(!kt->remaining)return;
  u32 saved=K->random;K->random=kt->random;
  bool punch=engine==1&&ex.punch>0;float g=1.f+3.f*ex.punch,gain=engine_gain(engine);
+ auto *sn=(bento::Snare909*)&kt->kick;auto *cl=(bento::Clap*)&kt->kick;
+ bento::Snare909::BlockCoefficients snc={};bento::Clap::BlockCoefficients cc={};
+ if(engine==3)snc=sn->PrepareBlock();else if(engine==7)cc=cl->PrepareBlock();
+ float raw[16];
  for(u32 i=0;i<n&&kt->remaining;i++){
   float x;
-  if(punch){kt->kick.SetFmEnvelopeAmountRaw(ex.sweep+ex.punch*2.f*kt->pe);kt->pe*=.99653f;x=warm(kt->kick.Process(),g)*gain;}
-  else x=kt->kick.Process()*gain;
+  if(engine==3||engine==7){if(!(i&15u)){if(engine==3)engine_block(sn,snc,raw,16u);else engine_block(cl,cc,raw,16u);}x=raw[i&15u]*gain;} /* whole chunks: blocks are multiples of 16 */
+  else{if(!(i&15u)){if(punch)kt->kick.SetFmEnvelopeAmountRaw(ex.sweep);kt->kick.ProcessBlock(raw,16u,K->random,punch?&kt->pe:0,ex.punch*2.f);}
+   x=punch?warm(raw[i&15u],g)*gain:raw[i&15u]*gain;}
   if(!(x==x))x=0;if(x>1)x=1;if(x<-1)x=-1;
   if(kt->left<256)x*=kt->left*(1.f/256);if(kt->left)kt->left--;
   float u=(float)kt->remaining*(1.f/TAIL);
@@ -413,27 +438,28 @@ static __attribute__((noinline)) void render_tail(Slot *s,const Extra &ex,u32 en
 }
 /* P10 Kick Punch, out of the plain engines' hot loop. */
 static __attribute__((noinline)) u32 render_weight(Slot *s,const Extra &ex,u32 n,float *samples,float velocity,u32 block_peak){
- float *pe=punch_env(s);float g=1.f+3.f*ex.punch;
+ float g=1.f+3.f*ex.punch;
+ u32 left=s->left,live=left<n?left:n;const float eg=engine_gain(1);
+ s->kick.SetFmEnvelopeAmountRaw(ex.sweep);s->kick.ProcessBlock(samples,live,K->random,punch_env(s),ex.punch*2.f);
  for(u32 i=0;i<n;i++){
   float x=0;
-  if(s->left){s->kick.SetFmEnvelopeAmountRaw(ex.sweep+ex.punch*2.f*pe[0]);pe[0]*=.99653f;x=warm(s->kick.Process(),g)*engine_gain(1);}
-  if(!(x==x))x=0;if(x>1)x=1;if(x<-1)x=-1;
-  if(s->left<256)x*=s->left*(1.f/256);
-  samples[i]=x*velocity;union {float f;u32 u;} peak={fabsf(x)};if(peak.u>block_peak)block_peak=peak.u;if(s->left)s->left--;
+  if(i<live){x=warm(samples[i],g)*eg;if(!(x==x))x=0;x=__builtin_fminf(__builtin_fmaxf(x,-1.f),1.f);u32 l=left-i;if(l<256)x*=l*(1.f/256);}
+  samples[i]=x*velocity;union {float f;u32 u;} peak={x};peak.u&=0x7fffffffu;if(peak.u>block_peak)block_peak=peak.u;
  }
+ s->left=left-live;
  return block_peak;
 }
 /* Integer/pointer ABI only. Native processing after this handles level, pan,
  * amplitude/filter envelopes, mute and bus mixing, retaining all L8 locks. */
 extern "C" __attribute__((used)) int kick_render(void *root,void *voice,void *temp,void *output){
- diagnostic_init();D[13]++;D[14]=(u32)root;D[15]=root?W(root,0):0;D[16]=voice?W(voice,12):0;D[31]=root?W(root,12):0;D[25]=voice && memory(W(voice,12))?W((void*)W(voice,12),0):0;D[17]=1;publish();
+ diagnostic_init();D[13]++;D[14]=(u32)root;D[15]=root?W(root,0):0;D[16]=voice?W(voice,12):0;D[31]=root?W(root,12):0;D[25]=voice && memory(W(voice,12))?W((void*)W(voice,12),0):0;D[17]=1; /* perf1: published with the next rendered synth block, not per voice */
  if(!root || W(root,0)!=0x080ac66cu || !voice || !memory(W(voice,12)))return 0;
  init();void *d=(void*)W(voice,12);Slot *s=find(root,d,voice);
- if(!s){if(!kick_selected(root) && !kick_marker(d)){D[17]=2;publish();return 0;}kick_voice(voice,root);s=find(root,d,voice);if(!s){D[17]=3;publish();return 0;}}
- if(s->voice!=(u32)voice){D[17]=4;publish();return 0;}
+ if(!s){if(!kick_selected(root) && !kick_marker(d)){D[17]=2;return 0;}kick_voice(voice,root);s=find(root,d,voice);if(!s){D[17]=3;return 0;}}
+ if(s->voice!=(u32)voice){D[17]=4;return 0;}
  u32 n=FN(0x080a1d60,u32(*)(void*))(output);
  D[20]=n;D[21]=(u32)temp;D[22]=W(temp,0);D[23]=W(temp,8);
- if(!n || n>1024 || W(temp,0)<n || !memory(W(temp,8))){D[17]=5;publish();return 0;}
+ if(!n || n>1024 || W(temp,0)<n || !memory(W(temp,8))){D[17]=5;return 0;}
  /* Mark mono and obtain native writable scratch. Never replace its allocation. */
  float *samples=FN(0x08052340,float*(*)(void*))(temp);
  FN(0x08052f00,void(*)(void*,u32))(temp,n);
@@ -441,7 +467,7 @@ extern "C" __attribute__((used)) int kick_render(void *root,void *voice,void *te
   * that entry, so tick it here (LFO1 routes to Pitch/Level and to synth params). */
  if(memory(W(voice,0x5dc)))FN(0x08064a80,void(*)(void*,u32))((u8*)voice+0x5d8,n);
  /* Same pitch multiplier as the original sample renderer, evaluated per block. */
- u32 pitch_bits=FN(0x080d5880,u32(*)(void*,void*))(root,voice);
+ u32 pitch_bits=FN(OWN_KICK_PITCH,u32(*)(void*,void*))(root,voice);
  union {u32 bits;float value;} pitch={pitch_bits};
  float ratio=pitch.value;if(__builtin_expect(!(ratio>0) || ratio>8,0))ratio=wide_pitch(s,ratio);
  u8 values[7];u32 attack=0;int routes=parameters(root,values,model(s),&attack);Extra ex={0,0};apply(s,values,ratio,voice,routes,&ex);
@@ -462,20 +488,27 @@ extern "C" __attribute__((used)) int kick_render(void *root,void *voice,void *te
 #endif
  if(engine==1&&ex.punch>0)block_peak=render_weight(s,ex,n,samples,velocity,block_peak);
  else {
+ u32 left=s->left,live=left<n?left:n;
+ /* drum-eco: every engine renders its block first; the loop below only shapes it (gain/left kept in registers) */
+ if(engine==3)engine_block(s909(s),snc,samples,live);
+ else if(engine==5)engine_block(hat(s),hc,samples,live);
+ else if(engine==7)engine_block(clap(s),cc,samples,live);
+ else s->kick.ProcessBlock(samples,live,K->random);
+ const float g=engine_gain(engine);
  for(u32 i=0;i<n;i++){
-  float x=s->left?(engine==3?s909(s)->ProcessPrepared(snc):engine==5?hat(s)->ProcessPrepared(hc):engine==7?clap(s)->ProcessPrepared(cc):s->kick.Process())*engine_gain(engine):0;
-  if(!(x==x))x=0;if(x>1)x=1;if(x<-1)x=-1;
-  if(s->left<256)x*=s->left*(1.f/256);
-  samples[i]=x*velocity;union {float f;u32 u;} peak={fabsf(x)};if(peak.u>block_peak)block_peak=peak.u;if(s->left)s->left--;
+  float x=0;
+  if(i<live){x=samples[i]*g;if(!(x==x))x=0;x=__builtin_fminf(__builtin_fmaxf(x,-1.f),1.f);u32 l=left-i;if(l<256)x*=l*(1.f/256);}
+  samples[i]=x*velocity;union {float f;u32 u;} peak={x};peak.u&=0x7fffffffu;if(peak.u>block_peak)block_peak=peak.u;
  }
+ s->left=left-live;
  }
- if(tailed(engine)){render_tail(s,ex,engine,n,samples);*last_velocity(s)=velocity;}
+ if(tailed(engine)){render_tail(s,ex,engine,n,samples);*last_velocity(s,engine)=velocity;}
  if(!drum_sync(engine)){
   auto *t=transition(s);
   for(u32 i=0;i<n&&t->remaining;i++)samples[i]=t->Process(samples[i]);
   t->End(samples,n);
  }
- /* R6.15 (owner, hardware 9 Nov: the Kick still clicks on a retrigger while the
+ /* R6.15 (hardware 9 Nov: the Kick still clicks on a retrigger while the
   * previous hit sounds; same in R6.10 and R6.14). On the real native path the new
   * hit gets ANOTHER voice; the native note-on (mono 08095178, full polyphony
   * 08093A60, also choke/stop/gate-off) fades the OLD voice through its per-voice
@@ -490,6 +523,10 @@ extern "C" __attribute__((used)) int kick_render(void *root,void *voice,void *te
    if(tot>1&&tot<=48000&&rem>=0&&rem<=tot)
     for(u32 i=0;i<n;i++){int r=rem-1-(int)i;float u=r>0?(float)r/(float)(tot-1):0.f;samples[i]*=u*u*(3.f-2.f*u);}}
  }
+ /* perf1 (17 Nov): a synth voice ends once it is inaudible instead of after its fixed 3 s / 8 s: after the
+    first 20 ms, a whole block whose synth output (before velocity) stays below 1e-5 (-100 dB) switches it off.
+    Velocity 0 never ends a voice (its level can still be raised). Metal keeps its own end. */
+ if(!drum_sync(engine)&&s->left&&duration(s)-s->left>960u){float m=0;for(u32 i=0;i<n;i++){float a=fabsf(samples[i]);if(a>m)m=a;}if(!(m>=1e-5f*velocity))s->left=0;} /* velocity 0: threshold 0, never true */
  D[24]=block_peak;
  u32 elapsed=duration(s)-s->left;
  // Keep the native carrier cursor alive while the longer synthesized hat rings.
@@ -532,9 +569,11 @@ static u32 analog_mode(void *root){
  for(u32 i=0;i<128;i++){
   KickKnob *e=&KNOBS->entries[i];u32 seq=e->sequence;
   if(!seq || (seq&1) || e->handle!=handle || MOD_ENGINE(e->reserved)!=ANALOG_ENGINE)continue;
-  u32 sync=e->values[0],glide=e->values[1];__asm__ volatile("dmb" ::: "memory");
+  u32 sync=e->values[0],glide=e->values[1],wt=e->values[2]&3u;__asm__ volatile("dmb" ::: "memory");
   if(seq!=e->sequence)continue;
-  mode=1u|(sync?2u:0u);K->a_glide=glide>100?100:glide;break;
+  /* exp9: mode 1 = an Analog oscillator, 2 = Sync, 4 / 8 = WT1 / WT2 stay
+     native Wavetable (values[2]; 0 = both Analog, every pre-exp9 track). */
+  if(wt!=3u)mode=1u|(sync?2u:0u)|wt<<2;K->a_glide=glide>100?100:glide;break;
  }
  if(!mode)K->a_glide=0;
  K->a_root=(u32)root;K->a_serial=serial;K->a_mode=mode;return mode;
@@ -547,7 +586,7 @@ static u32 analog_mode(void *root){
 extern "C" __attribute__((used)) void kick_analog_enter(void *root,void *voice){
  init();K->a_voice=(u32)voice;K->a_now=root && voice?analog_mode(root):0;
  if(!(K->a_now&1))return;
- bento::AnalogOsc *g=(bento::AnalogOsc*)((u8*)voice+0x7a4+0x10c);
+ bento::AnalogOsc *g=(bento::AnalogOsc*)((u8*)voice+((K->a_now&4u)?0x994:0x7a4)+0x10c); /* exp9: glide in the first Analog oscillator */
  if(g->magic!=ANALOG_OSC_MAGIC){g->magic=ANALOG_OSC_MAGIC;g->phase=0;g->delayed=0;g->note=0xffffffffu;g->glide=0;g->sub_applied=0;}
  u32 note=W((u8*)voice+0x7a4,0x10);
  if(note!=g->note){
@@ -562,13 +601,21 @@ extern "C" __attribute__((used)) void kick_analog_enter(void *root,void *voice){
 }
 extern "C" __attribute__((used)) int kick_analog_osc(void *osc,void *scratch,void *out){
  u8 *voice=(u8*)K->a_voice;u32 mode=K->a_now;
- if(K->magic!=MAGIC || !voice || !(mode&1))return 0;
+ if(K->magic!=MAGIC || !voice)return 0;
  u32 which=(u8*)osc==voice+0x7a4?0:(u8*)osc==voice+0x994?1:2;if(which>1)return 0;
+ if(!(mode&1) || (mode&(4u<<which))){
+  /* exp9: this oscillator plays a wavetable. If it was Analog, give the native
+     kernel area (+10C..+1CC) back zeroed, so the stock render starts from a
+     zero history (as romanjeff/bento_enhanced BE4.40 "forget"). */
+  volatile u32 *area=(volatile u32*)((u8*)osc+0x10c);
+  if(area[0]==ANALOG_OSC_MAGIC)for(u32 i=0;i<0xc0/4;i++)area[i]=0;
+  return 0;
+ }
  u32 n=FN(0x080a1d60,u32(*)(void*))(out);
  float oct=(float)(int)W(osc,0xc)/1000.f/12.f+FLOAT(osc,4);
  oct+=FN(0x0809fd80,float(*)(void*))((u8*)osc+0x70);
  u32 note=W(osc,0x10);oct+=FN(0x0804f680,float(*)(void*))(&note);
- bento::AnalogOsc *glider=(bento::AnalogOsc*)(voice+0x7a4+0x10c);
+ bento::AnalogOsc *glider=(bento::AnalogOsc*)(voice+((mode&4u)?0x994:0x7a4)+0x10c);
  if(glider->magic==ANALOG_OSC_MAGIC)oct+=glider->glide;
  float ratio=FN(0x0804f5e0,float(*)(float))(oct);
  float rate=ratio/23.4375f/FLOAT(osc,0x108);
@@ -583,10 +630,14 @@ extern "C" __attribute__((used)) int kick_analog_osc(void *osc,void *scratch,voi
  {u32 sh=which*8u,v=K->a_pub[1];v=(v&~(255u<<sh))|((u32)position<<sh);v=(v&0xffffu)|((v+0x10000u)&0xffff0000u);
   K->a_pub[0]=W((void*)K->a_root,12);K->a_pub[1]=v;__asm__ volatile("dsb" ::: "memory");W((void*)0xe000ef68u,0)=(u32)&K->a_pub[0];__asm__ volatile("dsb" ::: "memory");}
  bool silent=level==0 && !W(osc,0x104);
- bool master=which==0 && (mode&2);
- /* Glide time 0..100 = 0..about 2 s to 1/1000 of the interval; decay once per block in WT1. */
- if(which==0 && glider->glide!=0 && n<=1024){
-  float seconds=(float)K->a_glide*.02f,coef=seconds>0?powf(.001f,(float)n/(seconds*48000.f)):0.f;
+ /* Sync: WT2 restarts on WT1's wraps when both are Analog (exp9: mixed tracks run free). */
+ bool sync=(mode&(2u|4u|8u))==2u,master=which==0 && sync;
+ /* Glide time 0..100 = 0..about 2 s to 1/1000 of the interval; decay once per
+    block in the first Analog oscillator. n counts the oscillator's own samples:
+    osc+108 is their rate over 48 kHz (2 on the device, 2N frames at 96 kHz;
+    exp9 fix of the double-speed glide, found by romanjeff/bento_enhanced BE4.41 Q0). */
+ if(which==((mode&4u)?1u:0u) && glider->glide!=0 && n<=1024){
+  float seconds=(float)K->a_glide*.02f,coef=seconds>0?powf(.001f,(float)n/(seconds*48000.f*FLOAT(osc,0x108))):0.f;
   glider->glide*=coef;if(glider->glide<.0005f && glider->glide>-.0005f)glider->glide=0;
  }
  if(silent && !master)return 1;
@@ -595,7 +646,11 @@ extern "C" __attribute__((used)) int kick_analog_osc(void *osc,void *scratch,voi
  FN(0x08052f00,void(*)(void*,u32))(scratch,n);
  bento::AnalogOsc *self=(bento::AnalogOsc*)((u8*)osc+0x10c),*slave=(bento::AnalogOsc*)(voice+0x994+0x10c);
  /* A 2048-sample cycle at the native rate, as for a standard wavetable. */
- bento::AnalogKernel::Render(*self,rate*(1.f/2048.f),(float)position*(1.f/255.f),samples,n,which==0?slave->events:0,which==1 && (mode&2)?slave->events:0);
+ /* exp9: chunked events (n = 256 on the device): 0..127 in WT2's array, 128..255 in WT1's own. */
+ for(u32 at=0;at<n;at+=128){
+  unsigned char *ev=at?(at==128?glider->events:0):slave->events; /* glider = WT1's state whenever Sync runs */
+  bento::AnalogKernel::Render(*self,rate*(1.f/2048.f),(unsigned)position,samples+at,n-at<128?n-at:128,master?ev:0,which==1 && sync?ev:0);
+ }
  if(silent)return 1;
  FN(0x08071040,void(*)(void*,float*,u32,u32))((u8*)osc+0xf8,samples,0,n);
  FN(0x080526c0,void(*)(void*,void*))(out,scratch);

@@ -1,4 +1,4 @@
-/* P168 exp8: XY per-track send, M4 side (owner design, 12 Nov 2026). 1.6.8 only.
+/* P168 exp8: XY per-track send, M4 side (design, 12 Nov 2026). 1.6.8 only.
  *
  * This directory is not translated by tools/port/make_tree.py (files directly in a directory named "port" are
  * skipped): every native address here is a 1.6.8 address. The 1.6.1 build compiles an empty unit.
@@ -13,7 +13,7 @@
 #include "../native_ids.h"
 #include "../fx_shared.h"
 #include "../ui_native.h"
-#if BENTO_FW==168
+#if BENTO_FW>=168
 #define XY_WORD W((void*)0x240416acu,0)
 #define XY_BLOCK W((void*)0x240416b0u,0)
 #define XY_PROJECT W((void*)0x240416b4u,0)
@@ -75,7 +75,7 @@ __attribute__((used)) void xy_bar(void *bar,u32 *config){
 }
 /* XY view child-event handler (vtable 081A0AA8 slot 12, native 08149508): our encoder's CF stays here. */
 __attribute__((used)) int xy_receive(void *view,void *event){
- if(event&&H(event,0)==0xcf&&W(event,8)==XY_KEY){
+ if(event&&H(event,0)==EV171(0xcf)&&W(event,8)==XY_KEY){
   u32 v=xy_state();store(W(event,12)?v&~XY_RETURNS_OFF:v|XY_RETURNS_OFF,XY_TOUCHED);
   NFN(0x0814979c,void(*)(void*))(view);return 1;
  }

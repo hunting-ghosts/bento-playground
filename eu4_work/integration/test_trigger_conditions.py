@@ -1,4 +1,4 @@
-"""R6.17 trigger conditions 1ST, !1ST, PRE, !PRE (owner) on the built image.
+"""R6.17 trigger conditions 1ST, !1ST, PRE, !PRE on the built image.
 
 Codes appended to the condition list: 135 1ST, 136 !1ST, 137 PRE, 138 !PRE
 (0 Always, 1..99 %, 100..134 A:B unchanged). They gate a note's locks (EU7
@@ -48,7 +48,7 @@ class TriggerConditions(unittest.TestCase):
         self.assertEqual(p.call(UU['locks_ratchet_pack'], 4, 0, 0, 139), 0xffffffff)
         t = 0x081b6000 - 0x08040000; ptr = struct.unpack_from("<139I", IMAGE, t)
         text = lambda a: IMAGE[a - 0x08040000:IMAGE.index(b"\0", a - 0x08040000)].decode()
-        # P168 exp5 (owner, 12 Nov): picker order. Offered: 0..98 %, Always, A:B up to 4:4, 1ST..!PRE (113);
+        # P168 exp5 (12 Nov): picker order. Offered: 0..98 %, Always, A:B up to 4:4, 1ST..!PRE (113);
         # older A:B 1:5..8:8 follow (shown for saved values, never offered). Stored codes unchanged.
         self.assertEqual([text(ptr[i]) for i in (99, 100, 108, 109, 110, 111, 112, 113, 138)],
                          ["Always", "1:2", "4:4", "1ST", "!1ST", "PRE", "!PRE", "1:5", "8:8"])
@@ -93,7 +93,7 @@ class TriggerConditions(unittest.TestCase):
                 self.assertEqual(p.u.mem_read(sp + 0x31, 1)[0], want, (raw, target))
 
     def test_exp5_the_notes_own_condition_plays_1st_and_not_1st(self):
-        # owner: 1ST/!1ST/PRE/!PRE "especially on the note itself" (the note's condition byte, native note path)
+        # 1ST/!1ST/PRE/!PRE on the note itself too (the note's condition byte, native note path)
         for loop in range(4):
             for c, want in ((FIRST, loop == 0), (NOT_FIRST, loop != 0)):
                 with self.subTest(loop=loop, cond=c):

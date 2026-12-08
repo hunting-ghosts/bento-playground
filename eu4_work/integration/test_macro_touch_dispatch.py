@@ -32,7 +32,7 @@ class NativeTouchTests(unittest.TestCase):
   self.finger(p,x,y,True);self.finger(p,x,y,False);p.later(150)
   self.finger(p,x,y,True);self.finger(p,x,y,False);p.settle_tap()
 
- # W14 HW4 (owner, 29 Oct): one tap selects and toggles map mode; a double tap
+ # W14 HW4 (29 Oct): one tap selects and toggles map mode; a double tap
  # clears that macro's mappings and disarms.
  def test_native_dispatcher_single_tap_arms_and_disarms_double_tap_clears(self):
   p=self.fixture();p.perform()
@@ -101,7 +101,7 @@ class NativeTouchTests(unittest.TestCase):
   self.finger(p,x,440,True);self.finger(p,x,440,False)
   self.assertEqual(p.readout(),'+ Resonance')
   p.later(3000)
-  self.assertEqual(p.readout(),'MAP M1 1/3')
+  self.assertEqual(p.readout(),'Map M1 1/3')
   self.finger(p,x,440,True);self.finger(p,x,440,False)
   self.assertEqual(p.readout(),'= Resonance')
   p.later(150)

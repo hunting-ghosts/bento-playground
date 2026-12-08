@@ -24,6 +24,10 @@ F_OPEN, F_WRITE, F_CLOSE = 0x08120148, 0x08120604, 0x08120974
 WRITER, READER = 0x08130958, 0x08130a18
 SITES = [(0x0813044c, WRITER), (0x08130522, READER), (0x08130774, READER)]
 STOP = 0x081ff000
+import sys as _s;_s.path.insert(0, str(R)); import native_ids as N
+# run 22 (15 Nov): one file for testers on 1.6.8
+LOG = '\\BENTO_DIAG.log' if N.BENTO_FW >= 168 else '\\BENTO_CRASHES.log'
+DBOX = 0x24048828
 GPR = [UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R4, UC_ARM_REG_R5,
        UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R8, UC_ARM_REG_R9, UC_ARM_REG_R10, UC_ARM_REG_R11,
        UC_ARM_REG_R12]
@@ -98,6 +102,9 @@ class Device:
 
     def card(self, site=0):
         at, orig = SITES[site]
+        # exp26: the extension loader's state word as after a normal boot (noted), so bb_card's ext_late adds no
+        # "ext: not reached" line here (test_ext.py covers that line on the whole device)
+        self.w(0x24048a5c, self.r(0x24048a5c) | 0x10000)
         regs = {i: 0x2000 + i for i in range(13)}
         self.run(at, at + 4, regs)
         assert self.u.reg_read(UC_ARM_REG_R0) == 0x55, 'stock result returned unchanged'
@@ -121,7 +128,7 @@ class BlackBox(unittest.TestCase):
     def test_boot_line_format_and_generation(self):
         d = Device(); d.boot(); d.card()
         opens = [c for c in d.calls if c[0] == 'open']
-        self.assertEqual(opens, [('open', FIL, '\\BENTO_CRASHES.log', 0x32)])
+        self.assertEqual(opens, [('open', FIL, LOG, 0x32)])
         self.assertEqual(d.calls[-1], ('close', FIL))
         self.assertEqual(d.lines(), ['boot gen=1 fw=%s rtc=261110-142233 ms=8123 count=0 state=fresh' % label()])
         d.file = b''; d.boot(); d.boot(); d.card()   # a boot without card access leaves a gap
@@ -152,6 +159,20 @@ class BlackBox(unittest.TestCase):
         d.file = b''; d.boot(); d.card()
         self.assertEqual(len(d.lines()), 1, 'the logged record is not repeated')
 
+    @unittest.skipUnless(N.BENTO_FW >= 168, '1.6.8 build')
+    def test_run22_crash_line_names_the_last_cpu_log_window(self):
+        d = Device(); d.boot(); d.card()
+        # the reset-surviving window of port/diag_ui.c: magic (+ bit 0 = CPU Log On; Off here, so no summary line),
+        # min | avg << 8 | max << 16 | samples << 24, its end (ms since boot), its boot generation
+        for i, v in enumerate([0x43505500, 12 | 25 << 8 | 61 << 16 | 10 << 24, 45678, 1]): d.w(DBOX + 4 * i, v)
+        d.bkp({24: 1, 25: 3, 27: 1, 12: int('08123456', 16), 31: int('08123456', 16)}); d.boot(); d.file = b''; d.card()
+        crash, cpu, boot = d.lines()
+        self.assertTrue(crash.startswith('crash gen=2 count=1 cause=00000003') and crash.endswith(',08123456'), crash)
+        self.assertEqual(cpu, 'crash_cpu gen=1 last_cpu=12/25/61 ms=45678')   # the window's own boot generation
+        self.assertTrue(boot.startswith('boot gen=2 '))
+        d.w(DBOX + 4, 0); d.bkp({24: 2}); d.file = b''; d.card(2)   # no finished window: the crash line alone
+        self.assertEqual(len(d.lines()), 1); self.assertTrue(d.lines()[0].startswith('crash gen=2 count=2 '))
+
     def test_no_record_on_fresh_state(self):
         d = Device(); d.boot(); d.card()
         self.assertEqual(len(d.lines()), 1)
@@ -167,7 +188,7 @@ class BlackBox(unittest.TestCase):
         d.file = b''; d.card(); self.assertEqual(d.file, b'')
 
     def test_native_watchdog_record_shows_the_interrupted_pc_and_which_thread_timed_out(self):
-        # P168 exp3. Owner's log: every "crash" line said pc=08056f4c lr=100451bc, on two firmware versions.
+        # P168 exp3. Maintainer's log: every "crash" line said pc=08056f4c lr=100451bc, on two firmware versions.
         # Those lines are cause 5 = the native M4 watchdog recorder (08107AE8, entered from the WWDG vector),
         # which stores only the interrupted pc ([31]) and a few words; [12]/[11] stay from an older fault.
         # The record is produced here by that native recorder itself, on top of an older fault record.
@@ -216,7 +237,8 @@ class BlackBox(unittest.TestCase):
         # P168 exp7: 24048A40..24048A5F is the card request box of kick_ui.c (CardBox); bb_boot clears it at every
         # startup. The T2 counters from 24048A60 on stay untouched.
         self.assertTrue(all(0x10 <= i < 0x260 for i in changed), [hex(0x24048800 + i) for i in changed[:4]])
-        self.assertEqual(after[0x240:0x260], bytes(0x20))
+        self.assertEqual(after[0x240:0x25c], bytes(0x1c))
+        self.assertEqual(struct.unpack_from('<I', after, 0x25c)[0] & ~0x10000, 0)  # exp26: ext state word, only its 'noted' bit (card())
 
 
 if __name__ == '__main__':

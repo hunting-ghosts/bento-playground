@@ -16,6 +16,13 @@ class Device(Piano):
   self.u.hook_add(UC_HOOK_CODE,self.nav,begin=0x081420ec,end=0x081420ec)
   self.u.hook_add(UC_HOOK_CODE,self.bubble,begin=0x0816fc34,end=0x0816fc34)
   self.editor=N.SDRAM_TOP+0x300000;self.u.mem_map(self.editor,0x20000)
+  # exp23: new chords are Diatonic, so every chord asks the model for the project key and scale: a C major project by
+  # default (project handle 5C, root 3 = C with index 0 = A, scale 1); Tests.project_scale adds its own hooks later.
+  def handle(u,a,n,d):self.w(u.reg_read(UC_ARM_REG_R1),0x5c);self.ret(1)
+  def prop(u,a,n,d):
+   key=u.reg_read(UC_ARM_REG_R2)
+   if key in (0x8d,0x8e) and self.r(u.reg_read(UC_ARM_REG_R1))==0x5c:self.w(u.reg_read(UC_ARM_REG_R3),3 if key==0x8e else 1);self.ret(1)
+  self.u.hook_add(UC_HOOK_CODE,handle,begin=0x08133e54,end=0x08133e54);self.u.hook_add(UC_HOOK_CODE,prop,begin=0x08133614,end=0x08133614)
  def nav(self,u,a,n,d):self.navlog.append(u.reg_read(UC_ARM_REG_R1));self.ret()
  def bubble(self,u,a,n,d):
   e=u.reg_read(UC_ARM_REG_R1);code=self.r(e)&65535
@@ -38,7 +45,7 @@ class Device(Piano):
   header_fixture.Tests().native_header(self,out);return out
 ED=N.CHORD_EDITOR
 def editor(test):
- """exp8 (owner, 13 Nov): 1.6.8 builds switch the chord progression editor off (build switch BENTO_NO_CHORD_EDITOR,
+ """exp8 (13 Nov): 1.6.8 builds switch the chord progression editor off (build switch BENTO_NO_CHORD_EDITOR,
  source kept). A test of the editor itself runs as written where the editor is built in (1.6.1); on a switched-off
  build it asserts the switched-off state through the same entry points instead (assert_editor_switched_off)."""
  if ED:return test
@@ -107,7 +114,7 @@ class Tests(unittest.TestCase):
   self.double(p);self.assertEqual(p.events().__len__(),3);self.piano(p,0xcf,KEYS[6],90) # velocity edit rewrites same chord
   self.assertEqual(len(p.events()),3);self.assertEqual({struct.unpack_from('<H',e,18)[0] for e in p.events()},{90})
  def test_arrows_outside_live_chord_mode_step_notes_not_sequences(self):
-  # P17 (owner on P16): Left/Right go to the next note in every piano view; the
+  # P17 (on P16): Left/Right go to the next note in every piano view; the
   # native next-sequence call (0815B3EC) is no longer reached from the piano roll.
   seen=[];p=Device();p.u.hook_add(UC_HOOK_CODE,lambda u,a,n,d:seen.append(u.reg_read(UC_ARM_REG_R1)),begin=0x0815b3ec,end=0x0815b3ec)
   e=0x2002e000;p.u.mem_write(e,struct.pack('<5I',0xae,0,9,0,0));p.call(0x0815b548,p.view,e);self.assertEqual(seen,[])
@@ -143,7 +150,7 @@ class Tests(unittest.TestCase):
  @editor
  def test_live_mode_publishes_chord_shape_and_exit_withdraws_it(self):
   p=Device();self.double(p);serial,active,shapes=self.mail(p)
-  self.assertEqual((serial%2,active),(0,1));self.assertEqual(shapes,[[0,4,7]]*12)
+  self.assertEqual((serial%2,active),(0,1));M,m,dim=[0,4,7],[0,3,7],[0,3,6];self.assertEqual(shapes,[M,M,m,m,m,M,M,M,M,m,m,dim]) # exp23: new chords are Diatonic (C major project): the shape follows the scale degree
   self.piano(p,0xcf,KEYS[0],7);self.assertEqual(self.mail(p)[2],[[0,3,7,10]]*12) # Min7 follows the encoder
   self.double(p);serial,active,_=self.mail(p);self.assertEqual((serial%2,active),(0,0))
  # P5: one chord per track, shared with the performance page.
@@ -176,7 +183,7 @@ class Tests(unittest.TestCase):
   self.double(p);self.pad(p,0,60);self.assertEqual(self.notes(p),[(0,60),(0,64),(0,67)])
  @editor
  def test_r67_pads_in_the_seq_view_leave_the_hidden_chord_alone(self):
-  # R6.7 (owner): in the Seq view (chord layer hidden) a pad press selected the first chord again.
+  # R6.7: in the Seq view (chord layer hidden) a pad press selected the first chord again.
   p=Device();self.double(p);self.piano(p,0xcf,KEYS[0],0);before=self.notes(p)
   value=0x20016000;p.call(UU['chord_get'],p.model,0,KEYS[10],value);root=p.r(value)
   p.call(UU['chord_view_set'],0)
@@ -238,17 +245,20 @@ class Tests(unittest.TestCase):
   self.assertEqual(self.rhythm(p),1);self.piano(p,0xcf,KEYS[0],7) # encoders now edit the touched chord
   self.assertEqual(len([e for e in p.events() if struct.unpack_from('<I',e,4)[0]<3840]),8)
  # CH8 Bars encoder (key 177): clip length in bars through native Step Count (62).
- def steplen(self,p,index):
-  # Fixture: the sequence's Step Len property (60) as the native header reads it.
+ def steplen(self,p,index,snap=None):
+  # Fixture: the sequence's Step Len property (60) as the native header reads it (exp33: and Snap Mode 61 when given).
   def prop(u,a,n,d):
    if u.reg_read(UC_ARM_REG_R2)==0x60:p.w(u.reg_read(UC_ARM_REG_R3),index);p.ret(1)
+   elif snap is not None and u.reg_read(UC_ARM_REG_R2)==0x61:p.w(u.reg_read(UC_ARM_REG_R3),snap);p.ret(1)
   p.u.hook_add(UC_HOOK_CODE,prop,begin=0x0812dca2,end=0x0812dca2)
  def sent(self,p):
   log=[];p.u.hook_add(UC_HOOK_CODE,lambda u,a,n,d:log.append(tuple(p.r(u.reg_read(UC_ARM_REG_R1)+o) for o in (0,8,12))),begin=0x0815a598,end=0x0815a598);return log
  def test_bars_encoder_right_of_step_count_in_sequence_tab(self):
-  # P10 (owner: "set to one bar it's actually four bars"): stored Step Len 10 = 1/16
+  # P10: stored Step Len 10 = 1/16
   # (the firmware's own names for descriptor 60), so a bar is 16 steps; whole bars.
-  p=Device();v=p.view;self.steplen(p,10);p.u.mem_write(v+0x125dac,b'\x01');p.call(0x081599bc,v)
+  # exp33 (item 16): Snap Mode On (+11CD10 = 1, the stock default) counts a step as the Step Len (stock 1.6.8 draws 16 steps
+  # at 1/16 as one bar); Snap Mode Off as 960 (a quarter)
+  p=Device();v=p.view;self.steplen(p,10,snap=1);p.u.mem_write(v+0x125dac,b'\x01');p.call(0x081599bc,v)
   self.assertEqual(self.pianokeys(p)[4],N.NKEY(0x177));self.assertEqual(p.r(v+0x11bcd0+16),1) # 1 bar, after Open
   log=self.sent(p);self.piano(p,0xcf,N.NKEY(0x177),0);self.assertIn((0xcf,0x62,0),log)
   log=self.sent(p);self.piano(p,0xcf,N.NKEY(0x177),1);self.assertIn((0xcf,0x62,16),log) # 1 bar = 16 sixteenths
@@ -260,15 +270,17 @@ class Tests(unittest.TestCase):
   self.assertEqual(names[3],'1 bar');self.assertEqual(names[6],'1/4');self.assertEqual(names[10],'1/16')
  def test_bars_shows_plus_or_minus_when_not_exact(self):
   p=Device();v=p.view;txt=lambda:p.text(p.call(UU['bars_text'],v))
-  p.w(v+0x11cd14,10);p.w(v+0x11cd18,16);self.assertEqual(txt(),'1')
+  p.w(v+0x11cd10,1);p.w(v+0x11cd14,10);p.w(v+0x11cd18,16);self.assertEqual(txt(),'1')
   p.w(v+0x11cd18,20);self.assertEqual(txt(),'1+');p.w(v+0x11cd18,48);self.assertEqual(txt(),'3');p.w(v+0x11cd18,8);self.assertEqual(txt(),'1-')
- def test_bars_in_native_unscaled_length_mode_are_four_quarters(self):
-  p=Device();v=p.view;p.w(v+0x11cd10,1);p.w(v+0x11cd14,10);p.w(v+0x11cd18,16)
-  self.assertEqual(p.text(p.call(UU['bars_text'],v)),'4')
-  log=self.sent(p);self.piano(p,0xcf,N.NKEY(0x177),1);self.assertIn((0xcf,0x62,4),log)
+ def test_bars_in_snap_mode_off_count_the_step_len(self):
+  # exp34 (item 2): Snap Mode Off counts a step as the Step Len too (stock draws Step Count columns of one Step
+  # Len and the audio core loops Step Count x Step Len in both modes): 16 steps of 1/16 = 1 bar
+  p=Device();v=p.view;p.w(v+0x11cd10,0);p.w(v+0x11cd14,10);p.w(v+0x11cd18,16)
+  self.assertEqual(p.text(p.call(UU['bars_text'],v)),'1')
+  log=self.sent(p);self.piano(p,0xcf,N.NKEY(0x177),1);self.assertIn((0xcf,0x62,16),log)
  @editor
  def test_chord_encoder_8_is_bars(self):
-  p=Device();v=p.view;self.steplen(p,10);self.double(p);self.assertEqual(self.pianokeys(p)[7],N.NKEY(0x177))
+  p=Device();v=p.view;self.steplen(p,10,snap=1);self.double(p);self.assertEqual(self.pianokeys(p)[7],N.NKEY(0x177))
   log=self.sent(p);self.piano(p,0xcf,N.NKEY(0x177),1);self.assertIn((0xcf,0x62,32),log) # 2 bars
  # CH8 live overlay: the played chord's name while a pad is held.
  def dev(self,p):return p.r(0x24048000+1128)
@@ -293,7 +305,7 @@ class Tests(unittest.TestCase):
  def tick(self,p,ms):p.w(0x3001fe2c,ms);p.call(UU['chord_track_tick'])
  @editor
  def test_chord_pads_only_while_the_chord_view_is_shown(self):
-  # R6.4 (owner): chord pads only in the Chord view; elsewhere native single notes.
+  # R6.4: chord pads only in the Chord view; elsewhere native single notes.
   p=Device();self.double(p);mail=lambda:p.r(p.r(0x24041fc0+4)+44576+4)
   self.tick(p,5);self.assertEqual(mail(),1) # Chord view: chord pads
   owner=p.owner;p.owner=owner+1;self.tick(p,20);self.assertEqual(mail(),0) # other track selected: off
@@ -321,7 +333,7 @@ class Tests(unittest.TestCase):
   p=Device();self.double(p);out=p.toolbar();c=out+N.HDR(0x74)+3*48 # R6: Steps, Piano, Auto, Chord, Euclid, Select
   self.assertEqual(p.text(c),'Chord');self.assertEqual(p.u.mem_read(c+0x21,1)[0],1)
  def test_seq_switches_views_in_place_and_never_opens_the_chord_editor(self):
-  # R6 (owner spec): on the melodic SEQ page SEQ cycles views without navigating.
+  # R6 (spec): on the melodic SEQ page SEQ cycles views without navigating.
   p=Device();self.assertEqual(self.seq(p,0xaf,1000),1);self.assertEqual(self.seq(p,0xb0,1080),1);self.assertFalse(p.navlog)
   self.assertEqual(p.call(UU['chord_view_visible']),0)
  def test_piano_header_no_longer_carries_chord(self):
@@ -350,7 +362,7 @@ class Tests(unittest.TestCase):
   self.assertEqual(sorted({struct.unpack_from('<I',e,4)[0] for e in p.events()}),[0,3840,7680])
  @editor
  def test_minor_preset_adopts_minor_and_explicit_quality_survives_key_changes(self):
-  p=Device();p.open_editor();p.edit(8,1);p.edit(9,6);self.assertEqual(p.value(12),1);self.assertEqual(p.value(0),1)
+  p=Device();p.open_editor();p.edit(8,1);p.edit(9,6);self.assertEqual(p.value(12),1);self.assertEqual(p.value(0),15) # exp23: the type stays Diatonic (which gives minor in the minor key); before: Minor
   p.edit(0,6);p.edit(11,2);self.assertEqual(p.value(0),6);p.edit(13,3);self.assertEqual(p.value(0),6)
  @editor
  def test_outside_clip_edit_is_atomic_and_reports_error_without_silent_replacement(self):
@@ -365,11 +377,11 @@ class Tests(unittest.TestCase):
   for i in range(6):p.w(out+N.HDR(0x74)+i*48+44,N.NUI(0x1032)+i)
   before=bytes(p.u.mem_read(out,N.HDR_SIZE));self.assertEqual(p.call(UU['chord_toolbar'],p.model,out,0),0);self.assertEqual(bytes(p.u.mem_read(out,N.HDR_SIZE)),before)
   p.open_editor();p.call(UU['chord_nav'],p.model,2);self.assertEqual(p.call(UU['chord_event'],p.editor,0x2002e000),0)
- # P24 (owner answers on P23): Position "start / end", Length, ripple, Clear.
+ # P24 (on P23): Position "start / end", Length, ripple, Clear.
  def full(self,p):return sorted((struct.unpack_from('<I',e,4)[0],struct.unpack_from('<I',e,8)[0],struct.unpack_from('<H',e,16)[0]) for e in p.events())
  @editor
  def test_changing_a_chord_keeps_its_length(self):
-  p=Device();self.double(p);self.piano(p,0xcf,KEYS[0],0);self.piano(p,0xcf,KEYS[5],2) # Length 2 beats
+  p=Device();self.double(p);self.piano(p,0xcf,KEYS[0],0);self.piano(p,0xcf,KEYS[5],8) # Length 8 sixteenths (exp25: Length counts sixteenths)
   self.assertEqual({n[1] for n in self.full(p)},{7680})
   self.pad(p,3,62);self.assertEqual({n[1] for n in self.full(p)},{7680});self.piano(p,0xcf,KEYS[0],1);self.assertEqual({n[1] for n in self.full(p)},{7680})
  @editor
@@ -382,14 +394,27 @@ class Tests(unittest.TestCase):
   p=Device();self.double(p);self.piano(p,0xcf,KEYS[0],0);p.w(0x24048d68,1);self.piano(p,0xcf,KEYS[4],1);p.w(0x24048d68,0)
   self.assertEqual({(n[0],n[1]) for n in self.full(p)},{(3840,3840)})
  @editor
- def test_longer_chord_pushes_later_chords_back_keeping_their_ids(self):
+ def test_length_in_sixteenths_the_next_chord_gives_way_and_takes_the_time_back(self):
+  """exp25 item 9: encoder 6 = the chord's length in sixteenths; the clip keeps its length: a longer chord
+  makes the next one start later (its end stays, at least a sixteenth stays), a shorter one gives it the time."""
   p=Device();self.double(p);self.piano(p,0xcf,KEYS[0],0);self.arrow(p,9);self.piano(p,0xcf,KEYS[0],1) # chord 2 at beat 2
   ids={struct.unpack_from('<I',e,12)[0] for e in p.events() if struct.unpack_from('<I',e,4)[0]==3840}
-  self.arrow(p,0);before=sorted(p.events());self.piano(p,0xcf,KEYS[5],3)
-  self.assertEqual(sorted(p.undo[-1][0]),before) # the (single-level) Undo snapshot is the clip before the whole change
-  later={struct.unpack_from('<I',e,12)[0] for e in p.events() if struct.unpack_from('<I',e,4)[0]==11520}
-  self.assertEqual(later,ids);self.assertEqual({n[1] for n in self.full(p) if n[0]==0},{11520})
-  self.piano(p,0xcf,KEYS[5],1);self.assertEqual(sorted({n[0] for n in self.full(p)}),[0,3840]) # shorter pulls them forward again
+  self.arrow(p,0);before=sorted(p.events());self.assertEqual(p.call(UU['chord_get'],p.model,0,KEYS[5],0x20016100),1);self.assertEqual(p.r(0x20016100),4)
+  r=p.r(0x30031484);names=p.r(r+KEYS[5]*32+8);self.assertEqual([p.text(p.r(names+4*i)) for i in (1,3,4,6,8,16)],['1/16','3/16','1 beat','6/16','2 beats','1 bar'])
+  def spans():return sorted({(n[0],n[1]) for n in self.full(p)})
+  self.piano(p,0xcf,KEYS[5],6)
+  self.assertEqual(sorted(p.undo[-1][0]),before) # one Undo step: the clip before the whole change
+  self.assertEqual(spans(),[(0,5760),(5760,1920)])
+  self.assertEqual({struct.unpack_from('<I',e,12)[0] for e in p.events() if struct.unpack_from('<I',e,4)[0]==5760},ids) # same notes
+  self.piano(p,0xcf,KEYS[5],12);self.assertEqual(spans(),[(0,6720),(6720,960)]) # the next chord keeps one sixteenth
+  self.piano(p,0xcf,KEYS[5],2);self.assertEqual(spans(),[(0,1920),(1920,5760)]) # shorter: the next chord takes the time
+  self.assertEqual({struct.unpack_from('<I',e,12)[0] for e in p.events() if struct.unpack_from('<I',e,4)[0]==1920},ids)
+  self.assertEqual(p.call(UU['chord_get'],p.model,0,KEYS[5],0x20016100),1);self.assertEqual(p.r(0x20016100),2)
+  self.piano(p,0xcf,KEYS[5],0);self.assertEqual(spans(),[(0,960),(960,6720)]) # at least one sixteenth
+ @editor
+ def test_length_of_the_last_chord_stops_at_the_clip_end(self):
+  p=Device();self.double(p);self.piano(p,0xcf,KEYS[0],0);clip=p.r(p.view+0x11cd18)*960
+  self.piano(p,0xcf,KEYS[5],clip//960+8);self.assertEqual({(n[0],n[1]) for n in self.full(p)},{(0,clip)})
  @editor
  def test_clear_deletes_the_whole_selected_chord_only(self):
   p=Device();self.double(p);self.piano(p,0xcf,KEYS[3],3);self.piano(p,0xcf,KEYS[0],0) # 4 rhythm hits

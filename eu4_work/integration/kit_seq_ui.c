@@ -51,7 +51,7 @@ static KIT_CONTEXT void refresh(KitSeq *s){
  ui_commit();
  NFN(0x081257f0,void(*)(void*))((u8*)MODEL+NOFF_MODEL_PADS);
 }
-static KIT_CONTEXT void remember(KitSeq *s){
+static void remember(KitSeq *s){ /* exp19: out of the full .kitcontext cave (the outliner's choices moved; 31 B over) */
  u32 i;for(i=0;i<32;i++)if(s->pages[i].owner==s->owner&&s->pages[i].seq==s->seq&&s->pages[i].pad==s->pad)break;
  if(i==32)i=s->next++&31u;s->pages[i]=(Page){s->owner,s->seq,s->pad,s->page};
 }
@@ -102,7 +102,7 @@ static STEP_DRAW int strip_visible(KitSeq *s){
  for(u32 i=0;i<16;i++)if((s->held&(1u<<i))&&NOW-s->stamp[i]>=1000u)return 1;
  return 0;
 }
-static KIT_CONTEXT int slot_index(KitSeq *s,void *slot){
+static int slot_index(KitSeq *s,void *slot){ /* exp19: out of .kitcontext too */
  if(!editor(s)||!slot)return -1;
  for(u32 row=0;row<3;row++)for(u32 i=0;i<8;i++)
   if(slot==(u8*)s->view+0x70+row*0x23f8+i*0x468&&!B(slot,0x30)&&!B((u8*)s->view+0x38+row*0x23f8,0x30))return (int)(row*8+i);
@@ -181,7 +181,7 @@ static KIT_CONTEXT void toggle(KitSeq *s,u32 local){
  NFN(0x0810d16c,void(*)(void*))(temp);NFN(0x0810d176,void(*)(void*,void*))(temp,e);
  NFN(0x08136544,void(*)(void*,void*,void*))(MODEL,&s->seq,temp);W(MODEL,NOFF_MODEL_CHANGED)=1;
  if(!live_manual_steps(s->owner,s->seq,s->pad,1))message(s,4);
- u32 event[5]={0xc7,s->seq,0,0,0};NFN(0x08173272,void(*)(void*,void*))((u8*)MODEL+0x160,event);
+ u32 event[5]={NEV(0xc7),s->seq,0,0,0};NFN(0x08173272,void(*)(void*,void*))((u8*)MODEL+0x160,event);
 }
 #define SEQ_TAP_MS 500u
 #define SEQ_BOUNCE_MS 40u
@@ -208,7 +208,7 @@ static KIT_INPUT void holds_changed(KitSeq *s,u32 before){
  if(!s->held)s->focus=0;s->targets[0]=s->targets[1]=s->focus_touch=0;
  extern void drum_panel_cancel_touch(void);drum_panel_cancel_touch();
 }
-/* R6.2 (owner spec): on the one-shot SEQ page the M7 Kit/Seq gate owns the
+/* R6.2 (spec): on the one-shot SEQ page the M7 Kit/Seq gate owns the
    pads. Pads mode: a press selects that sound silently. Seq mode: the pads are
    16 steps of the selected sound (tap adds/removes), Left/Right page by 16. */
 static __attribute__((noinline,section(".text.r62"))) void *seq_view(KitSeq *s){
@@ -219,7 +219,7 @@ static __attribute__((noinline,section(".text.r62"))) void *seq_view(KitSeq *s){
  return v;
 }
 static __attribute__((noinline,section(".text.r62"))) int seq_view_mode(KitSeq *s){return (s->tracks&track_bit())&&seq_view(s);}
-/* R6.3 (owner): one shared selected sound. The track's selected pad is
+/* R6.3: one shared selected sound. The track's selected pad is
  * native track property 0x74 (INST and the pad selector follow it). */
 static __attribute__((noinline,section(".text.r62"))) void pads_select(void *v,u32 pad){
  u32 t=0;if(ui_owner(&t)&&t){ui_post((u32)(0xcf),(u32)(t),(u32)(0x74),(u32)(pad));}
@@ -236,16 +236,30 @@ static __attribute__((noinline,section(".text.r62"))) int pads_lights(KitSeq *s,
    u32 n=99;ui_get(&cell,0x73,&n);if(n<16)m|=1u<<n;}
   s->sounds=m;s->sounds_track=t;s->sounds_tick=W((void*)0x3001fe2cu,0);
  }
- /* R6.4 (owner): only the track's own native colours (08140F50 dim, 08140EF0
+ /* R6.4: only the track's own native colours (08140F50 dim, 08140EF0
     bright); sounds dim, the selected sound bright. */
  u32 index=NFN(0x0812dc74,u32(*)(void*,u32))((u8*)MODEL+4,0x131),dim=NFN(0x08140f50,u32(*)(u32))(index),bright=NFN(0x08140ef0,u32(*)(u32))(index),sel=16;
  if(v)sel=W(v,0x11400);else ui_get(&t,0x74,&sel); /* R6.5: page 17 (Auto) has no step view: the track's selected pad */
  for(u32 i=0;i<64;i++)W(pads,i*4)=0;
- /* R6.5 (owner: selected showed white): selected = the dim track colour 1.5x
+ /* R6.5 (selected showed white): selected = the dim track colour 1.5x
     per channel, just a bit more intense. */
- u32 more=0;for(u32 k=0;k<24;k+=8){u32 v=(dim>>k&255u)*2u; /* R6.6: x2 (x1.5 barely visible) */more|=(v>255u?255u:v)<<k;}(void)bright;
+ u32 more=bright; /* exp19: the selected sound = the track's bright pad colour; dim x2 landed on other LED steps (another hue), see tools/playground_palette.py */
  for(u32 i=0;i<16;i++){u32 c=i==sel?more:(s->sounds>>i&1u)?dim:0;W(pads,i*16)=c;W(pads,i*16+4)=c;W(pads,i*16+8)=c;}
  return 1;
+}
+/* exp23 (23 Nov).
+    Off the one-shot page the native pad binding
+   (1.6.8 0813A880) gives every pad three colours: A idle, B = the track's bright colour (08140EF0), C = the constant
+   0x64FFFF from 08140FB4, and the selected pad (flag +13) shows C - the white. That constant is also the third colour of
+   pitched tracks and of the Launch / Scene pads (nine native callers), so the function itself stays as it is: only
+   while the selected track is a one-shot kit (type 14), outside Launch, Scene, Song and the Mixer, a pad record whose
+   B is this track's bright colour and whose C is that constant gets C = B. Called before every native pad flush. */
+void kit_pad_selected(void *pads){
+ u32 page=B(MODEL,0x12c);if(page==0x1e||page==0x20||page==0x21||page==0x1f)return;
+ u32 o=0;if(!ui_owner(&o)||!o||ui_type(&o)!=14)return;
+ u32 index=NFN(0x0812dc74,u32(*)(void*,u32))((u8*)MODEL+4,0x131);if(index>7)return;
+ u32 bright=NFN(0x08140ef0,u32(*)(u32))(index);
+ for(u32 i=0;i<16;i++)if(W(pads,i*16+8)==0x64ffffu&&W(pads,i*16+4)==bright)W(pads,i*16+8)=bright;
 }
 static __attribute__((noinline)) int seq_page(u32 code,u32 index,const u32 *record){
  KitSeq *s=state(B(MODEL,0x12c)==0x27);if(!s)return 0;
@@ -256,14 +270,14 @@ static __attribute__((noinline)) int seq_page(u32 code,u32 index,const u32 *reco
  if(code==0xfe&&record&&record[2]==KIT_SEQ_CONTEXT){
   if(record[0]==0xfe&&record[1]==0x314d5442u&&index<16&&record[3]==index&&record[5]==(0x31525400u|s->epoch)&&record[4]==12){
    if(!seq)pads_select(v,index);
-   /* R6.4 (owner): tap toggles on release; a hold opens the step (below). */
+   /* R6.4: tap toggles on release; a hold opens the step (below). */
    else if(s->page+index<s->length){s->sq_down=1+index;s->sq_tick=NOW;s->sq_hold=0;}
   }
   else if(seq&&record[0]==0xfe&&record[1]==0x314d5442u&&index<16&&record[3]==index&&record[4]==13&&s->sq_down==1+index){
    s->sq_down=0;if(!s->sq_hold&&s->page+index<s->length){toggle(s,index);NFN(0x0815c27c,void(*)(void*))(v);}
-   /* R6.7b (owner: R6.4 + releasing deselects): a held step ends like the native
+   /* R6.7b (R6.4 + releasing deselects): a held step ends like the native
     * >=1 s release: its press slot (view+11420, index step+11404-113F4) cleared, no toggle. */
-   /* R6.8b (owner: still held after release, pad lit, frame, encoders, next tap
+   /* R6.8b (still held after release, pad lit, frame, encoders, next tap
     * edits it): any set press slot keeps the step held (081B6840), so the
     * release clears all 32; the SEQ page holds one step at a time. */
    else if(s->sq_hold){for(u32 j=0;j<32;j++)W(v,0x11420+j*4)=0;NFN(0x0815c27c,void(*)(void*))(v);}
@@ -279,7 +293,7 @@ static __attribute__((noinline)) int seq_page(u32 code,u32 index,const u32 *reco
 }
 static __attribute__((noinline,section(".text.r62"))) int seq_mode_toggle(KitSeq *s){u32 page=B(MODEL,0x12c);if(page!=0x27&&page!=0x17)return 0;s->tracks^=track_bit();s->page=0;return 1;}
 static __attribute__((noinline,section(".text.r62"))) void inst_follow(KitSeq *s){if(!s->on&&(s->tracks&track_bit())&&context(s))gate(s,1);}
-/* R6.3 (owner 7 Nov): Left+Right together toggles Pads/Steps on the one-shot
+/* R6.3 (7 Nov): Left+Right together toggles Pads/Steps on the one-shot
  * INST page and SEQ page. Alone, an arrow acts on release, and only if the
  * other arrow was not pressed meanwhile, so the combo never moves anything.
  * The arrow actions are the ones these pages already had: SEQ page = our step
@@ -302,18 +316,26 @@ static __attribute__((noinline,section(".text.r62"))) int kit_seq_arrows(u32 cod
  if((!iv&&!sv)||W((void*)0x24048cc0u,8)){ARROWS=0;return 0;} /* other pages, or a K16 modifier held: native */
  u32 bit=index==0?1u:2u;
  if(code==0xaf){
+#if BENTO_FW==171 && !defined(KIT_SEQ_ARROW_TOGGLE)
+  /* 7 Dec: off for now, a replacement follows. On 1.7.1 Left+Right no longer toggles Pads/Steps: the pair is the
+     Testmodus photo key (hold RIGHT, press LEFT; docs/port-1.7.1/TESTMODUS.md). The combo bit stays, so neither arrow
+     acts on its release and the pair still moves nothing. Back: build with -DKIT_SEQ_ARROW_TOGGLE. */
+  if(ARROWS&(bit^3u)){ARROWS|=bit|4u;return 1;}
+#else
   if(ARROWS&(bit^3u)){ARROWS|=bit|4u;u16 ev[8]={KIT_SEQ_ACTION};kit_seq_event(0,ev);B((void*)0x30034d48u,NOFF_ROOT_LAYOUT)=1;return 1;}
+#endif
   ARROWS|=bit;return 1;
  }
+ if(!(ARROWS&bit))return 1; /* exp13: a release without its press here (the press changed the track) */
  int used=(ARROWS&4u)!=0;ARROWS&=~bit;if(!(ARROWS&3u))ARROWS=0;
  if(used)return 1;
  if(sv){
-  {extern int rt_ui_step_arrow(u32);if(rt_ui_step_arrow(index))return 1;} /* R6.14: a held/selected step: ratchet page */
   if(s->tracks&track_bit()){steps_page(s,index);return 1;}
-  u32 ev[4]={0x68,0,index,1};seq_eu_arrows(sv,ev);return 1;
+  u32 ev[4]={EV171(0x68),0,index,1};seq_eu_arrows(sv,ev);return 1;
  }
  if(s->on){if(context(s)&&!s->held){settle(s,1);steps_page(s,index);remember(s);s->error=0;gate(s,1);refresh(s);}return 1;}
  u32 cell=W(iv,0x87bc),pad=0;ui_get(&cell,0x73,&pad);
+ {extern int inst_track_step(u32);if((index==0?pad==0:pad==15)&&inst_track_step(index))return 1;} /* exp13: pad 1 / 16 continue to the next track */
  NFN(0x08152acc,void(*)(void*,u32))(iv,index==0?(pad+15u)&15u:(pad+1u)&15u);return 1;
 }
 int kit_seq_dispatch(u32 code,u32 index,const u32 *record){
@@ -365,7 +387,7 @@ int kit_seq_event(void *v,void *event){
   B((void*)0x30034d48u,NOFF_ROOT_LAYOUT)=1;refresh(s);return 1;
  }
  if(H(event,0)==NUI(0x1032)&&s->on&&editor(s)){W(event,4)=s->seq;return 0;}
- if(H(event,0)!=0xcf||!kit_seq_holding()||(v&&v!=(void*)s->view))return 0;
+ if(H(event,0)!=EV171(0xcf)||!kit_seq_holding()||(v&&v!=(void*)s->view))return 0;
  if(W(event,4)!=s->cell&&W(event,4))return 0;
  s->used|=s->held;
  if(!context(s)||!s->held){message(s,4);return 1;}
@@ -411,8 +433,8 @@ int kit_seq_toolbar(void *out){
  KitSeq *s=state(0);if(!out||!editor(s)||B(out,NOFF_HDR(0x1c2))!=8)return 0;
  inst_follow(s); /* R6.2: shared with SEQ */
  /* Idempotent: the native snapshot may already have passed this hook. */
- int change=0; /* R6.3 (owner): no Pads/Steps footer button; Left+Right toggles it */
- B((u8*)s->view+0x80b4,0x30)=!s->on; /* run 18 (owner): the sample name moves to the footer label; the box keeps the Steps readout */
+ int change=0; /* R6.3: no Pads/Steps footer button; Left+Right toggles it */
+ B((u8*)s->view+0x80b4,0x30)=!s->on; /* run 18: the sample name moves to the footer label; the box keeps the Steps readout */
  extern int motion_one_shot_toolbar(void*);change|=motion_one_shot_toolbar(out);
  if(s->on){
   char name[256]={0},title[32];u32 end=s->page+16;if(end>s->length)end=s->length;
@@ -430,12 +452,15 @@ int kit_seq_toolbar(void *out){
  return change;
 }
 int kit_seq_lights(void *pads){
+#if BENTO_FW>=168
+ {extern int ext_ui(u32,u32,u32,u32,u32);if(ext_ui(24,(u32)pads,0,0,0))return 1;} /* Berlin view, Seq mode: the pads show the active row's stages */
+#endif
  u32 pg=B(MODEL,0x12c);KitSeq *s=state(pg==8||pg==7);if(!s||pads!=(u8*)MODEL+NOFF_MODEL_PADS)return 0;
- /* R6.6 (owner: the selected pad is an intense white on the one-shot INST and
-    Auto pages): the same sound lights there. R6.8b (owner: still white in the
+ /* R6.6 (the selected pad is an intense white on the one-shot INST and
+    Auto pages): the same sound lights there. R6.8b (still white in the
     INST 16-sound overview): INST outside the Kit/Seq editor always (the pads
     are the sounds there whatever the Steps/Pads mode), state created on demand there (not on 17: bank lights). */
- {extern int play_mute_bank(int);u32 page=pg;if(!s->on&&(page==0x17||page==8||page==7)&&!play_mute_bank(-1)){u32 t=0; /* P168 exp3 (owner: still white): page 7 is an Instrument page of a one-shot track too (pad presses are taken there, kit_seq_dispatch) and was never covered */ /* a held PLAY bank keeps its mute lights */
+ {extern int play_mute_bank(int);u32 page=pg;if(!s->on&&(page==0x17||page==8||page==7)&&!play_mute_bank(-1)){u32 t=0; /* P168 exp3 (still white): page 7 is an Instrument page of a one-shot track too (pad presses are taken there, kit_seq_dispatch) and was never covered */ /* a held PLAY bank keeps its mute lights */
   if(ui_owner(&t)&&t&&ui_type(&t)==14)return pads_lights(s,0,pads);}}
  if(!s->on&&!(s->tracks&track_bit())){void *v=seq_view(s);return v?pads_lights(s,v,pads):0;} /* R6.3: Pads mode */
  if(!(s->on?editor(s):seq_view_mode(s)))return 0;
@@ -451,7 +476,7 @@ int kit_seq_lights(void *pads){
  for(u32 i=0;i<16;i++){
   u32 at=s->page+i;if(at>=s->length)continue;
   /* Native flush picks +4 for held, else +8 for playhead, else +0. */
-  /* R6.4 (owner): only real steps light (track colour); the playing step and
+  /* R6.4: only real steps light (track colour); the playing step and
      a held pad brighter; empty steps dark. */
   u32 on=lit&(1u<<i);
   W(pads,i*16)=on?dim:0;
@@ -464,7 +489,7 @@ int kit_seq_lights(void *pads){
 }
 void kit_seq_periodic(void){
  KitSeq *s=state(0);
- /* R6.4 (owner): holding a Steps pad on the SEQ page opens that step natively
+ /* R6.4: holding a Steps pad on the SEQ page opens that step natively
   * (0815D1EC, as a touch on the step would), so its values are on the encoders. */
  if(s&&!s->on&&s->sq_down&&!s->sq_hold&&NOW-s->sq_tick>=350u){
   void *v=seq_view(s);if(v){s->sq_hold=1;NFN(0x0815d1ec,void(*)(void*,u32))(v,s->page+s->sq_down-1);}else s->sq_down=0;

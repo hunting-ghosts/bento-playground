@@ -12,7 +12,7 @@ The device moves a project through three stores: the worker loads the file
 into its load store, the load store is copied into the model store (what
 plays), and Save copies the model store into the worker's save store, which
 the writer prints. Our settings are keyed by node handle, so they have to
-follow every one of those copies. P168 exp2 (owner, hardware): after save,
+follow every one of those copies. P168 exp2 (hardware): after save,
 power cycle and load, the Analog track and drum synth pads were silent; the
 project file had no `bento_analog` and no `bento_kick_*` on the pad that had a
 Mod Matrix route. The oracle here is the native writer's output.
@@ -27,7 +27,7 @@ KEEP=[]
 MODEL=0x30024b00
 DRUM0=dict(bento_kick_version='1',bento_drum_model='15',bento_drum_v2_click='7',bento_syncussion_attack='9',bento_kick_v1_tune='70',bento_kick_v1_decay='41',bento_kick_v1_tone='42',bento_kick_v1_impact='43',bento_kick_v1_sweep='44',bento_kick_v1_sweep_decay='45',bento_kick_v1_dirt='46')
 DRUM1=dict(bento_kick_version='1',bento_drum_model='1',bento_drum_v2_click='33',bento_kick_v1_tune='60',bento_kick_v1_decay='61',bento_kick_v1_tone='62',bento_kick_v1_impact='63',bento_kick_v1_sweep='64',bento_kick_v1_sweep_decay='65',bento_kick_v1_dirt='66')
-ANALOG=dict(bento_analog='1',bento_analog_sync='1',bento_analog_glide='37')
+ANALOG=dict(bento_analog='1',bento_analog_sync='1',bento_analog_glide='37',bento_analog_osc='3') # exp9: + the Analog oscillators
 # per-track settings kept by track handle: Track FX (one value off its default), Perform fixed velocity, one Euclid pad
 # (row 0, pad 3: 16 steps, 5 pulses, rotation 2, enabled; velocity 100)
 KIT=dict(bento_fx_v1_01='77',bento_perf_velocity='356',bento_eu2_00_03_0='33817871',bento_eu2_00_03_1='100',bento_eu2_00_03_2='0',bento_eu2_00_03_3='0')
@@ -151,7 +151,7 @@ class Device:
   while self.call(0x0812d78a,store,i,0x20010400):out.append(self.r(0x20010400));i+=1
   return out
  def handle(self,node):return self.r(node+0x10)
-# P168 exp3 (owner, hardware): a native Multisample track was silent and Wavetable tracks had no wave after
+# P168 exp3 (hardware): a native Multisample track was silent and Wavetable tracks had no wave after
 # save, power cycle and load; the saved file was complete (evidence/exp3). One track of every native asset type,
 # with files referenced as on the device.
 ASSETS=b'''<?xml version="1.0" encoding="UTF-8"?>
@@ -250,7 +250,7 @@ class ProjectRoundTrip(unittest.TestCase):
   d.call(0x0812d68e,d.UNDO,d.MODELS);d.call(0x0812d68e,d.MODELS,d.UNDO);d.call(0x0812d686,d.UNDO)
   self.assertEqual(ours(d.save_file()),{(0,'track'):KIT,(0,0):DRUM0,(0,1):DRUM1,(1,'track'):ANALOG})
  def test_track_fx_eq_gain_and_q_load_from_version_1_and_save_finer_as_version_2(self):
-  # exp6 (owner: 0.5 dB / finer Q, old projects must keep their values): version 1 stored whole dB and whole Q;
+  # exp6 (0.5 dB / finer Q, old projects must keep their values): version 1 stored whole dB and whole Q;
   # it now loads scaled (tenths of a dB, hundredths of Q) and saves as bento_fx_version 2; a version 2 file
   # loads unchanged. The other Track FX values keep their units.
   def track0(text):
@@ -270,7 +270,7 @@ class ProjectRoundTrip(unittest.TestCase):
   d=Device();d.load_file(project(drum1={},analog={},kit={}))
   self.assertEqual(ours(d.save_file()),{(0,0):DRUM0})
   self.assertEqual([d.call(UU['analog_track'],d.handle(t)) for t in d.tracks(d.MODELS)],[0,0,0])
-# I4 (owner, exp3 hardware): loading a patch from the INST page browser onto an existing Wavetable or Multisample
+# I4 (exp3 hardware): loading a patch from the INST page browser onto an existing Wavetable or Multisample
 # track emptied its clip. The native path, run here end to end on the image under test and on the stock image:
 # the browser (0814F098) calls 081363F0, which moves the track aside into the patch stash (08124C12, MODEL+stash),
 # removes it from the model and posts worker job 0x33; the job reads the patch file with the project loader 081304F8

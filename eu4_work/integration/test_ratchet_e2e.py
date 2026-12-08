@@ -1,6 +1,6 @@
 """R6.16 ratchets end to end: real UI -> real sequencer -> router packets.
 
-One emulator instance on the built image: the one-shot SEQ page as the owner
+One emulator instance on the built image: the one-shot SEQ page as the maintainer
 uses it (fx_dispatch page entry, which here also opens the remembered Euclid
 view, so the pad is a native Euclid pad played by the M7 live scheduler), the
 real Steps view, a step selected, Right through fx_dispatch, the ratchet set
@@ -41,7 +41,7 @@ def seq_page(vel=100):
     p.u.mem_write(p.model + 0x12c, b"\x27"); p.call(UU['fx_dispatch'], p.model, 0x3f, 0, 0)
     for at in (0x0813130c, 0x081257f0):  # native redraw / LED flush: fixture
         p.u.hook_add(UC_HOOK_CODE, lambda u, a, n, d: p.ret(), begin=at, end=at)
-    # P168 exp3: a pad now opens on Steps (owner); these tests are about a Euclid pad, so the Euclid tab
+    # P168 exp3: a pad now opens on Steps; these tests are about a Euclid pad, so the Euclid tab
     # is chosen as the user would (header action 1055 through the native view handler).
     if not p.call(UU['seq_eu_mode'], p.seqview):
         p.u.mem_write(0x2002e000, struct.pack('<5I', 0x1055, 0, 0, 0, 0)); p.call(0x0815d600, p.seqview, 0x2002e000)
@@ -60,7 +60,7 @@ def ui_ratchet(p, count, shape, depth):
         p.call(0x0815c27c, p.seqview)
     turn(4, count - 1); turn(5, shape)
     # P168 exp3: choosing a shape starts Depth at 60 (it was 0); turn from where the encoder now stands.
-    # Run 6 (owner: our controls too slow): Depth 0..100 is a wide field and moves like a native percent
+    # Run 6 (our controls too slow): Depth 0..100 is a wide field and moves like a native percent
     # control, one sweep per 160,000 units, so one value is 1,600 units (it was one value per 12,800).
     start = (p.call(UU['locks_ratchet_get'], struct.unpack_from("<I", p.events()[0], 20)[0]) >> 8) & 127
     turn(6, depth - start, 1600)

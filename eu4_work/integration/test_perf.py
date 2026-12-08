@@ -34,6 +34,8 @@ class Page(Fixture):
    elif self.r(r[1])==SETTINGS and r[2] in (0x8c,0x8d,0x8e,0x8f):self.w(r[3],self.proj[r[2]]);self.ret(1)
    else:self.ret(0)
   elif a==0x08133cfc:self.w(r[1],self.track);self.ret(1)
+  elif a==0x08133960:self.w(r[2],self.track);self.ret(1)   # exp17: the footer title asks for the track by index
+  elif a==0x0813390e and r[2]==0x82:u.mem_write(r[3],b'Fixture\0');self.ret(1)   # its name (ui_name)
   elif a==0x081420ec:self.navs.append(r[1]);self.page(r[1]);self.ret()
   elif a==0x08142afc:self.buttons.append(struct.unpack('<3I',u.mem_read(r[1],12)));self.ret()
   elif a==0x081403ec:
@@ -65,9 +67,10 @@ class Tests(unittest.TestCase):
   self.assertEqual(p.navs,[0x1a]);self.assertEqual(p.buttons,[])
   self.assertEqual(p.r(MASK),0);self.assertEqual(p.r(LOCK+8),0)
  def test_single_proj_cycles_perform_macro_settings_projects(self):
-  # P168 exp5 (owner, 12 Nov): Perform -> Macro -> Settings -> Projects -> Perform (was Perform <-> Macro).
+  # P168 exp5 (12 Nov): Perform -> Macro -> Settings -> Projects -> Perform (was Perform <-> Macro).
   p=Page()
-  for tick,rows,page in [(1000,3,0x1a),(2000,1,0x1a),(3000,3,0x1a),(4000,None,0x13),(5000,3,0x1a),(6000,1,0x1a)]:
+  S=3
+  for tick,rows,page in [(1000,3,0x1a),(2000,1,0x1a),(3000,S,0x1a),(4000,None,0x13),(5000,3,0x1a),(6000,1,0x1a)]:
    p.w(0x3001fe2c,tick);p.open();self.assertEqual(p.navs[-1],page)
    if rows is not None:p.header();self.assertEqual(p.u.mem_read(OUT,1)[0],rows)
   self.assertEqual(p.navs,[0x1a,0x1a,0x1a,0x13,0x1a,0x1a])
@@ -104,7 +107,7 @@ class Tests(unittest.TestCase):
    d=0x30030168+m*0xe0
    if p.r(d)==0xf9:return struct.unpack('<H',p.u.mem_read(OUT+N.HDR(0x194),2))[0],[(p.r(d+4+i*20),p.text(p.r(d+8+i*20))) for i in range(p.u.mem_read(d+0xcc,1)[0])]
  def test_piano_burger_is_the_sequencer_burger_even_without_a_header_apply(self):
-  # R5 (owner: the piano-roll burger showed Projects/Settings/SD-card mode).
+  # R5 (the piano-roll burger showed Projects/Settings/SD-card mode).
   # F9 is shared with the Performance page; the per-message tick restores it.
   p=Page();p.open();self.burger(p) # leaves F9 with the Performance cells
   p.page(0x17);p.call(UU['seq_nav_menus_tick'])
@@ -112,23 +115,20 @@ class Tests(unittest.TestCase):
   for m in range(20):
    d=0x30030168+m*0xe0
    if p.r(d)==0xf9:self.assertEqual([(p.r(d+4+i*20),p.text(p.r(d+8+i*20))) for i in range(p.u.mem_read(d+0xcc,1)[0])],stock)
-  p.page(0x1a);p.call(UU['seq_nav_menus_tick']);self.assertEqual(self.burger(p)[1][:3],[(0x1062,'Projects'),(0x1063,'Settings'),(N.NUI(0x101d),'SD-card mode')])
+  p.page(0x1a);p.call(UU['seq_nav_menus_tick']);self.assertEqual(self.burger(p)[1][:3],[(0x10a0,'Clear Motion'),(0x10a1,'Reset Chord/Arp'),(0x10a2,'Undo')]) # exp14: Perform burger
  def test_up_keeps_octave_control_without_shift_disk_mode(self):
   p=Page();p.open();self.assertEqual(p.button(0xaf,1),1);self.assertEqual(p.button(0xb0,1),1)
   self.assertEqual(p.model_events,[(0xcf,p.track,N.NKEY(0x178),1)])
  def test_performance_burger_holds_sd_mode_and_tabs_navigate(self):
   p=Page();popup,menu=self.burger(p);self.assertEqual(popup,0)
   p=Page();p.open();popup,menu=self.burger(p);self.assertEqual(popup,0xf9)
-  expected=[(0x1062,'Projects'),(0x1063,'Settings'),(N.NUI(0x101d),'SD-card mode')]
-  diagnostic=CANDIDATE/'DIAGNOSTIC_MANIFEST.json'
-  if diagnostic.exists() and json.loads(diagnostic.read_text()).get('matched_candidate'):
-   expected.append((0x107e,'Diagnostics'))
-  self.assertEqual(menu,expected)
+  # exp14 (19 Nov): the Perform view's own burger (Settings / Projects keep Projects, Settings, SD-card mode)
+  self.assertEqual(menu,[(0x10a0,'Clear Motion'),(0x10a1,'Reset Chord/Arp'),(0x10a2,'Undo')])
   for code,page in [(0x1075,0x13),(0x1074,0x1a),(0x1072,0x1a)]:
    q=Page();q.open();q.header();n=len(q.navs);q.u.mem_write(EV,struct.pack('<5I',code,0,0,0,0));self.assertEqual(q.call(UU['fx_event'],OUT-0x93c4,EV),1);self.assertEqual(q.navs[n:][-1],page)
   q=Page();q.open();q.header();n=len(q.navs);q.u.mem_write(EV,struct.pack('<5I',0x1071,0,0,0,0));self.assertEqual(q.call(UU['fx_event'],OUT-0x93c4,EV),1);self.assertEqual(q.navs[n:],[])
  def test_tracks_hold_paints_the_track_colours_inside_every_native_flush(self):
-  # P168 exp3 (owner on exp2: TRACKS hold first showed the instrument pads of the selected track).
+  # P168 exp3 (on exp2: TRACKS hold first showed the instrument pads of the selected track).
   # Oracle: what reaches the native pad-light flush (081257F0, entered at its body 081257F8).
   # The native page change rewrites the pad colours and the native loop flushes on every pass;
   # whatever it wrote, a flush during the hold must send the track colours.
@@ -153,7 +153,7 @@ class Tests(unittest.TestCase):
   for i in range(16):p.w(pads+i*16,0x00123456)
   p.call(UU['play_mute_flush'],pads);self.assertEqual(sent[-1],[0x00123456]*16);self.assertEqual(len(sent),n+1) # released: native colours pass
  def test_exp3_mixer_hold_keeps_the_native_mixer_pad_mode_at_every_flush(self):
-  # P168 exp3 (owner: while MIXER is held the pads fall back to the instrument's pads within a split second).
+  # P168 exp3 (while MIXER is held the pads fall back to the instrument's pads within a split second).
   # The hold sets the native pad mode once at the press. Oracle: the native pad mode function 0813BC24 itself
   # (it writes the mode byte and calls the native pad rebuild 08139138): after anything set the mode back, the
   # next flush during the hold must have run it again with "on", before the pads reach the native flush body.
@@ -172,31 +172,38 @@ class Tests(unittest.TestCase):
   p.w(0x24048d40,0);p.call(0x0813bc24,M,ev);order.clear() # hold lights over: the mode is not ours any more
   p.call(UU['play_mute_flush'],pads);self.assertEqual(order,[('flush',0)])
  def test_pad_led_colours_of_tracks_1_and_2_are_the_recorded_calibration(self):
-  # P168 exp3 (owner on exp2, hardware: track 1 too cyan, track 2 not violet enough on the pads).
+  # P168 exp3 (on exp2, hardware: track 1 too cyan, track 2 not violet enough on the pads).
   # The pad colour functions the native pad painters call (bright 08140EF0, dim 08140F50) must
   # return the values recorded in tools/playground_palette.py; the screen colours are not touched.
-  # Software check of the numbers only: how the LEDs look is judged by the owner on the device.
+  # Software check of the numbers only: how the LEDs look is judged by the maintainer on the device.
   p=Page();split=lambda v:((v>>16)&255,(v>>8)&255,v&255)
   bright=[split(p.call(0x08140ef0,i)) for i in range(8)];dim=[split(p.call(0x08140f50,i)) for i in range(8)]
-  self.assertEqual(bright[:2],[(0x12,0x34,0xd0),(0x44,0x18,0xd0)]) # recorded choice, exp4 (exp3 had 00 14 D8 and 48 00 E8, exp2 00 38 E0 and 2A 18 F0)
-  self.assertEqual(dim,[tuple(round(x*100/255) for x in c) for c in bright]) # dim = 100/255 of bright, as before
-  # run 5 (owner: all tracks evenly bright): tracks 3, 6, 7, 8 scaled down to the drive level of tracks 4 and 5
+  self.assertEqual(bright[:2],[(17,90,245),(37,29,246)]) # exp28 (own Pad Edit values, table words as logged: PAD_TABLE); exp25 (exp24 photos): LED 28 58 F8 (track 1 one step deeper, less white); exp24 (exp23): LED 28 68 F8 and 38 38 F8 (track 1 less white, track 2 one step less red); exp23 (of exp22): LED 38 78 F8 and 48 38 F8, all three channels lit; # exp21 (23 Nov): LED 00 58 C8 and 38 00 C8 (tools/playground_palette.py PAD_LED); before: exp4 12 34 D0 and 44 18 D0 (exp3 had 00 14 D8 and 48 00 E8, exp2 00 38 E0 and 2A 18 F0)
+  # exp19: dim is chosen on the native LED steps (tools/playground_palette.py pad_dim): same lit channels and mix as bright, about 2/3 of its level
+  _s.path.insert(0,str(Path(__file__).resolve().parents[2]/'tools'));import playground_palette as PP;_s.path.pop(0)
+  self.assertEqual(dim,[PP.PAD_DIM[i] for i in range(8)]);self.assertEqual([dim[i] for i in (0,1,3,4,5)],[(16,48,173),(19,13,174),(137,47,62),(151,95,23),(128,122,19)]) # exp28 maintainer Pad Edit dim values; exp21: tracks 1, 2, 3, 5 are set as LED values (PAD_LED)
+  for b,dm in zip(bright,dim):
+   ob,od=PP.pad_out(b),PP.pad_out(dm);self.assertEqual([x>0 for x in ob],[x>0 for x in od]);self.assertLess(max(od),max(ob))
+   for x,y in zip(ob,od):self.assertLessEqual(abs(x/max(ob)-y/max(od)),0.12,(b,dm,ob,od))
+  # run 5 (all tracks evenly bright): tracks 3, 6, 7, 8 scaled down to the drive level of tracks 4 and 5
   # (rule and reason in tools/playground_palette.py); hue kept (channel ratios), 4 and 5 unchanged.
-  self.assertEqual(bright[2:],[(0xaa,0x44,0xc0),(0xff,0x54,0x67),(0xff,0x7c,0x12),(0xc7,0xab,0x1d),(0x51,0xcb,0x6a),(0x0c,0xc2,0xba)])
-  drive=lambda c:c[0]+1.3*c[1]+c[2];self.assertLess(max(drive(c) for c in bright)/drive(bright[4]),1.08) # no track far above the level of track 5
+  self.assertEqual(bright[2:],[(141,35,246),(255,107,125),(252,156,45),(199,191,29),(0x51,0xcb,0x6a),(0x0c,0xc2,0xba)]) # exp28: tracks 4, 5, 6 from the maintainer's Pad Edit session (PAD_TABLE); 3, 7, 8 unchanged; exp21: tracks 3 and 5 as LED values (PAD_LED); 4, 6, 7, 8 unchanged; exp25: track 5 pastel, LED E8 98 38
+  drive=lambda c:c[0]+1.3*c[1]+c[2];self.assertLess(max(drive(c) for c in bright)/drive(bright[3]),1.08) # no track far above the level of track 4 (exp21: track 5 lost its blue)
   self.assertEqual((p.call(0x08140ef0,8),p.call(0x08140f50,8)),(0xffffff,0x64ffff)) # stock defaults beyond the eight tracks
   t1,t2=bright[0],bright[1]
-  # exp4 (owner on exp3): track 1 a little more cyan than 00 14 D8, track 2 darker and bluer than 48 00 E8 but still
+  # exp4 (on exp3): track 1 a little more cyan than 00 14 D8, track 2 darker and bluer than 48 00 E8 but still
   # clearly violet, both with a trace of every LED (the pastel feel of tracks 3-8)
   hue=lambda c:__import__('colorsys').rgb_to_hsv(*[x/255 for x in c])[0]*360
-  self.assertTrue(all(t1)and all(t2))
-  self.assertGreater(t1[1],0x14);self.assertLess(t1[1],0x7c);self.assertGreater(t1[2],0xc0)   # track 1: blue, a little green
-  self.assertGreater(t2[0],t2[1]);self.assertLess(t2[2],0xe8);self.assertLess(hue(t2),hue((0x48,0,0xe8))) # track 2: violet, bluer, darker
-  self.assertGreater(hue(t2)-hue(t1),20)                                                        # clearly apart
+  # exp21 (23 Nov): no weak channel any more - track 1 without red, track 2 without green
+  # exp23 (of exp22): pastel again = every channel lit; track 1 sky blue, track 2 periwinkle (red above green)
+  self.assertTrue(all(x>0 for x in t1+t2))
+  self.assertGreater(t1[1],0x14);self.assertLess(t1[1],0x7c);self.assertGreaterEqual(t1[2],0xc0)   # track 1: blue, green about half of blue
+  self.assertGreaterEqual(t2[0],t2[1]);self.assertLess(hue(t2),hue((0x48,0,0xe8))) # track 2: exp24 (a hint less red) red = green, bluer than the exp3 violet
+  self.assertGreater(hue(t2)-hue(t1),12)                                                        # clearly apart (exp24: the values are 18 deg apart; exp25: track 1 one step deeper = bluer, 13.7 deg)
   # Screen colours of tracks 1 and 2 (CLUT 7 and 8 in the UI data image) are not part of this change.
   import struct as _st;i=IMAGE.find(_st.pack('<2I',0xff699fd8,0xffab9bf0));self.assertGreaterEqual(i,0)
  def test_holding_tracks_shows_track_colours_on_the_pads_and_restores_them(self):
-  # P20 (owner): while TRACKS is held, each track's pads show its colour.
+  # P20: while TRACKS is held, each track's pads show its colour.
   p=Page();pads=M+N.MODEL_PADS;objs={0:0x20010100,1:0x20010200,2:0x20010300}
   # The fixture answers 0812DC74 with .selected; answer property 73 (track number) for our tracks.
   base=p.selected
@@ -214,10 +221,10 @@ class Tests(unittest.TestCase):
   self.assertEqual(got,[col(0),col(1),col(2)]+[off]*5+[col(0),col(1),col(2)]+[off]*5);self.assertEqual(len(flushes),1)
   p.button(0x8f,99);self.assertEqual(len(flushes),1) # unchanged: no extra flush
   p.button(0xb0,2);self.assertEqual(bytes(p.u.mem_read(pads,256)),before);self.assertEqual(len(flushes),2)
-  # P22 (owner): pressing TRACKS on another page jumps to the Tracks page (2); colours still show.
+  # P22: pressing TRACKS on another page jumps to the Tracks page (2); colours still show.
   p.page(0x17);p.button(0xaf,2);p.page(2);p.u.mem_write(pads,bytes(256));p.button(0x8f,99)
   self.assertEqual([p.r(pads+i*16) for i in range(3)],[col(0),col(1),col(2)]);p.button(0xb0,2);p.page(2)
-  # P21 (owner): picking a track during the hold leaves the new page's pads alone.
+  # P21: picking a track during the hold leaves the new page's pads alone.
   p.button(0xaf,2);n=len(flushes);p.page(0x07);p.u.mem_write(pads,b'\x11'*256);p.button(0x8f,99)
   self.assertEqual(bytes(p.u.mem_read(pads,256)),b'\x11'*256)
   p.button(0xb0,2);self.assertEqual(bytes(p.u.mem_read(pads,256)),b'\x11'*256)
@@ -226,9 +233,9 @@ class Tests(unittest.TestCase):
  def test_page_rows(self):
   p=Page();self.assertEqual(p.header(),0) # not open
   p.open();self.assertEqual(p.header(),1);self.assertEqual(p.u.mem_read(OUT,1)[0],3)
-  self.assertEqual(p.keys(1),[[0]*8])
+  self.assertEqual(p.keys(1),[[N.NKEY(0x178),0x11c,0x102,0x8e,0x8d,0,0x9d,0x9e]])  # exp29: Transpose / Mode end the pad row
   p.u.mem_write(EV,struct.pack('<5I',0x1069,0,0,0,0));self.assertEqual(p.call(UU['perf_navigation'],EV),0);p.header()
-  self.assertEqual(p.keys(3),[[0]*8,[0x104,0x132,N.NKEY(0x14a),N.NKEY(0x144),0,0x11c,0x102,0],[0xa6,0xa7,0xaa,0xb2,0xb3,0xb6,0x8f,0x8c]])  # R6.14: Ratchet amount beside the arp; run 18 (native_perform.png): Velocity/Fixed Vel in the Chord row, Swing/BPM end the Arp row
+  self.assertEqual(p.keys(3),[[N.NKEY(0x178),0x11c,0x102,0x8e,0x8d,0,0x9d,0x9e],[0x104,0x132,N.NKEY(0x14a),N.NKEY(0x144),0,0,0x8f,0x8c],[0xa6,0xa7,0xaa,0xb2,0xb3,0,0,0]])  # exp29: Swing / BPM end the Chord row  # exp17 (22 Nov): Chord / Arp / Play rows; Swing (project, the arp follows it) in the Arp row; Ratchet off the page
   self.assertEqual(p.text(p.r(OUT+12)),'Arp / Track 1')
   p.proj[0x131]=3;p.header();self.assertEqual(p.text(p.r(OUT+12)),'Arp / Track 4')
   r=p.r(0x30031484)
@@ -237,7 +244,8 @@ class Tests(unittest.TestCase):
  def test_tempo_and_key_are_the_project_values(self):
   p=Page();p.open();p.header()
   self.assertEqual([p.get(k) for k in (0x8c,0x8d,0x8e,0x8f)],[120,0,3,50])
-  p.edit(0x8c,98);self.assertEqual(p.model_events[-1],(0xcf,SETTINGS,0x8c,98));self.assertEqual(p.get(0x8c),98)
+  p.edit(0x8c,98);self.assertEqual(p.model_events[-2:],[(0xcf,SETTINGS,0x8c,98),(0xd4,SETTINGS,0x8c,98)]);  # exp37: D4 too (the audio core's global tempo)
+  self.assertEqual(p.get(0x8c),98)
   p.edit(0x8f,62);self.assertEqual(p.proj[0x8f],62);p.edit(0x8e,5);self.assertEqual(p.proj[0x8e],5)
  def test_closed_page_leaves_native_keys_alone(self):
   p=Page();self.assertEqual(p.get(0x8c),0xdead)
@@ -284,7 +292,7 @@ class Ratchet(unittest.TestCase):
  def amount(self,p,track):
   owner,amount=self.cfg(p);return amount[owner.index(track)] if track in owner else None
  def test_row_slot_and_default(self):
-  p=self.page();self.assertEqual(p.keys(3)[2][5],0xb6);self.assertEqual(p.get(0xb6),100)
+  p=self.page();self.assertNotIn(0xb6,sum(p.keys(3),[]));self.assertEqual(p.get(0xb6),100)  # exp17: Ratchet is a macro target, not on Perform
  def test_edit_is_per_track_clamped_and_published(self):
   p=self.page();p.edit(0xb6,40);self.assertEqual(p.get(0xb6),40);self.assertEqual(self.amount(p,0x91),40)
   p.track=0x92;p.button(0xfe,3);self.assertEqual(p.get(0xb6),100)
@@ -338,19 +346,27 @@ class SourceTests(unittest.TestCase):
   self.assertIn('if(s->proj_pressed)s->proj_pressed=2',body)
   self.assertNotIn('proj_armed',self.section('void perf_nav(', 'int perf_macro_view('))
  def test_four_view_tabs_then_the_view_actions(self):
-  # P168 exp6 (owner): slots 0..3 = Perform | Macro | Settings | Projects on every PROJ view, actions next to
-  # them; the four tabs without the native divider while this footer is up, restored when Perform is left.
+  # P168 exp6: slots 0..3 = Perform | Macro | Settings | Projects on every PROJ view, actions next to
+  # them. Run 21 (exp8b item 5): a thin divider between adjacent toggles, always - none left of the first
+  # tab, the native divider on the other three (was: no dividers on these four tabs, exp6).
   body=self.section('int perf_toolbar(', 'static void copy(')
   self.assertIn('static const u16 tabs[4]={PERF_TAB,MACRO_TAB,SETTINGS_TAB,PROJECT_TAB}',body)
-  self.assertIn('changed|=header_fixed_tab(out,i,tabs[i],names[i],s->mview==i);B(PROJ_TAB_WIDGETS,i*0xd0u)=0;',body)
-  for text in ['header_fixed_action(out,4,0x8f,"Save",0)','header_fixed_action(out,5,0x8b,"Load",0)',
-               'header_fixed_action(out,4,0x36,"Set Time",0)','header_fixed_action(out,5,MOTION_TOGGLE,"Motion",s->motion.enabled)']:
+  # exp13 (18 Nov): no dividers on these four tabs again (exp6 decision; run 21 had brought them back)
+  # exp19 (22 Nov): the tabs sit in slots 1..4, slot 0 empty, one action in slot 5 (Macro Motion, Settings Set Time, Projects Save; no Tap, Load in the burger)
+  # exp37: on Projects the tabs sit in slots 0..3, Load (8B) in slot 4 beside Save
+  self.assertIn('changed|=header_fixed_tab(out,i+first,tabs[i],names[i],s->mview==i);B(PROJ_TAB_WIDGETS,(i+first)*0xd0u)=0;',body)
+  self.assertIn('u32 first=s->mview==3?0u:1u;',body);self.assertIn('header_fixed_action(out,4,0x8b,"Load",0)',body)
+  for text in ['header_fixed_action(out,5,0x8f,"Save",0)','header_fixed_action(out,5,0x36,"Set Time",0)']:
    self.assertIn(text,body)
+  # Motion in slot 5, lit while armed; run 22: its text on 1.6.8 is motion_text(s) (the status: error / Writing / Motion)
+  motion=body[body.index('header_fixed_action(out,5,MOTION_TOGGLE,'):];motion=motion[:motion.index(';')]
+  self.assertTrue(motion.endswith('s->motion.enabled)'),motion)
+  self.assertIn('motion_text(s)' if N.BENTO_FW>=168 else '"Motion"',motion)
   self.assertNotIn('FW_LABEL',body)  # the label is plain footer text, not a button
-  # exp7 (owner, 12 Nov): Settings keeps slot 5 EMPTY (no Motion there); Motion only on Perform and Macro
-  self.assertIn('empty=5',body)
-  self.assertIn('return empty==5?changed:changed|header_fixed_action(out,5,MOTION_TOGGLE,"Motion",s->motion.enabled);',body)
-  self.assertIn('for(u32 i=0;i<4;i++)B(PROJ_TAB_WIDGETS,i*0xd0u)=1;',self.section('void perf_nav(', 'int perf_macro_view('))
+  # exp7 (12 Nov): Settings keeps slot 5 EMPTY (no Motion there); Motion only on Perform and Macro
+  self.assertEqual(body.count('"Load"'),1)   # exp37: only the Projects footer's Load (8B);self.assertNotIn('TAP_ACTION',body)
+  self.assertIn('return changed|header_fixed_action(out,5,MOTION_TOGGLE,',body)   # Macro only (Perform returns before it)
+  self.assertIn('for(u32 i=0;i<5;i++)B(PROJ_TAB_WIDGETS,i*0xd0u)=1;',self.section('void perf_nav(', 'int perf_macro_view('))
  def test_only_native_clock_child_is_hidden_outside_settings(self):
   layout=self.section('void perf_rows_layout(', 'static void descriptor(')
   self.assertIn('if(s->view&&(u32)group==s->view+0x9018u)',layout)
@@ -395,7 +411,7 @@ class Chord(unittest.TestCase):
   p.edit(0x104,0);p.call(UU['fx_load'],0x20017100,obj);self.assertEqual([p.get(k) for k in (0x104,0x132,N.NKEY(0x14a),N.NKEY(0x144))],[1,8,2,3])
   del p.attrs['bento_perf_chord'];p.call(UU['fx_load'],0x20017100,obj);self.assertEqual([p.get(k) for k in (0x104,0x132,N.NKEY(0x14a),N.NKEY(0x144))],[0,15,0,0])
 class RealPage(unittest.TestCase):
- """1.6P5 reset on PROJ+PLAY (owner, 24 Oct): with the page open, every
+ """1.6P5 reset on PROJ+PLAY (24 Oct): with the page open, every
  property read went through perf_get, which asked for the current track, whose
  own read (project property 131) came back to perf_get: endless recursion.
  This runs the real native GenericProperties page (constructor 08145B7C,
@@ -430,7 +446,7 @@ class RealPage(unittest.TestCase):
   out=0x20016100;p.w(out,7);p.call(UU['fx_get'],M,arg,0,out);self.assertEqual(p.r(out),0) # empty slot
   p.call(UU['fx_dispatch'],M,0xfe,0,3) # per-message tick with the page open
 class P7(unittest.TestCase):
- """P7 owner report on 1.6P6."""
+ """P7 maintainer report on 1.6P6."""
  def page(self):p=Chord().page();return p
  def press(self,p,pad,pitch):
   # A pad press (UI message AC) and the pitch the audio core publishes for it.

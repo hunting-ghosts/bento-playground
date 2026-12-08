@@ -1,4 +1,4 @@
-"""R6.15: Kick retrigger on the REAL native sampler path (owner, hardware 9 Nov:
+"""R6.15: Kick retrigger on the REAL native sampler path (hardware 9 Nov
 the Kick still clicked on a retrigger while the previous hit sounded, the same
 on R6.10 and R6.14).
 
@@ -21,7 +21,7 @@ import kick_native_path as nr
 
 KICK0 = (55, 65, 45, 65, 0, 25, 0)    # Sweep 0: the worst case on hardware
 KICK100 = (55, 65, 45, 65, 100, 25, 0)
-ISOLATED = "2b4f8cd2f48ae781c2ddede56d66ce591b0e5125bc0d54bfa8d272050d9f8860"  # R6.14 = R6.15
+ISOLATED = "4fd6115425d9aca772cb11506658ee173f97df6dfc9f1448a45a6737c3ae126e"  # drum-eco kick (was 2b4f8cd2... R6.14 = R6.15)
 
 
 def digest(x):
@@ -65,7 +65,7 @@ class NativeRetrigger(unittest.TestCase):
         self.assertLess(act, 5e-6)
 
     def test_the_releasing_voice_is_made_by_native_code_of_this_firmware(self):
-        # Port run 6 (owner, 1.6.8 hardware: the click is back). Everything kick_render reads on a
+        # Port run 6 (1.6.8 hardware: the click is back). Everything kick_render reads on a
         # releasing voice must come from native code of this firmware version, not from numbers the
         # fixture shares with kick.cpp: the native constructor points voice+12 at the voice's own
         # descriptor object voice+0x10; the native note-on at a full pad writes the ramp voice+0x58

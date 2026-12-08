@@ -1,257 +1,289 @@
 # User Guide
 
-This guide covers **Bento Playground** on Bento 1.6.8, as in the current
-source (the build shown in Settings as **P168 exp8b**).
-It supplements the manufacturer's manual rather than replacing it.
-Alpha 1.0 (on 1.6.1) works the same way except where a section says
-**New since Alpha 1.0**.
+This guide covers **Bento Playground** as in the current source: the port to the official Bento **1.7.1** firmware,
+still in development (see [Status](STATUS.md)). It describes what Playground adds or changes; everything else works
+as in the manufacturer's manual. Installation and going back: [Quickstart](QUICKSTART.md).
 
-For installation and recovery, see [Quickstart](QUICKSTART.md).
+The pictures are renders of the Playground firmware made in its emulator, not photographs; names and values are
+examples. They were made on the 1.6.8 version, whose pages the 1.7.1 port keeps.
 
 ## Contents
 
-- [Navigation and shortcuts](#navigation-and-shortcuts)
-- [Movement and modulation](#movement-and-modulation)
-- [Tracks](#tracks)
-- [Instruments and drum synths](#instruments-and-drum-synths)
-- [Drum sequencer](#drum-sequencer)
-- [Ratchets](#ratchets)
+- [Getting around](#getting-around)
+- [Tracks and Track FX](#tracks-and-track-fx)
+- [Launch](#launch)
+- [Song: Arranger and Scenes](#song-arranger-and-scenes)
+- [Mixer](#mixer)
+- [FX: Mod FX, Send FX, XY Pads](#fx-mod-fx-send-fx-xy-pads)
+- [PROJ: Perform, Macro, Settings, Projects](#proj-perform-macro-settings-projects)
+- [Instruments](#instruments)
+- [Sequencing a one-shot (drum) track](#sequencing-a-one-shot-drum-track)
 - [Trigger conditions](#trigger-conditions)
-- [Euclidean patterns](#euclidean-patterns)
-- [Melodic sequencing, chords and Arp](#melodic-sequencing-chords-and-arp)
-- [Mixer, Launch and live mutes](#mixer-launch-and-live-mutes)
-- [Track effects](#track-effects)
-- [XY effects per track](#xy-effects-per-track)
-- [FX pages](#fx-pages)
-- [Perform, macros, Settings and Projects](#perform-macros-settings-and-projects)
+- [Sequencing a melodic track](#sequencing-a-melodic-track)
 - [Motion recording](#motion-recording)
 - [Performance](#performance)
-- [Crash log](#crash-log)
+- [Files on the SD card](#files-on-the-sd-card)
 
-### About the illustrations
+## Getting around
 
-The screen images in this guide are firmware UI renders, not device photographs.
-Track names, values, meters, mappings and notes are examples.
-Most images still show Alpha 1.0 screens; several pages look different on
-the current build (Perform, Track FX, Mixer, the FX pages).
+Pads are numbered **1–8 across the top row** and **9–16 across the bottom row**, left to right.
 
-## Navigation and shortcuts
+- **Page buttons cycle views.** Press a page button again to step through its views; the footer shows them as tabs,
+  and a tap on a tab jumps there. TRACKS: Tracks ⇄ Track FX. SONG: Arranger ⇄ Scenes. MIXER: Track → Level → Pan →
+  Delay Send → Reverb Send. FX: Mod FX → Send FX → XY Pads. PROJ: Perform → Macro → Settings → Projects.
+  INST on a kit: Kit ⇄ Pad. SEQ walks through the sequencer views of the track.
+- **Arrows** do what the table says. A dash means the arrows do nothing there.
 
-Pads are numbered **1-8 across the top row** and **9-16 across the bottom row**,
-left to right. Encoder numbers E1-E8 run left to right above the display.
+| Page | Left / Right | Up / Down |
+| --- | --- | --- |
+| Tracks | track | – |
+| Track FX | EQ / Compressor / Saturator | – |
+| Launch | clip cursor | clip cursor |
+| Arranger | cursor (and loop) by the loop length | track |
+| Scenes | scene | the other eight scenes |
+| Mixer | track | – |
+| Mod FX | track | effect type |
+| Send FX | track | Delay row / Reverb row |
+| Perform | track | upper / lower row |
+| Macro | macro | Down = detail, Up = back |
+| Settings, Projects | – | row / list |
+| INST Kit | pad | upper / lower pad row |
+| INST synth | track | – |
+| Drum synth pad | – | Mix row / control row |
+| Multisample | – | header row |
+| SEQ Steps (both), Euclid (one-shot) | page of a long clip | – |
+| SEQ Euclid (melodic) | – | row |
+| SEQ Chord | chord | – |
+| Stepper | Values / Lanes | stages 1–8 / 9–16 |
+| Drummer | – | upper / lower header row |
+
+- **Burger menu** (☰, bottom right) opens a grid of the page's actions. Pages without actions show no burger.
+- **Dots under a value** mean a tap on it switches to a second parameter on the same encoder (for example BPM ⇄ Swing).
+  Values with a small switch are toggled by a tap.
+
+**Shortcuts**
 
 | Action | Result |
 |---|---|
-| TRACKS | Track overview |
-| TRACKS, repeatedly | Tracks ↔ the selected track's Track FX |
 | Hold TRACKS + top-row pad | Open that track's instrument |
 | Hold TRACKS + bottom-row pad | Open that track's sequencer |
-| SEQ, repeatedly | Cycle the sequencer views (one-shot: Euclid, Steps, Seq, Auto; pitched: Steps, Seq, Auto, Euclid) |
-| INST, repeatedly | Cycle the instrument's views (one-shot kit: Kit, Pad); each track remembers its last one |
-| FX, repeatedly | Mod FX, Send FX, XY Pads |
-| MIXER, repeatedly | Level, Track, Pan, Delay, Reverb |
-| Hold MIXER | Temporary Mixer performance access; top-row pad: solo; bottom-row pad: mute; release to return to the screen you were on |
-| PROJ, repeatedly | Perform, Macro, Settings, Projects |
-| Double-tap PROJ | Projects |
-| Left + Right together (one-shot track) | Switch the pads between Pads (choose a sound) and Steps (16 steps of that sound) |
-| Hold PLAY alone while already playing + pad | Toggle one-shot slot mute on track 1 |
+| Hold MIXER | Top-row pad: solo, bottom-row pad: mute; release to return to where you were |
+| Hold LAUNCH | The pads launch clips as on the Launch page (the two rows inside the white frame); release to return |
+| Hold PLAY while playing + pad | Mute or unmute that drum slot of track 1 |
 
-**New since Alpha 1.0:** every page button now cycles through all of its views,
-and the footer shows the same views in the same order with the current one
-lit. Actions such as Undo, Copy and Clear live in the burger menu.
-On pages with several rows of controls (Settings, Perform, Mixer, Send FX),
-Up/Down or a tap picks the row; a thin frame marks it.
+The PLAY mutes need a one-shot track 1 and a running transport. They are slot mutes, separate from the track mutes on
+Tracks and the Mixer, and stay on after you let go of PLAY.
 
-The old double-tap on TRACKS is gone; press TRACKS a second time instead.
+## Tracks and Track FX
 
-## Movement and modulation
+![Tracks](assets/screens/tracks.png)
 
-Playground brings several ways to add movement together. Each has its own purpose:
+**Tracks** shows the eight tracks with number, name, type icon and their colour; Playground uses each track's colour
+for its screen elements and its pads. Left/Right or a tap on a column select a track; the pads play the selected
+track. A tap on **BPM** switches that encoder to **Swing** (tap again for BPM).
 
-| Method | What it does | Where it fits |
-|---|---|---|
-| [Parameter locks](#two-parameter-locks-per-note) | Set sound parameters for individual notes. | Precise changes from one note or hit to the next. |
-| [Motion recording](#motion-recording) | Record encoder movements into clip automation. | Capture a hands-on gesture and have the clip repeat it. |
-| [MOD mapping](#mod-quick-modulation) | Assign envelopes, LFOs or Mod Seq to sound parameters. | Shape each note or keep a sound moving without recording knob movements. |
+The **small square** at the bottom of each column decides whether the track goes through the XY pad effects (filled =
+through). A tap toggles it; it is saved with the project. The official firmware ignores it.
 
-Macros complement these with hands-on control of several parameters at once.
-The aim is to make these approaches easy to use together.
+![Track FX](assets/screens/trackfx.png)
 
-## Tracks
+**Track FX** (press TRACKS again) gives every track its own **EQ**, **Compressor** and **Saturator**, each drawn as a
+graph in the track colour. Left/Right choose which of the three the encoders control. The processing is per track,
+not per drum pad.
 
-![Tracks render: eight track columns with names, instrument symbols and sequencer shortcuts](assets/tracks.png)
+## Launch
 
-*Tracks overview with six example instruments and two empty columns.
-This Alpha 1.0 render is cropped above the screen footer; on the current
-build the lower squares are the XY toggles.*
+![Launch](assets/screens/launch.png)
 
-Each column belongs to one track. Its colour helps identify the same track
-on the sequencer, Mixer and other pages.
+The clip launcher in the Playground look: a clip shows its state by fill and text. Arrows move the clip cursor as on the
+official firmware. New in the footer:
 
-| Touch area | Action |
-|---|---|
-| Track name/header | Mute/unmute without changing the selected track |
-| Column body | Select that track |
-| Instrument symbol | Double-tap to select and open INST |
-| Lower square | Tap: this track goes through the XY effects or not (see [XY effects per track](#xy-effects-per-track)) |
-| Footer **Track FX** | Open the selected track's Track FX |
+- **Select**: while it is white, a tap on a clip adds it to a group (one per track).
+- **Play / Stop**: start or stop the clip under the cursor, or the whole group.
 
-Selection and mute are separate. A muted track is still available for editing.
-If you want to jump directly from another page, use TRACKS plus a pad instead
-of first selecting a column.
+## Song: Arranger and Scenes
 
-## Instruments and drum synths
+![Arranger](assets/screens/arranger.png)
 
-Native one-shot, multisample, loop, wavetable, granular and external-track
-workflows remain available. Playground adds these programmable drum engines:
+The **Arranger** turns the Song page into a timeline: tracks are lanes, clips are blocks over bars. SONG opens it; the
+footer tabs **Arranger | Scenes** switch to the official scene song and back.
 
-| Engine | Main sound-shaping controls |
-|---|---|
-| Kick | Tune, Decay, Tone, Impact, Sweep, Sweep Decay, Punch, Click |
-| Snare | Tune, Decay, Tone, Impact, Snappy |
-| Hi-hat | Tune, Decay, Tone, Impact, Noise |
-| Clap | Tune, Decay, Tone, Impact, Spread |
-| Tom / FM percussion | Tune, Decay, Tone, Impact, Sweep, Sweep Decay, Dirt |
-| Metal (**new since Alpha 1.0**) | Tune, Decay, Width, Sweep Speed, Sweep Range, LFO Speed, LFO Depth |
+**Encoders:** 1 Track · 2 Clip (turning below the first clip deletes the block; on an empty bar it adds one) · 3 Length ·
+4 Gain (saved with the block; not audible yet) · 5 Zoom (right = closer) · 6 Loop Start · 7 Loop length (a tap on the
+Loop value switches the loop on/off) · 8 Position (where PLAY starts; while playing it jumps).
 
-On its first start, Bento Playground creates a `Drum Synths` folder on the SD card
-with small WAV files. They are **silent engine selectors**, not sampled drums.
-Load a drum selector into a one-shot slot through the normal sample
-workflow; its marker activates the corresponding synth. On a drum synth's
-instrument page, the engine buttons switch the slot between the six engines.
-Edit the synth's encoder controls on its instrument page, then sequence the
-slot as a normal drum pad. Keep the selector files available when moving
-projects.
+**Footer buttons:**
+- **Arranger On**: the arrangement launches the clips while the song plays.
+- **Rec**: records the clips you launch into blocks.
 
-Drum synth pads and Analog tracks now keep their sound after saving and
-loading a project (in Alpha 1.0 they could come back silent).
-Old projects with a Syncussion pad or track load and play it as Metal.
+**Pads:**
+- **Clip palette:** the top row selects tracks 1–8. The bottom row is Seq 1–8 of the cursor's track (only existing
+  clips light). A tap sets that clip at the cursor: on a block it swaps the clip, on an empty bar it adds a block and
+  moves the cursor to its end, so tapping again lays the next block behind it.
+- **Drum block under the cursor:** the 16 pads mute and unmute that block's drum pads. The mute only applies inside
+  this block and fades softly.
 
-Drum synths have native Mod Matrix destinations for their own controls as
-well as standard parameters. Use the matrix for explicit modulation routing.
+**Hold a block** for its menu: Split at Cursor, Make Unique (makes the block's clip a real copy you can edit on its
+own), Duplicate, Delete, Clear All.
 
-### Analog synth
+Going to INST or SEQ from the Arranger opens the track and clip under the cursor. The arrangement is saved with the
+project. The clips themselves stay normal clips.
 
-**Analog** is a virtual analogue workhorse synth built on Bento’s existing
-wavetable synth design. It uses the same familiar filters, envelopes and
-modulation, with **pulse-width modulation (PWM)** and **oscillator sync**.
+**Scenes** is the official scene song (play counts, Song) in the Playground look. Left/Right pick a scene, Up/Down show
+the other eight scenes.
 
-### MOD: quick modulation
+## Mixer
 
-![Analog synth dashboard with LFO 1 selected in MOD mode and Filter 1 cutoff modulation set to +50%](assets/analog-mod.png)
+![Mixer](assets/screens/mixer_track.png)
 
-*Analog MOD render with example settings: saw and pulse oscillator shapes,
-LFO 1 selected as the modulation source, and cutoff depth at +50%.*
+MIXER opens on the **Track** view: the selected track's Level, Pan, Delay Send and Reverb Send, plus Met Gain and Main
+on encoders 7 and 8. The strips below show all tracks with fader, meters, pan and both sends. Press MIXER again for
+Level, Pan, Delay Send and Reverb Send of all tracks. Solo / Mute is in the footer and is never pre-selected when the
+Mixer opens. Settings → Mixer Opens can make the Mixer open on Level instead.
 
-On the synth instrument page, the **MOD** button in the footer lets you assign
-modulation directly instead of going through the Mod Matrix.
+## FX: Mod FX, Send FX, XY Pads
 
-1. Select the section you want to modulate, such as a filter.
-2. Tap **MOD**, then tap a source tile: **Envelope 1/2, LFO 1/2 or Mod Seq**. Selected sources have an orange outline; tap again to deselect.
-3. Turn a supported parameter's encoder to set the modulation depth, from **−100% to +100%**. In this mode, the encoder changes modulation depth rather than the parameter's base value.
-4. Tap **MOD** again to return to normal sound editing. The modulation stays assigned.
+![Mod FX](assets/screens/modfx.png)
 
-For example, select a filter, enable MOD, tap **LFO 1** and turn **Cutoff** to add filter movement.
+**Mod FX** shows one curve of what the effect does to the sound right now: low to high frequencies from left to right,
+level upwards. The flanger's notches glide, the phaser's four dips sweep, and Chorus shows its three voices swaying
+against each other. Dist Depth makes the flanger curve squarer. Up/Down change the type (Flanger+Dist, Chorus,
+Phaser).
 
-You can select several sources at once; encoder turns set the same depth for each selected source, subject to the three-route limit per destination. Set a route's depth to zero to remove it.
+The **eight squares** at the bottom route the tracks through the Mod FX: a tap toggles a track (filled = through).
 
-**MATRIX** opens the native modulation matrix to inspect or edit the routes. Switching tracks turns MOD mode off. Outside MOD mode, parameter readouts show source tags such as **E1/E2** (envelopes), **L1/L2** (LFOs), **S** (Mod Seq) and **A–D** (automation).
+![Send FX](assets/screens/sendfx.png)
 
-## Drum sequencer
+**Send FX**: the delay row on top, the reverb row below, each with a picture (delay taps, reverb tail). Up/Down choose
+the row.
 
-![One-shot sequencer render with step numbers, velocity fills and two lock rails](assets/drum-sequencer.png)
+**XY Pads** is the official 1.7.1 page. The FX browser and the DJ FX pads work as on the official firmware, but list
+no plugins: Playground switches off the 1.7 plugin system to make room for its own code.
 
-*One-shot sequencer with Euclidean selected: Pad, Length, Hits, Rotate,
-velocity and lock controls above a 32-step pattern. Filled cells represent
-notes, fill height represents velocity, and the small rails show lock values.
-The encoder controls change with the selected view and note.*
+## PROJ: Perform, Macro, Settings, Projects
 
-Select a one-shot track, open SEQ and choose the pad to edit. Press SEQ again
-to cycle **Euclid → Steps → Seq → Auto**; the footer shows the same views.
-A pad opens on **Steps**, which shows that pad's steps; **Seq** provides the
-native sequence-level view; **Euclid** exposes the generator; **Auto** is the
-native A-D automation editor. Each view retains its own encoder bank rather
-than assigning the same meaning to every encoder everywhere.
+![Perform](assets/screens/perform.png)
 
-Press **Left + Right together** to switch the pads between **Pads** (a pad
-press quietly selects that sound) and **Steps** (the pads show 16 steps of the
-selected sound; tap to add or remove, hold to open the step; Left/Right page
-by 16). The choice is kept per track.
+**Perform** has two encoder rows; Up/Down (or a tap) picks the row, Left/Right the track:
 
-### Enter and inspect notes
+- **Upper row:** Arp · Mode · Rate (tap: Gate) · Octaves · Chord · Type · Voicing · Inversion.
+- **Lower row:** Pad Octave · Velocity · Fixed Vel · Root Note · Scale · BPM (tap: Swing) · Transpose · Mode.
 
-Tap a step to toggle a trigger. To inspect an existing hit **without deleting
-it**, hold it. Enable **Select** to choose several steps without toggling their
-notes; edits then apply to the selected steps. Turn Select off to return to
-normal step entry.
+Below are the project key, the chord you play and a keyboard that lights the keys you hold.
+- **Chord** makes every pad play a chord in the project key.
+- **Arp** is Off, On, Latch or **Hold**. On plays the held notes as an arpeggio; Latch keeps them going after you let
+  go. **Hold** plays everything you press at once, without steps, and keeps it sounding after you let go; the next
+  press after letting go of everything starts a new group. Choosing another Arp value or another track ends it, and
+  STOP stops the arpeggiator in every mode. Arp settings are per track.
+- **Transpose** shifts the playing clips by the key you press, Chromatic or Diatonic.
 
-Velocity changes the strength of a hit. Offset moves it relative to the grid.
-Probability and repeating conditions introduce variation. A condition such as
-**1:2** means one occurrence every two cycles; it is not a velocity value.
-See [Trigger conditions](#trigger-conditions) for the full list.
+![Macro](assets/screens/macro.png)
 
-### Two parameter locks per note
+**Macro**: eight macros, each moving up to three parameters at once, each with its own range.
+- **Mapping:** tap a macro, then turn the parameter you want on any page: it is mapped. A double tap on a macro clears
+  its mappings.
+- **Left/Right** pick a macro. Down shows its detail (the targets' Min/Max and Sensitivity), Up goes back. Reversed
+  Min/Max move a target the other way.
+- **From any page:** a two-finger swipe down from the top shows M1–M8 as the header on any page, and a two-finger swipe
+  up from the middle hides them.
 
-E7 and E8 edit the two lock slots:
+**Settings** adds to the official settings:
+- **Enc Speed:** encoder speed.
+- **Font:** Rajdhani, Inter, Barlow or Geist. Fonts load only while no clip is playing.
+- **Mixer Opens:** Track or Level.
+- **New Clip:** the length of new clips.
+- **Colours:** the track colour set.
+- **Pad Velocity:** As saved / 100.
 
-1. Select the step or steps.
-2. Tap a lock's encoder readout to switch between its target picker and value.
-3. Choose a destination, then set the locked value.
-4. Double-tap that lock control to remove **only that slot** from the selection.
+Root, Scale, Swing and BPM live on Perform (and Tracks). The firmware name is at the bottom left of Settings.
 
-E6 (**Locks when**) sets a condition for the locks: the note plays as usual,
-and its locks apply only when the condition is met.
+**Projects** is the project browser. The footer has Load and Save; Save As, New and Delete are in the burger.
 
-A lock applies a parameter value to a note; it is not a continuous automation
-curve. The target picker is instrument-specific.
+## Instruments
 
-Locks, native modulation and A-D automation can affect the same sound. For
-initial testing, use one of them at a time so the source of a change is clear.
+![Kit](assets/screens/kit.png)
 
-## Ratchets
+**Kit** (INST on a one-shot track) shows the 16 pads. Pads, Left/Right or a tap select a pad, Up/Down switch between
+the pad rows, and encoders 1–8 set the levels of that row. The footer is **Kit | Pad | Recording | Mute**; INST again
+opens the selected pad.
 
-**New since Alpha 1.0.** A ratchet repeats a note several times inside its own
-length: 3 hits on a 1/16 step are three even hits within that 1/16. Ratchets
-work on drum steps and on notes of pitched tracks.
+**Drum synths** (Kick, Snare, Hats, Clap, Tom, Metal) have their own page: the Mix row on top, the engine's controls
+below, with pictures in the track colour. Up/Down choose the row the encoders control. A drum synth sits on a one-shot
+pad: load one of the silent marker files from the `Drum Synths` folder into the pad, as you would a sample; the
+engine buttons on its page switch between the six engines. Sample pads show the official sample page.
 
-1. Hold a step (or select steps) in **Steps**, or select a note in the piano
-   roll (**Seq** view or its Event tab).
-2. Press **Right** on its own. Encoders E5-E8 switch to **Count / Shape /
-   Depth / Prob**. Press **Left** to get the locks back. The page you used last
-   is remembered for the next held step.
-3. Set **Count** (2-8 hits). Count 1 removes the ratchet.
-4. Choose a **Shape**: Flat (every hit the same), Fade (getting softer) or
-   Swell (getting louder). **Depth** sets how strong the fade or swell is;
-   choosing a shape starts it at 60.
-5. **Prob** decides whether the ratchet happens. If the note plays but the
-   ratchet doesn't, you hear a single hit. Prob takes the same choices as the
-   other [trigger conditions](#trigger-conditions).
+![Wavetable](assets/screens/wavetable.png)
 
-Edits apply to all held or selected notes and can be undone in one step.
-Steps with a ratchet show one small tick per hit.
+**Synth pages** (Wavetable, Granular and the other melodic engines) keep the official tiles. New in the footer:
 
-**Ratchet amount:** on **Perform**, the Chord & Arp strip has a per-track
-Ratchet amount from 0 to 100 %. At 0 % every ratchet plays as a single hit;
-it scales ratchets with a % probability, while A:B ratchets keep their
-pattern. It is saved with the project and can be a macro target.
+- **Mod:** quick modulation. Tap Mod, tap one or more sources (LFO 1/2, Envelope 1/2, Mod Seq), then turn the encoder
+  of the parameter you want to move: in this mode it sets the amount (−100 % to +100 %), not the value. Modulated
+  parameters show their name in bold. Tap Mod again when done.
+- **Matrix:** every routing with its sources and amounts (the official Mod Matrix). The lines you made with Mod show up
+  here.
+- **Motion:** while it is on, encoder moves are recorded into the automation lanes A–D as the clip plays (see
+  [Motion recording](#motion-recording)).
 
-Each new hit cuts off the previous one of the same note on sample-based
-sounds (drums, one-shots, multisamples). On synth engines such as Wavetable
-and Granular, the previous hit still fades out with its normal release.
+**Analog** is an oscillator **Type** on the Wavetable synth: a virtual analogue oscillator with pulse-width modulation
+and oscillator sync, using the synth's usual filters, envelopes and modulation.
+
+The filter **Type** adds **Low Pass 24** (24 dB) next to Low Pass 12.
+
+![Multisample](assets/screens/multisample.png)
+
+**Multisample**: the sample picture is twice as wide, and **Beat Sync** and **Restart** sit as switches inside the LFO
+graph. A tap toggles them.
+
+## Sequencing a one-shot (drum) track
+
+SEQ on a one-shot track: **Steps → Seq → Euclid → Drummer**. The first time, SEQ opens on Steps; after that each track
+remembers its view.
+
+![Steps](assets/screens/steps.png)
+
+**Steps**: the steps of the selected pad; the fill shows velocity, and locks and probability are marked on the step.
+
+- **Writing:** a tap adds or deletes a step. Hold a step to edit it on the encoders without deleting it: Pad, Velocity,
+  Prob, Offset, Lock 1, Lock 2.
+- **Select** (footer): taps select steps instead of deleting them, and the encoders change all selected steps.
+- **Locks:** tap a Lock value, then tap the parameter it should control (it shows MAP until you do). A double tap
+  clears it. A lock sets a value for that note; it isn't an automation curve.
+- **Prob** includes percentages and the [trigger conditions](#trigger-conditions).
+- **Ratchets** repeat a note several times inside its own length (3 hits on a 1/16 step = three even hits within that
+  1/16). They have their own count (2–8), shape (Flat, Fade, Swell) with depth, and probability. Perform has a
+  per-track Ratchet amount that scales the probability-based ones.
+
+![Seq](assets/screens/seq.png)
+
+**Seq** is the piano roll of the whole kit, one row per pad. The automation lanes share its encoder row: **Lane**
+(encoder 8) shows Off or lane A–D over the piano roll. **Seq Len** has a tap for bars / steps.
+
+![Euclid](assets/screens/euclid.png)
+
+**Euclid**: euclidean rhythms per pad – Length, Hits, Rotate, velocity shapes (Vel Mode, Vel Depth) and two locks. The
+pads (or encoder 1, Pad) choose the pad. The pattern is written as normal notes and stays editable; each pad's cycle
+can have its own length.
+
+![Drummer](assets/screens/drummer.png)
+
+**Drummer** writes the clip from real drum grooves (Rock, Funk, Pop, Hip-hop, Soul).
+- **Upper row:** Style · Groove · Swing (tap: Tempo) · Humanize (tap: Dynamics) · Half/Dbl · Ghosts · Length.
+- **Lower row:** Complex · Loud · Fill · Fill Amount · Variation · Kick/Snare · Hats (tap: Hat Open) · Perc.
+
+Up/Down pick the row. Turning a knob on a clip that is not a Drummer clip yet asks before it takes the clip over.
+- **Burger:** Reroll, Hand (Hat / Ride), Cross stick, Crash after a fill, Follow, plus copy and paste.
+- **Store / Back** (footer): tap Store to remember the current settings, try something else, tap Back to return to
+  them. Holding Store for about a second overwrites the stored settings with the current ones.
+- **Save as Groove** (burger of the Seq view) saves your edited clip as your own groove style, User.
 
 ## Trigger conditions
 
-A trigger condition decides on each pass whether something happens. The same
-list is available in four places:
-
-- the note's own condition (held-step or note editor),
-- **Locks when**, for its parameter locks,
-- a ratchet's **Prob**,
-- the lock condition of pitched-track notes.
+A trigger condition decides on each pass whether something happens. The same list is used for a note's own
+probability, for its locks and for a ratchet's probability.
 
 | Choice | Meaning |
 |---|---|
-| 1-99 % | Plays with that chance each pass |
+| 1–99 % | Plays with that chance each pass |
 | Always | Plays every pass |
 | A:B (1:2 to 4:4) | Plays on pass A of every B passes, e.g. 2:4 on the second of every four |
 | 1ST | Plays only on the first pass after the clip starts or restarts |
@@ -259,289 +291,60 @@ list is available in four places:
 | PRE | Plays only if the most recent A:B, 1ST or !1ST decision in the same sequence played |
 | !PRE | Plays only if that decision did not play |
 
-**New since Alpha 1.0:** 1ST, !1ST, PRE and !PRE, and the shorter A:B list (up
-to 4:4) so they are quick to reach. PRE is off until an earlier A:B, 1ST or
-!1ST condition in the sequence has been decided; % and other PRE steps don't
-count as that decision.
+## Sequencing a melodic track
 
-Projects with A:B values above 4:4 from earlier builds still load and play
-them as before. They are shown, but you can't pick them again once changed.
+SEQ on a melodic track: **Steps → Seq → Chord → Euclid → Stepper**.
 
-On the official firmware, notes with 1ST/!1ST/PRE/!PRE play on every pass
-and show a wrong condition name, as A:B conditions always have.
+![Melodic Steps](assets/screens/mel_steps.png)
 
-## Euclidean patterns
+**Steps**: the step look for melodic tracks. Each step shows its note or chord name, and the fill shows velocity.
+- **Writing:** hold a pad (or play a chord), then tap an empty step to write it (without a pad: C3); a tap on a filled
+  step deletes it, holding a step selects it. Left/Right page through long clips.
+- **Encoders:** Note, Velocity, Prob, Start, Length, Ratchet, Lock 1, Lock 2.
+- **Select** works as on one-shot tracks.
 
-Euclidean sequencing distributes a number of hits across a cycle. For example,
-**5 hits over 16 steps** gives a repeating five-hit rhythm; Rotation moves its
-starting position without changing the hit count.
+**Seq** is the piano roll with the automation lanes in the same encoder row (Lane Off / A–D), as on one-shot tracks.
 
-On a one-shot track, open **Euclidean** and choose the drum pad. Set its
-length, hit count and rotation, then choose velocity mode/depth for accents
-or other velocity shapes. E7/E8 remain locks. Use the displayed labels:
-the normal Step controls and Euclidean controls are different banks.
+![Chord](assets/screens/chord.png)
 
-- Pad cycles can have different lengths and keep their own playback phases.
-- Generated patterns use **real native notes**. You can add, remove and edit
-  their hits rather than treating the generator as an uneditable audio effect.
-- Changing generation settings regenerates the pattern. Make a project copy
-  before replacing a hand-edited variation.
+**Chord**: chords as names, each with a line in the track colour as long as the chord.
+- **Writing:** a pad inserts the first chord, and pads change the selected chord. Left/Right walk through the chords; a
+  tap on empty space adds a new one.
+- **Encoders:** Chord type · Voicing · Inversion · Rhythm · Position · Length · Velocity · Bars.
+- **Progression mode:** a tap on Chord type (two dots) switches to progression presets: Progression · Voicing ·
+  Inversion · Rhythm · Start · Prog Len · Velocity · Bars. A tap on a chord edits only that chord; a tap on Chord type
+  goes back.
+- **Bars:** a longer setting repeats the melody and stretches the chords.
 
-Copy/Move/Double/Undo combinations are not fully reliable for Euclidean
-metadata. In particular, Double Seq has a report of missing generated notes.
-Do not treat clip duplication as a safe substitute for a saved project backup.
-The generator can create Undo operations, but that is not complete Undo
-coverage for every associated setting.
+![Melodic Euclid](assets/screens/mel_euclid.png)
 
-## Melodic sequencing, chords and Arp
+**Euclid**: four euclidean rows, each with its own note, length up to 32, gate and velocity shape. Up/Down (or encoder
+1, Row) pick the row.
 
-On a pitched track, the sequencer footer is:
+![Stepper](assets/screens/stepper.png)
 
-**Steps / Seq / Auto / Euclid / Select**
+**Stepper**: a Berlin-School step sequencer with 16 stages. Each parameter is a lane with its own length and
+direction, so lanes of different length drift against each other.
 
-Press physical **SEQ** repeatedly to cycle the views in that order, or tap
-one in the footer. Each track remembers its last view. **Auto** opens the
-native A-D editor. Clear, Undo and the other actions are in the burger menu.
-
-**Transpose** (**new since Alpha 1.0**): in the **Seq** view, encoders E7/E8 set
-up a live transposition of the track's sequence from the pads, relative to
-the project's root and scale; it stays on per track until you change it.
-
-Melodic Euclid has **four independent rows**, each with its own pitch, length,
-hit count and rotation. The rows can run with different cycle lengths.
-Generated notes can be edited in the piano roll; row lengths do not change
-the clip length.
-
-### Chords
-
-The piano-roll chord editor (chord progressions) is **switched off** in the
-current build to make room in the full firmware; its code is kept and may come
-back. Chords written with it in older projects are ordinary notes and keep
-playing. To play chords live, use chord mode on [Perform](#perform-macros-settings-and-projects).
-
-### Arpeggiator
-
-On **Perform**, pick the **Arp** row (Up/Down or tap). Arp has:
-
-| Control | Choices / meaning |
-|---|---|
-| Arp | Off, On, Latch |
-| Mode | Up, Down, Up/Down, As Played, Random |
-| Rate | 1/4 through 1/32, with triplet choices |
-| Octaves | 1-4 |
-| Gate | 10-100% note duration relative to each Arp step |
-
-Enable On, hold notes on the selected pitched track and adjust Rate/Mode.
-Latch retains the note set after pad release; turn Arp Off to end the mode.
-Arp settings are per track.
-
-## Mixer, Launch and live mutes
-
-![Mixer render: eight coloured channel strips with level, pan and send controls](assets/mixer.png)
-
-*Mixer with the output controls above eight track strips. Below each fader
-are Pan, Delay Send and Reverb Send rails; the footer selects the encoder
-bank. Meter levels and track names are examples. The project compressor is
-accessed through the burger menu, separately from the Track FX compressor.*
-
-### Mixer
-
-Each column controls a track's Level, Pan, Delay Send and Reverb Send.
-Choose a footer mode to give the eight encoders that parameter across tracks,
-or press MIXER repeatedly to cycle **Level → Track → Pan → Delay → Reverb**.
-**Track** keeps the Mixer on screen and gives the header encoders the
-selected track's Level, Pan, Delay and Reverb.
-Touch drags adjust Level vertically and Pan/sends horizontally, with relative
-pickup so the first touch should not jump to a new value.
-Tap a track's name to mute without selecting another track.
-
-Hold **MIXER** for temporary access. Its pad performance layout gives top-row
-Solo and bottom-row Mute across the eight tracks. Release to return to the
-previous page; the mix changes remain.
-
-Up arrow gives the encoders the top row (Phones, Out 1-3, Metronome, Main);
-Down arrow returns them to the track strips. Left/Right select the previous or
-next track.
-
-Meters reflect the signal after the channel strip and fader, not just the
-unprocessed instrument.
-
-### Launch
-
-![Launcher render with named clips, playing and queued states, and Select, Play and Stop controls](assets/launcher.png)
-
-*Launcher with example clips and playback states.*
-
-Hold **LAUNCH** for clip performance: the top row stops and the bottom row
-starts each track's selected clip. Release to return.
-This gesture is not a command to stop every clip in the project.
-
-On 1.6.8 the Launch pads use 1010music's own lighting. A white outline on
-screen marks the two clip rows the pads currently launch.
-
-The Launch screen also has **Select / Play / Stop** actions for grouped clip
-control. Selection is temporary and limited to one selected clip per track.
-Grouped actions retain native launch quantization; Stop is track-wide.
-
-### PLAY-held one-shot mute bank
-
-With playback **already running**, hold **PLAY alone**:
-
-1. The pads address the 16 slots of **track 1**, regardless of the current
-   page or selected track.
-2. Populated, unmuted slots light in track 1's colour; muted/empty slots are dark.
-3. Tap a pad to toggle its slot mute, without triggering its note.
-4. Release PLAY to restore normal pad lights. The mutes stay latched.
-
-Track 1 must be one-shot; the gesture does not silently target another track.
-These are **slot mutes**, unlike the whole-track mutes on Tracks/Mixer.
-Normal PLAY from stopped and ordinary pad playing retain their native behaviour.
-
-## Track effects
-
-![Track FX render with EQ, compressor and soft clipper in one channel strip](assets/track-fx.png)
-
-*Track FX overview with example EQ, compressor and soft-clip settings.*
-
-Select a track on Tracks and **press TRACKS again** (or tap **Track FX** in
-the footer) to open its channel strip. Left/Right, or a tap on a block, picks
-**EQ / Compressor / Saturator**; the graphs are drawn in the track colour.
-
-- **EQ** shapes the combined track signal.
-- **Compressor** controls dynamics; Auto Makeup is an estimated compensation,
-  not guaranteed perceived-loudness matching.
-- **Saturator** (the former clipper): On/Off, Mode **Soft** (default) or
-  **Hard**, **Drive** (pushes the signal into the curve; the level is
-  compensated automatically) and an output **Level**. Old projects with the
-  clipper load with the same sound. It is not a master true-peak safety limiter.
-
-This processing is per track, not per drum pad.
-The gain-reduction readout remains unfinished (`-- dB`).
-
-**New since Alpha 1.0:** EQ gain moves in **0.5 dB** steps (shown with one
-decimal, e.g. `+1.5 dB`) and Mid Q in **0.05** steps (e.g. `1.25`). All
-Track FX encoders move evenly; frequency follows a musical (logarithmic)
-scale. Projects from Alpha 1.0 load with their values. Projects saved with
-Bento Playground on 1.6.8 store gain and Q in finer units, so Alpha 1.0 would read them far
-too large.
-
-## XY effects per track
-
-By default, as on the official firmware, every track goes through the XY
-performance effects. Tap a track's **lower square** on Tracks to take that
-track out: it is then mixed in after the XY effects and stays untouched by
-them. Tap again to put it back. On the XY page, encoder 4 **Returns thru XY**
-decides whether the delay and reverb returns go through the XY effects.
-Both settings are saved with the project; older builds and the official
-firmware ignore them (everything goes through the XY effects there).
-
-## FX pages
-
-Press **FX** repeatedly to cycle **Mod FX → Send FX → XY Pads**; the footer
-shows the same three.
-
-- **Mod FX:** Left/Right choose Chorus, Phaser or Flanger+Dist. The picture
-  follows Amount, Rate, Feedback and Distortion. The eight squares at the
-  bottom, under the track names, switch a track's output to *Output 1 w/ Mod
-  FX* (tap = on/off).
-- **Send FX:** the Delay row on top, the Reverb row below; the pictures (rings
-  for the delay, a tail per reverb style) change with every knob.
-
-## Perform, macros, Settings and Projects
-
-![Perform render (Alpha 1.0 layout) with macros, Chord and Arp controls, and a held-note keyboard](assets/performance.png)
-
-*Perform as it looked in Alpha 1.0. The current Perform page no longer
-shows the macro knobs (they are on the Macro page); see the description below.*
-
-Press **PROJ** to open Perform. Each further press moves on:
-**Perform → Macro → Settings → Projects → Perform**. A quick double press
-jumps straight to Projects. All four views share one footer, with
-**Perform | Macro | Settings | Projects** always in the same place and the
-current one lit; tap one to switch. The free footer slots next to them hold
-that view's actions: Motion (Perform, Macro), Set Time and Motion (Settings),
-Save and Load (Projects).
-
-**Perform** shows the eight track names on top in their colours; the
-selected one is bold with a bar under it. Tap a name to select that track,
-or use Left/Right. On the left is the project key, the chord you play (large,
-in the track colour) and its notes; after you let go of the pads the name
-stays, dimmer. On the right a two-octave keyboard lights the keys you hold.
-
-There are two rows of controls: the **Chord** row (Chord, Type, Voicing,
-Inversion, Velocity, Fixed Vel) and the **Arp** row (Arp, Mode, Rate, Octaves,
-Gate, [Ratchet](#ratchets), Swing, BPM). Swing and BPM change the project's
-swing and tempo. The footer adds **Tap** (tap in time to set the tempo) and
-**Motion**.
-
-**Macro** holds the eight project macros M1-M8. **Settings** holds Global
-settings, Date/Time and the selected track's Pads settings, and shows the
-installed firmware name. **Projects** is the native project browser with Save
-and Load.
-
-### Map one macro
-
-There are eight project macros, each with **up to three targets**.
-
-1. In Perform or the Macro overview, **tap a macro to arm mapping**.
-2. Navigate to a parameter's encoder readout and **tap the readout** to bind
-   it. Turning the encoder alone does not create a mapping.
-3. Add up to three supported targets. A mapped parameter is marked `=`.
-4. Tap the armed macro again, tap the mapping readout, or press **PROJ**
-   to leave mapping mode.
-5. Return to Perform and turn that macro's encoder.
-
-Macro targets are encoder-backed controls, not arbitrary touchscreen objects.
-They can span different tracks and supported drum slots.
-
-**Deletion is different from disarming:** double-tapping a macro clears
-**all its mappings**. Double-tapping a mapped parameter removes that binding;
-double-tapping a target row on the Macro page removes just that row.
-Do not double-tap a macro merely to stop mapping.
-
-### Edit ranges
-
-![Macro render with eight columns, target names and minimum/maximum ranges](assets/macro.png)
-
-*Macro view with M1 selected. Example targets show their tracks,
-Min/Max values and range bars; the other macros are unassigned.*
-
-On **Macro**, touch a body column to select its detailed controls. Touch the
-header to return to macro amounts; Up/Down also switches overview/detail.
-In overview, E1-E8 control M1-M8 amounts. In detail:
-
-| Encoders | Function |
-|---|---|
-| E1 / E2 | Target 1 minimum / maximum |
-| E3 / E4 | Target 2 minimum / maximum |
-| E5 / E6 | Target 3 minimum / maximum |
-| E7 | Sensitivity |
-| E8 | Selected macro amount |
-
-Targets remain displayed in their macro columns. Reversed Min/Max ranges
-move a target in the opposite direction. Macro turns move targets relatively
-from their current native values; a target edited elsewhere is read again
-instead of assuming the previous macro position still owns its value.
-
-**Example:** map one macro to a synth Filter Cutoff and its Reverb Send.
-Give Cutoff a useful middle range and Reverb a restrained range, then test
-the macro at both ends. Save the project and check the mapping after reload.
-Macros are direct control, not automatic Motion recording.
+- **Values page:** the encoders set the pitch of stages 1–8; Up/Down switch to 9–16. Hold a pad (stage) to put all
+  its values on the encoders: Pitch · Velocity · Prob · Octave · Gate (10–100 %, last value Slide) · Ratchet · P-Lock 1
+  · P-Lock 2. A short pad tap switches a stage's gate on/off.
+- **Lanes page** (Right): row 1 = the length of each lane, row 2 = its mode (Fwd, Rev, Pend, Rand, Walk).
+- **Prob and Ratchet:** a tap on their values switches to their own probabilities.
+- **Footer:** the Seq button switches the pads between stages and transpose (Hold / Latch).
+- **Burger:** Dir, Rate, Scale, Root, Latch, Randomize, Clear, Undo.
+- **Clips:** the first knob turn takes over a clip (it asks first if the clip has other notes). If you edit the clip
+  elsewhere, Stepper offers to rewrite it when you come back.
 
 ## Motion recording
 
-Motion records supported **instrument encoder movements** into the playing
-clip's native A-D automation. It is separate from step locks, audio recording
-and macro mapping. Physical RECORD is unchanged and is not required for capture.
+Motion records supported **instrument encoder movements** into the playing clip's automation lanes A–D. It is
+separate from locks, audio recording and macros; RECORD is not needed.
 
-1. Select a finite clip of **1-256 steps** and start that clip playing.
-2. Enable **Motion** in the PROJ/Perform footer.
-3. Return to the instrument page and turn a supported encoder.
-4. Check for **writing**. The persistent **MOTION ON** indicator can also
-   be tapped to disable capture.
-5. Turn Motion off, listen to playback and inspect **Automation**.
-
-### Supported controls
+1. Start a finite clip (1–256 steps) playing.
+2. Switch **Motion** on (footer of the synth page or of Perform/Macro).
+3. Turn a supported encoder on the instrument page.
+4. Switch Motion off and listen: the movements play back through the normal automation lanes.
 
 | Instrument section | Motion-enabled encoders |
 |---|---|
@@ -553,70 +356,29 @@ and macro mapping. Physical RECORD is unchanged and is not required for capture.
 | Granular 1/2 | Level, Density, Grain Size, Window, Jitter, Play Pos |
 | Sampler slots | Attack, Decay, Release, Resonance, LFO Rate, LFO Depth |
 
-**Not supported:** Pitch, Sustain, mixer/dB
-volume, granular Speed/Live Pos, custom drum knobs, FX, macros, Arp and
-private Sync/Glide controls. Sampler Filter is not the synth Cutoff destination.
-
-### Lanes, routes and capture limits
-
-There are **four native A-D lanes**, tied to clip length, not an independent
-unlimited motion loop. Only moved steps are written; untouched steps are
-not filled or interpolated.
-
-An unassigned destination gets the first genuinely unused lane/modulation slot.
-Existing nonzero routes retain their lane and depth. Other clips' saved points
-and existing routes can reserve lanes. Shared, disabled or ambiguous routes
-are not silently replaced to make recording work.
-
-Track, clip, length or project changes disarm capture. A stopped selected
-clip or another playing row blocks capture.
-
-| Readout | What to do |
-|---|---|
-| writing | Capture occurred; disable Motion to audition without writing |
-| No free A-D | Free a lane/slot deliberately, or use another clip/project |
-| Check route | Inspect the existing modulation assignment |
-| Motion range | The encoder scale or resulting lane value is unsupported |
-| Not a motion target | Use a supported control from the table |
-| Motion memory | Native allocation/write failed; do not assume a take exists |
-
-A refused turn may not edit the parameter while armed. **Turn Motion off
-before normal editing** after a refusal.
-Recording Motion adds CPU load. Once you turn Motion off, the recorded movements
-play back through the normal automation lanes.
+There are four lanes per clip, tied to the clip's length; only moved steps are written. If no lane is free, the
+readout says so instead of overwriting one. Recording adds CPU load, so turn Motion off once you have what you want.
 
 ## Performance
 
-On my own Bento, Playground has been a lot of fun and runs well enough for decent,
-stable sessions. It is also easy to overdo it and max out the CPU, as it already
-was with the stock firmware. Depending on the project, audio artefacts can appear
-sooner than I’d like.
-
-I want to reduce the added features’ CPU load in future updates. For now, it
-helps to keep the music focused and work within the hardware’s limits:
+It is easy to max out the CPU, as it already was with the stock firmware. Depending on the project, audio artefacts
+can appear sooner than I’d like. For now, it helps to keep the music focused and work within the hardware’s limits:
 
 - Keep polyphony and unison to what the part actually needs.
-- Use drum synths, dense parameter locks and multiple Euclidean rows selectively.
+- Use drum synths, dense parameter locks, ratchets and multiple Euclidean rows selectively.
 - Keep granular density and grain size moderate when the rest of the project is busy.
 - Disable processing you don’t need.
-- Turn Motion off once you’ve recorded the movements you want.
 - Resample a demanding part when you want to free resources for something else.
 
-If a project starts struggling, reduce overlapping voices first, then look at
-granular settings and effects. There isn’t one setting that fits every project.
+## Files on the SD card
 
-Ratchets add notes, so dense ratchets on several tracks add load too.
+Playground keeps its files in the folder **Playground** on the card. It must be there for the Playground features to
+work:
 
-## Crash log
+- `ext.bin`, `ext_ovl.bin`, `m7core.bin`: the Playground code from your build
+- `Drummer/`: the groove library (from the Groove MIDI Dataset, CC BY 4.0, see its CREDITS.txt)
+- `fonts/`: the extra fonts (SIL Open Font License)
 
-**New since Alpha 1.0.** The Bento keeps a short log file, `BENTO_CRASHES.log`,
-in the root of the SD card. It gets one line each time the Bento starts
-(with the firmware name) and one line for each crash the firmware recorded.
-It only writes right after the Bento's own saving or loading of a project,
-never while music is playing, and it gives up quietly if the card is missing
-or full.
-
-If something goes wrong, please attach this file to your
-[bug report](https://github.com/hunting-ghosts/bento-playground/issues/new?template=bug_report.md).
-It contains only technical numbers: no project names, samples or personal
-data. You can delete it at any time; a new one is started.
+`BENTO_DIAG.log` and `BENTO_CRASHES.log` in the card's root help to find problems. `BENTO_CRASHES.log` gets one line
+each time the Bento starts (with the firmware name) and one for each crash; it holds only technical numbers. Please
+attach both to a [bug report](https://github.com/hunting-ghosts/bento-playground/issues/new?template=bug_report.md).

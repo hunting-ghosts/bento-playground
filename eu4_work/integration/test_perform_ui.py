@@ -185,11 +185,14 @@ class NativeClockOwnership(unittest.TestCase):
             p.paint()
             captures.append(p.pixels().copy())
         y, x = (captures[0] != captures[1]).nonzero()
-        self.assertGreater(len(x), 0)
-        self.assertGreaterEqual(int(x.min()), 799)
-        self.assertLess(int(x.max()), 1276)
-        self.assertGreaterEqual(int(y.min()), 404)
-        self.assertLess(int(y.max()), 430)
+        # run 21: the Arp row (358..427) now covers the clock's rectangle on Perform, so the hidden date
+        # shows nowhere; any remaining difference must still be inside the clock's own rectangle.
+        self.assertEqual(captures[0][358:428].tobytes(), captures[1][358:428].tobytes())
+        if len(x):
+            self.assertGreaterEqual(int(x.min()), 799)
+            self.assertLess(int(x.max()), 1276)
+            self.assertGreaterEqual(int(y.min()), 404)
+            self.assertLess(int(y.max()), 430)
 
 
 def rebuild_view(p):
@@ -211,7 +214,7 @@ def screen(p):
 
 
 class ProjCycle(unittest.TestCase):
-    """P168 exp5 (owner, 12 Nov): PROJ cycles Perform -> Macro -> Settings -> Projects -> Perform. The views
+    """P168 exp5 (12 Nov): PROJ cycles Perform -> Macro -> Settings -> Projects -> Perform. The views
     replace the whole screen; a view reached from another one must look exactly like the same view opened
     on its own (pixels of the native paint and the footer records). The native project browser view itself
     is not built by this fixture (page 13 is a navigation stub): for Projects the footer and our state are
@@ -251,8 +254,8 @@ class ProjCycle(unittest.TestCase):
                 self.assertEqual(int((pixels != fresh[want][0]).sum()), 0)
 
     def test_one_footer_on_all_four_views_and_the_label_as_plain_footer_text(self):
-        # exp6 (owner, exp5 photos): Perform | Macro | Settings | Projects always in slots 0..3, the current one
-        # lit; the view's own actions beside them (exp7, owner 12 Nov: Settings has NO Motion, slot 5 empty); the firmware label is plain text on the LEFT OF THE SETTINGS
+        # exp6 (exp5 photos): Perform | Macro | Settings | Projects always in slots 0..3, the current one
+        # lit; the view's own actions beside them (exp7, 12 Nov: Settings has NO Motion, slot 5 empty); the firmware label is plain text on the LEFT OF THE SETTINGS
         # FOOTER (the footer title text, no button) and no view shows the old label record 1073.
         from test_integration import IMAGE
         at = struct.unpack_from("<I", IMAGE, 0x08162ad8 - 0x08040000)[0]
@@ -260,14 +263,17 @@ class ProjCycle(unittest.TestCase):
         self.assertTrue(label.startswith((b"P168", b"R6.")), label)
         tabs = [(0x1071, b"Perform"), (0x1072, b"Macro"), (0x1074, b"Settings"), (0x1075, b"Projects")]
         # Run 18 (native_perform.png): Perform shows Tap (1073) beside Motion and the build label on its left too.
-        actions = {0x1071: [(0x1073, b"Tap"), (0x1076, b"Motion")], 0x1072: [(0, b""), (0x1076, b"Motion")],
-                   0x1074: [(0x36, b"Set Time"), (0, b"")], 0x1075: [(0x8f, b"Save"), (0x8b, b"Load")]}
+        # exp19 (22 Nov): slot 0 empty, the tabs in slots 1..4, one action in slot 5
+        actions = {0x1071: [(0, b"")], 0x1072: [(0x1076, b"Motion")], 0x1074: [(0x36, b"Set Time")], 0x1075: [(0x8f, b"Save")]}
         for v in self.VIEWS:
             with self.subTest(view=self.VIEWS[v]):
-                self.assertEqual(self.shot([v])[1], tabs + actions[v])
+                if v == 0x1075:   # exp37: Projects - tabs in slots 0..3, Load beside Save
+                    self.assertEqual(self.shot([v])[1], tabs + [(0x8b, b"Load"), (0x8f, b"Save")])
+                else:
+                    self.assertEqual(self.shot([v])[1], [(0, b"")] + tabs + actions[v])
                 p = Perform(); p.select_project_view(v); rebuild_view(p)
                 footer_title = bytes(p.u.mem_read(render.ROOT + 0x34, 32)).split(b"\0")[0]
-                if v in (0x1074, 0x1071):
+                if v == 0x1074:   # exp17: the label stays on Settings; Perform shows the track name there
                     self.assertEqual(footer_title, label[:31])
                 else:
                     self.assertNotEqual(footer_title, label[:31])
@@ -286,7 +292,7 @@ class ProjCycle(unittest.TestCase):
         p.labels.clear()
         pixels = screen(p)[0]
         fonts = dict(p.labels)
-        for word in ("Global Settings", "Date and Time", "Brightness", "Sleep", "MIDI Type", "Year", "Fixed Vel", "Velocity"):
+        for word in ("Global Settings", "Date and Time", "Brightness", "Sleep", "MIDI Type", "Year", "MIDI In Port", "Mixer Opens"):  # exp22: Project row instead of Pads / Track
             self.assertEqual(fonts.get(word), 0, word)
         self.assertNotIn("GLOBAL SETTINGS", fonts)
         title = pixels[18:42, 10:170]
@@ -310,7 +316,7 @@ class ProjCycle(unittest.TestCase):
         self.assertTrue(row[27:40].all() and not row[5:20].any())   # knob right
 
     def test_proj_tabs_have_no_divider_lines_and_other_tabs_keep_them(self):
-        """exp6 (owner, exp5 photo: stray dividers before Perform and between Perform and Macro in the Settings
+        """exp6 (exp5 photo: stray dividers before Perform and between Perform and Macro in the Settings
         footer). The native tab paint draws a two-pixel left divider when the widget's +CE flag is set (the
         constructor sets it on every tab). On all four PROJ views the four tabs are drawn without it: the
         pixel columns of the tab edges show no divider (fails on exp5/the first exp6 build). Leaving the PROJ
@@ -319,11 +325,12 @@ class ProjCycle(unittest.TestCase):
             with self.subTest(view=self.VIEWS[v]):
                 p = Perform(); p.select_project_view(v); rebuild_view(p)
                 pixels = screen(p)[0]
-                for slot in range(4):
+                for slot in range(1, 5):   # exp19: the tabs are slots 1..4
                     tab = render.ROOT + N.ROOT_TABS + slot * 0xd0
+                    # exp13 (18 Nov): no divider on any PROJ tab (exp6 decision again)
                     self.assertEqual(p.u.mem_read(tab + 0xce, 1), b"\0")
                     x = p.e.h(tab + 4)
-                    if p.u.mem_read(tab + 0xac, 1) == b"\0":   # an unselected tab: its left edge is background
+                    if slot == 1 and p.u.mem_read(tab + 0xac, 1) == b"\0":   # an unselected first tab: its left edge is background
                         self.assertEqual(int((pixels[440:470, x:x + 2] != pixels[440, x + 6]).sum()), 0)
         # another page: native tab records (Steps / Seq / Auto ids) in slots 0..3 get the divider again
         p.call("perf_nav", 0x17)
@@ -345,18 +352,17 @@ class Tests(unittest.TestCase):
             p.select_project_view(action)
             p.paint()
             self.assertEqual(p.u.mem_read(VIEW + 0x9558 + 0x30, 1), b"\1")
-            tap = action == 0x1071
-            for slot, ident in ((0, 0x1071), (1, 0x1072), (2, 0x1074), (3, 0x1075), (4, 0x1073), (5, 0x1076)):
+            tap = True   # exp19: no Tap; slot 0 empty, tabs 1..4, Motion in slot 5 on Macro only
+            for slot, ident in ((0, 0), (1, 0x1071), (2, 0x1072), (3, 0x1074), (4, 0x1075), (5, 0x1076 if action == 0x1072 else 0)):
                 record = render.ROOT + 0x34 + N.HDR(0x74) + slot * 48
-                if slot == 4 and not tap:
-                    self.assertEqual(p.e.h(record + 44), 0)
-                    continue
                 self.assertEqual(p.e.h(record + 44), ident)
-                tab = slot < 4
+                if not ident:
+                    continue
+                tab = slot < 5
                 button = render.ROOT + (N.ROOT_TABS if tab else N.ROOT_SLOTS) + slot * 0xd0
                 self.assertEqual(p.u.mem_read(button + 0x30, 1), b"\0")
                 if tab:
-                    self.assertEqual(p.u.mem_read(button + 0xac, 1), bytes([int(slot == active)]))
+                    self.assertEqual(p.u.mem_read(button + 0xac, 1), bytes([int(slot == active + 1)]))
             if not tap:
                 for base in (N.ROOT_SLOTS, N.ROOT_TABS):
                     self.assertEqual(p.u.mem_read(render.ROOT + base + 4 * 0xd0 + 0x30, 1), b"\1")
@@ -391,7 +397,7 @@ class Tests(unittest.TestCase):
         self.assertIn(("C", 2), p.labels)
         self.assertIn(("C3 E3 G3", 0), p.labels)
         colour = p.call(0x08140ebc, 0)
-        keys = p.pixels()[46:177, 400:1212]
+        keys = p.pixels()[162:345, 400:1212]   # run 21 (final): the piano in the middle (162..344)
         self.assertGreater(int((keys == colour).sum()), 3 * 40 * 40)  # three white keys lit in the track colour
         p.save("perform-held.png")
         audio.release(8)
@@ -400,8 +406,8 @@ class Tests(unittest.TestCase):
         p.w(0x3001fe2c, p.e.r(0x3001fe2c) + 100)
         p.paint(False)
         self.assertIn(("C", 2), p.labels)
-        self.assertEqual(int((p.pixels()[46:177, 400:1212] == colour).sum()), 0)  # dimmed, not the live colour
-        self.assertGreater(int((p.pixels()[46:177, 400:1212] == ((colour & 15) | 0x70)).sum()), 3 * 40 * 40)
+        self.assertEqual(int((p.pixels()[162:345, 400:1212] == colour).sum()), 0)  # dimmed, not the live colour
+        self.assertGreater(int((p.pixels()[162:345, 400:1212] == ((colour & 15) | 0x90)).sum()), 3 * 40 * 40)  # run 21: brighter after release
         p.save("perform-released.png")
         p.fills.clear()
         p.labels.clear()
@@ -469,7 +475,7 @@ class Tests(unittest.TestCase):
         self.assertNotIn(("C3 E3 G3", 0), p.labels)
 
     def test_perform_has_no_macro_row_and_macros_stay_on_the_macro_tab(self):
-        # Run 18 (owner, 13 Nov): no macro row on Perform; the macro rings and targets stay on the Macro tab.
+        # Run 18 (13 Nov): no macro row on Perform; the macro rings and targets stay on the Macro tab.
         p = Perform()
         p.mapped()
         p.paint()
@@ -482,53 +488,50 @@ class Tests(unittest.TestCase):
         p.select_project_view(0x1072)
         self.assertEqual(p.call("perf_macro_view"), 1)
 
-    def test_track_strip_taps_and_left_right_select_tracks_and_row_taps_set_focus(self):
-        # Run 18: the Chord row is active first; a tap on a row makes it active; a tap on the track strip or
-        # Left/Right select the track (native model event 37, as the Tracks view posts it, no wrap); a tap in
-        # the chord name / piano area changes nothing and never arms a macro.
+    def test_left_right_select_tracks_and_row_taps_set_focus(self):
+        # exp17 (22 Nov): no track strip - Left/Right select the track (native model event 37, no wrap); the
+        # Chord row is active first; a tap on a row (Chord 5..74, Arp 77..146, Play 149..218) makes it active; a tap
+        # on the piano changes nothing and never arms a macro.
         p = Perform()
         self.assertEqual(p.e.r(VIEW + 0x9018 + 0x39c), 1)
-        p.tap_at(800, 330)
+        p.tap_at(800, 110)
         self.assertEqual(p.e.r(VIEW + 0x9018 + 0x39c), 2)
-        p.tap_at(800, 220)
+        p.tap_at(800, 180)
+        self.assertEqual(p.e.r(VIEW + 0x9018 + 0x39c), 0)
+        p.tap_at(800, 40)
         self.assertEqual(p.e.r(VIEW + 0x9018 + 0x39c), 1)
         p.events.clear()
-        p.tap_at(850, 80)
+        p.tap_at(850, 320)   # the piano
+        p.tap_at(3 * 160 + 80, 400)   # where the strip was: nothing
         self.assertEqual(p.e.r(VIEW + 0x9018 + 0x39c), 1)
         self.assertEqual(p.call("macro_armed"), 0)
         self.assertEqual([e for e in p.events if e[0] == 0x37], [])
-        p.tap_at(3 * 160 + 80, 15)
-        self.assertEqual(p.selected, 3)
-        for button, want in ((9, 4), (9, 5), (0, 4)):
+        for button, want in ((9, 1), (9, 2), (0, 1), (0, 0), (0, 0)):
             self.assertEqual(p.call("perf_dispatch", MODEL, 0xaf, button), 1)
             self.assertEqual(p.call("perf_dispatch", MODEL, 0xb0, button), 1)
             self.assertEqual(p.selected, want)
-        p.tap_at(7 * 160 + 80, 15)
-        p.call("perf_dispatch", MODEL, 0xaf, 9); p.call("perf_dispatch", MODEL, 0xb0, 9)
-        self.assertEqual(p.selected, 7)
-        p.tap_at(80, 15)
-        p.call("perf_dispatch", MODEL, 0xaf, 0); p.call("perf_dispatch", MODEL, 0xb0, 0)
-        self.assertEqual(p.selected, 0)
-        self.assertEqual([e for e in p.events if e[0] == 0x37], [(0x37, 0, t, 0, 0) for t in (3, 4, 5, 4, 7, 0)])
+        self.assertEqual([e for e in p.events if e[0] == 0x37], [(0x37, 0, t, 0, 0) for t in (1, 2, 1, 0)])
 
     def test_touch_and_arrows_share_correctly_bounded_focus_frames(self):
         # Run 18: the Chord row (top 206) and the Arp row (top 314), 89 px; the thin frame A (our drawing, colour
         # A6) on the active row only; the native box stays hidden at the same rectangle.
         p = Perform()
         p.open_chord_arp()
-        for top, row in ((220, 1), (360, 2), (70, 2), (250, 1)):
+        pos = {1: 0, 2: 1, 0: 2}; tops = {1: 5, 2: 77, 0: 149}   # exp17: Chord, Arp, Play from the top
+        for top, row in ((40, 1), (110, 2), (180, 0), (320, 0), (60, 1)):   # rows at 5 / 77 / 149, 70 px; 320 = piano
             p.tap_at(800, top)
             p.fills.clear()
             p.paint()
             self.assertEqual(p.e.r(VIEW+0x9018+0x39c), row)
             self.assertEqual(p.u.mem_read(VIEW + 0x9220 + 0x30, 1), b"\1")
             box = VIEW + 0x9220
-            self.assertEqual(struct.unpack("<4i",p.u.mem_read(box+4,16)), (4,185-(row-1)*108,1272,89))
+            self.assertEqual(struct.unpack("<4i",p.u.mem_read(box+4,16)), (4,405-pos[row]*72,1272,70))
             pixels = p.pixels()
-            on, off = (206, 314) if row == 1 else (314, 206)
-            self.assertTrue((pixels[on, 4:1276] == 0xa6).all())
-            self.assertFalse((pixels[off, 4:1276] == 0xa6).any())
-        for button, row in ((8, 2), (8, 2), (1, 1), (1, 1)):
+            on, off = tops[row], tops[1 if row != 1 else 2]
+            # run 21: thin white lines above and below the active row, open sides
+            self.assertTrue((pixels[on, 4:1276] == 0xf2).all()); self.assertTrue((pixels[on + 69, 4:1276] == 0xf2).all())
+            self.assertFalse((pixels[off, 4:1276] == 0xf2).all()); self.assertNotEqual(int(pixels[on + 30, 4]), 0xf2)
+        for button, row in ((8, 2), (8, 0), (8, 0), (1, 2), (1, 1), (1, 1)):   # Down / Up, no wrap
             p.call("perf_dispatch", MODEL, 0xaf, button)
             p.call("perf_dispatch", MODEL, 0xb0, button)
             self.assertEqual(p.e.r(VIEW+0x9018+0x39c), row)
@@ -556,19 +559,23 @@ class Tests(unittest.TestCase):
         p.labels.clear()
         p.paint()
         names={name for name,font in p.labels}
-        self.assertTrue({"Chord","Type","Voicing","Inversion","Velocity","Fixed Vel","Arp","Mode","Rate","Octaves","Gate","Ratchet","Swing","BPM"}<=names,names)
+        # exp17: Chord / Arp / Play rows (Play: Pad Row Offset, Velocity, Fixed Vel, Root Note, Scale, BPM); no Ratchet
+        self.assertTrue({"Chord","Type","Voicing","Inversion","Velocity","Fixed Vel","Arp","Mode","Rate","Octaves","Gate","Swing","BPM","Pad Octave","Root Note","Scale","Transpose"}<=names,names)  # exp19: "Pad Octave" is our name for the native Pad Row Offset
+        self.assertNotIn("Ratchet",names)
         self.assertFalse({"Arp Mode","Off","On"}&names)
         self.assertFalse({f"M{i}" for i in range(1,9)}&names)
         self.assertTrue(any(n.startswith("Key ") for n in names))
         self.assertEqual(p.e.r(VIEW+0x9018+0x204), 3)
         px=p.pixels()
-        self.assertTrue((px[126:150, 400:455] == 0xf3).all())  # first white key below the black keys, idle (its C label below)
-        self.assertTrue((px[50:120, 442:474] == 0x12).all())   # first black key
-        self.assertEqual(int((px[206, 4:1276] == 0xa6).sum()), 1272)  # Chord row framed
-        for top in (206, 314):
-            self.assertGreater(int((px[top+6:top+34, 20:1260] != 0xf1).sum()), 500)  # labels
-            self.assertGreater(int((px[top+36:top+66, 20:1260] != 0xf1).sum()), 300)  # values/switches
-        regions = [(0, 200), (206, 296), (314, 404), (438, 468)]
+        # run 21 (final layout): Chord/Arp rows at the top (5 / 77, 70 px), piano 162..344 dimmed, strip below
+        self.assertTrue((px[355:390, 400:455] == 0x62).all())  # exp17 (piano 70 px lower): first white key, idle
+        self.assertTrue((px[240:330, 442:474] == 0x12).all())   # first black key
+        self.assertEqual(int((px[5, 4:1276] == 0xf2).sum()), 1272)  # Chord row: white line above ...
+        self.assertEqual(int((px[74, 4:1276] == 0xf2).sum()), 1272)  # ... and below
+        for top in (5, 77, 149):
+            self.assertGreater(int((px[top+4:top+26, 20:1260] != 0xf1).sum()), 500)  # labels
+            self.assertGreater(int((px[top+28:top+60, 20:1260] != 0xf1).sum()), 300)  # values/switches
+        regions = [(5, 75), (77, 147), (149, 219), (221, 430), (438, 468)]
         shots = [px[lo:hi].tobytes() for lo, hi in regions]
         for frame in range(3):
             p.w(0x30035f40, 1100 + 100 * frame)
@@ -584,27 +591,27 @@ class Tests(unittest.TestCase):
         self.assertEqual(p.call("perf_display_state", 0) & 113, 17)  # run 18: bit 0 = a row is active (always on Perform)
         p.edit(0xa6, 1)
         self.assertEqual(p.call("perf_display_state", 0) & 113, 49)
-        p.tap_at(800, 360)
+        p.tap_at(800, 110)   # run 21 (final): the Arp row (77..146)
         p.edit(0x104, 0)
         self.assertEqual(p.call("perf_display_state", 0) & 113, 33)
         self.assertEqual((p.call("perf_display_state", 0) >> 16) & 3, 2)
 
     def test_drag_or_release_outside_header_never_toggles(self):
         p = Perform()
-        p.finger_at(50, 225, True)
-        p.finger_at(110, 225, True)
-        p.finger_at(110, 225, False)
+        p.finger_at(50, 40, True)    # run 21 (final): the Chord row 5..74 ...
+        p.finger_at(110, 40, True)
+        p.finger_at(110, 40, False)
         self.assertEqual(p.call("perf_display_state", 0) & 112, 0)
         self.assertEqual((p.call("perf_display_state", 0) >> 16) & 3, 1)
-        p.finger_at(50, 225, True)
-        p.finger_at(50, 330, True)
-        p.finger_at(50, 330, False)
+        p.finger_at(50, 40, True)
+        p.finger_at(50, 110, True)   # ... dragged into the Arp row 77..146
+        p.finger_at(50, 110, False)
         self.assertEqual(p.call("perf_display_state", 0) & 112, 0)
         self.assertEqual((p.call("perf_display_state", 0) >> 16) & 3, 1)  # a drag selects no row
         p.events.clear()
-        p.finger_at(250, 15, True)
-        p.finger_at(250, 120, True)
-        p.finger_at(250, 120, False)
+        p.finger_at(250, 400, True)   # run 21: from the track strip (386..) up into the piano
+        p.finger_at(250, 300, True)
+        p.finger_at(250, 300, False)
         self.assertEqual(p.selected, 0)  # nor a track
 
     def test_arp_latch_is_available_on_first_encoder_of_arp_bank(self):
@@ -639,7 +646,7 @@ class Tests(unittest.TestCase):
         for row in (2, 1, 0, 1, 2):
             p.call("macro_bar_tick", p.bar(row), render.CTX)
         p.call("macro_periodic", POINT)
-        p.tap_at(800, 360)
+        p.tap_at(800, 110)   # run 21 (final): the Arp row (77..146)
         p.call(0x08171e44, p.bar(2) + 0x38, 160000)
         self.assertNotEqual(p.call("perf_display_state", 0) & 96, 0)
         self.assertEqual(p.call("macro_armed"), 0)
@@ -670,7 +677,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(p.call("macro_overlay"), 0)
         p.types[0] = 18
         p.open_chord_arp()
-        p.tap_at(800, 360)
+        p.tap_at(800, 110)   # run 21 (final): the Arp row (77..146)
         p.call(0x08171e44, p.bar(2) + 0x38, 160000)
         self.assertNotEqual(p.call("perf_display_state", 0) & 96, 0)
         p.call("macro_snapshot", 7, POINT)
@@ -715,7 +722,7 @@ class Tests(unittest.TestCase):
         self.assertIn(("C", 2), p.labels)  # run 18: on the page, the footer label stays free
         p.call("macro_touch", 0)
         p.paint()
-        self.assertTrue(p.e.text(render.ROOT+0x34).startswith("MAP M1"))
+        self.assertTrue(p.e.text(render.ROOT+0x34).startswith("Map M1"))
 
     def test_macro_editor_uses_readable_labels_and_selected_column_ground(self):
         p = Perform()
@@ -914,7 +921,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(p.call("perf_macro_focus", 0xffffffff), 1)
 
     def test_run18_a_tap_selects_the_settings_section_and_up_down_keep_working(self):
-        # Run 18 (owner: rows are chosen by a tap or Up/Down on every row page): natively neither the bars nor the
+        # Run 18 (rows are chosen by a tap or Up/Down on every row page): natively neither the bars nor the
         # SectionGroup take touches; a tap on a row now makes its section active (native setter 08170C86).
         p = Perform()
         p.select_project_view(0x1074)

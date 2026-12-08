@@ -43,14 +43,14 @@ static u32 amount(RtBlock *b,u32 owner){
 static u32 loop_count(void *s){
  for(u32 i=0;i<16;i++){void *c=(void*)(0x24048a60u+i*32);if(W(c,0)==(u32)s&&W(c,4)==W(s,12)&&W(c,8)==W(s,0x86c0))return W(c,12);}return 0;
 }
-/* R6.17 trigger conditions (owner; semantics as Elektron and romanjeff's
+/* R6.17 trigger conditions (semantics as Elektron and romanjeff's
  * bento_enhanced v3.40, GPL-3.0, used as reference only): codes >= 100.
  * loop = passes of this sequence (or Euclid pad cycle) since launch/restart.
  * A:B plays on pass A of every B; 1ST on the first pass only, !1ST on every
  * later pass. PRE plays if the most recent A:B / 1ST / !1ST decision on the
  * same sequence passed (false until there is one); PRE steps leave that
  * state alone; % never counts. State: the sequence's T2 condition counter
- * (24048A60, 16 x 32 B: seq, owner, row, loop, boundaries, reserved[3]),
+ * (24048A60, 16 x 32 B: seq, row, loop, boundaries, reserved[3]),
  * reserved[0] = 2 | passed, reserved[1] = owner/row stamp, so a counter that
  * the T2 code re-binds to another owner or row forgets it. */
 extern "C" __attribute__((used,retain,section(".rt2code"))) u32 rt_cond(void *s,u32 c,u32 loop){
@@ -67,7 +67,7 @@ static int roll(RtBlock *b,void *s,u32 r,i64 t0){
  for(u32 i=0;i<RT_ROLLS;i++){RtRoll *q=b->rolls+i;if(q->seq==(u32)s&&q->word==r&&q->t0==t0)return (int)q->pass;}
  u32 a=amount(b,W(s,12)),c=rt_prob(r);int pass;
  if(c<100&&!a)pass=0;
- else if(c>=100)pass=(int)rt_cond(s,c,loop_count(s)); /* A:B and R6.17 1ST/PRE; owner: amount scales % only */
+ else if(c>=100)pass=(int)rt_cond(s,c,loop_count(s)); /* A:B and R6.17 1ST/PRE; amount scales % only */
  else{u32 p=c?c*a/100u:a;pass=p&&(p>=100||roll100()<=p);} /* <= p as the lock filter */
  RtRoll *q=b->rolls;for(u32 i=1;i<RT_ROLLS;i++)if(b->rolls[i].t0<q->t0||!b->rolls[i].seq){q=b->rolls+i;if(!q->seq)break;}
  q->seq=(u32)s;q->word=r;q->t0=t0;q->pass=(u32)pass;return pass;
@@ -104,7 +104,7 @@ static __attribute__((noinline)) u32 arm(void *s,u32 r,i64 t0,u32 len,void *cloc
  if(!e){b->diag[4]++;return vel;}
  u32 melodic=!B(clip,0x38),step=melodic?step_of(b,W(s,12)):step_ticks(clip);
  if(!step)return vel;
- /* span = max(note length, one step); one hit = span / count (owner, R6.14). */
+ /* span = max(note length, one step); one hit = span / count (R6.14). */
  u32 length=melodic?len:(u32)(((u64)len*step)/960u),span=length>step?length:step;
  for(u32 i=0;i<sizeof(*e)/4;i++)((u32*)e)[i]=0;
  e->seq=(u32)s;e->owner=W(s,12);e->clip=(u32)clip;e->t0=t0;e->now0=time_at(clock,frame);

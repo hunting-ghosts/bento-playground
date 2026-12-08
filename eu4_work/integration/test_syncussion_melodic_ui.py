@@ -21,7 +21,7 @@ from test_syncussion_ui import Panel, VIEW as PANEL_VIEW, POINT
 
 
 class Tests(unittest.TestCase):
-    """Run 14 (owner, 13 Nov): melodic Syncussion is retired. The Multisample menu no longer offers it, a
+    """Run 14 (13 Nov): melodic Syncussion is retired. The Multisample menu no longer offers it, a
     Multisample carrier is not a drum-synth editor, and drum_assign only serves one-shot tracks (engine<=5).
     The tests of the removed melodic editor/menu/assignment went with the feature; an old project's melodic
     carrier still plays (audible, pitched) - covered by test_drum_audio and the project roundtrip, not here."""
@@ -148,7 +148,7 @@ class TracksMenu(Drum):
 
 class TracksEntry(unittest.TestCase):
     def test_tracks_menu_no_longer_offers_syncussion(self):
-        # R6.3/R6.4 (owner): Syncussion removed; its metallic sound lives on as
+        # R6.3/R6.4: Syncussion removed; its metallic sound lives on as
         # Metal. The Tracks view keeps its native event handler.
         p = TracksMenu()
         cells = p.menu(0xf0)
@@ -158,7 +158,7 @@ class TracksEntry(unittest.TestCase):
         self.assertEqual([c[0] for c in cells[:-1]],
                          [0x1004, 0x2d, 0x1006, 0x1005, 0x1001, 0x1002, 0x1003])
         self.assertEqual(struct.unpack_from("<I", IMAGE, 0x0819eaf8 - 0x08040000)[0], 0x0816085d)
-        self.assertEqual(len(p.menu(0xf6)), 9)
+        self.assertEqual(len(p.menu(0xf6)), 8)  # exp9: the native eight instruments (no Virtual Analog cell)
 
 
 if __name__ == "__main__":

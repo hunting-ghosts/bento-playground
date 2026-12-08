@@ -35,7 +35,7 @@ bool finite(float x){return x==x && x<=3.402823466e38f && x>=-3.402823466e38f;}
 bool range(float x,float a,float b){return finite(x)&&x>=a&&x<=b;}
 bool valid(const TfSettings &s,float rate){
 #ifdef TF_SATURATOR
-    return s.eq_enabled<=1&&s.comp_enabled<=1&&!(s.clip_enabled&~0xff03u)&&TF_CLIP_LEVEL_DB(s.clip_enabled)>=-12&&TF_CLIP_LEVEL_DB(s.clip_enabled)<=12&&s.auto_makeup<=1 &&
+    return s.eq_enabled<=1&&s.comp_enabled<=1&&!(s.clip_enabled&~0xff07u)&&TF_CLIP_LEVEL_DB(s.clip_enabled)>=-12&&TF_CLIP_LEVEL_DB(s.clip_enabled)<=12&&s.auto_makeup<=1 &&
 #else
     return s.eq_enabled<=1&&s.comp_enabled<=1&&s.clip_enabled<=1&&s.auto_makeup<=1 &&
 #endif
@@ -123,7 +123,12 @@ uint32_t get(const unsigned char *p){return (uint32_t)p[0]|((uint32_t)p[1]<<8)|(
 }
 extern "C" __attribute__((used,retain)) size_t tf_bank_bytes(){return sizeof(Bank);}
 extern "C" __attribute__((used,retain)) size_t tf_bank_alignment(){return alignof(Bank);}
-extern "C" __attribute__((used,retain)) void tf_defaults(TfSettings *s){if(s)*s={0,0,0,1,120,0,1000,0,1,6000,0,-18,3,10,120,0,1,-1};}
+#ifdef TF_LEAN /* exp36 (1.6.8 firmware): no out-of-line copy is called from outside; LTO inlines it (room for the M7 extension loader) */
+extern "C" void tf_defaults(TfSettings *s){
+#else
+extern "C" __attribute__((used,retain)) void tf_defaults(TfSettings *s){
+#endif
+if(s)*s={0,0,0,1,120,0,1000,0,1,6000,0,-18,3,10,120,0,1,-1};}
 extern "C" __attribute__((used,retain)) int tf_init(void *p,float rate){
     if(!p||uintptr_t(p)%alignof(Bank)||!range(rate,32000,96000))return 0;
     Bank &b=*new(p) Bank{};b.rate=rate;b.smooth=1-expf(-1/(rate*.02f));b.coeff_smooth=1-expf(-32/(rate*.02f));
@@ -149,6 +154,7 @@ extern "C" __attribute__((used,retain)) int tf_process(void *p,unsigned track,fl
     Track &t=b->tracks[track];TfSettings &s=t.settings;
     t.meters.input_peak=t.meters.output_peak=t.meters.reduction_db=0;
     bool active=s.eq_enabled||s.comp_enabled||CLIP_ON(s)||t.eq_wet>0||t.comp_wet>0||t.clip_wet>0;
+    if(!active)return 1; /* perf1: an inactive strip is an exact bypass: no per-sample pass over the buffer */
 #ifdef TF_SATURATOR
     const float level_target=level_gain(s.clip_enabled);const bool hard=TF_CLIP_HARD(s.clip_enabled);
     if(active&&t.asleep){reset(t,b->rate);t.ceiling=t.ceiling_target;t.level=level_target;t.asleep=false;}
@@ -209,6 +215,7 @@ extern "C" __attribute__((used,retain)) int tf_process(void *p,unsigned track,fl
           // (a Level of 0 dB is exactly 1 and skipped, so old settings stay bit-exact).
           float a=hard?hard_clip(l,t.ceiling):soft_clip(l,t.ceiling),z=hard?hard_clip(r,t.ceiling):soft_clip(r,t.ceiling);
           if(t.level!=1){a*=t.level;z*=t.level;}
+          if(TF_CLIP_RAW(s.clip_enabled)){a/=t.ceiling;z/=t.ceiling;} /* run 21: Auto Off */
           l=mix(l,a,t.clip_wet);
           r=mix(r,z,t.clip_wet);
 #else
@@ -223,6 +230,13 @@ extern "C" __attribute__((used,retain)) int tf_process(void *p,unsigned track,fl
     if(t.comp_wet>0)t.meters.reduction_db=fmaxf(0,-t.comp.GetGain());
     if(!s.eq_enabled&&!s.comp_enabled&&!CLIP_ON(s)&&t.eq_wet==0&&t.comp_wet==0&&t.clip_wet==0)t.asleep=true;
     return 1;
+}
+/* perf1 silence gate (fx_audio): 1 when a silent input block may skip this strip entirely: the previous block's
+   output was below -120 dB, no section is fading in or out and the compressor holds no gain reduction (its release
+   is complete, so skipping silence changes nothing audible). Smoothed controls simply continue when sound returns. */
+extern "C" __attribute__((used,retain)) int tf_quiet(const void *p,unsigned track){
+    const Bank *b=bank(p);if(!b||track>=TF_TRACKS)return 0;const Track &t=b->tracks[track];const TfSettings &s=t.settings;
+    return t.meters.output_peak<1e-6f&&t.eq_wet==float(s.eq_enabled)&&t.comp_wet==float(s.comp_enabled)&&t.clip_wet==float(CLIP_ON(s))&&(t.comp_wet==0||t.comp.Idle());
 }
 extern "C" __attribute__((used,retain)) int tf_meters(const void *p,unsigned track,TfMeters *m){const Bank *b=bank(p);if(!b||track>=TF_TRACKS||!m)return 0;*m=b->tracks[track].meters;return 1;}
 #ifndef TF_NO_RECORD

@@ -72,7 +72,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(p.r(perf.MASK), 0)
         p.header()
         self.assertEqual(p.u.mem_read(perf.OUT, 1), b"\3")
-        self.assertEqual(p.keys(1)[0], [0] * 8)
+        self.assertEqual(p.keys(1)[0], [N.NKEY(0x178), 0x11c, 0x102, 0x8e, 0x8d, 0, 0x9d, 0x9e])  # exp29: row 0 = Play (Octave, Velocity, Fixed Vel, Root, Scale, -, Transpose, Mode)
         self.assertEqual(p.button(0xaf, 15), 0)
         self.assertEqual(p.button(0xb0, 15), 0)
         # Run 18: Left on Perform selects the previous track (consumed; track 1 has none), still never shift.
@@ -92,13 +92,14 @@ class Tests(unittest.TestCase):
             p.call(UU["device_header_prepare"], perf.OUT)
             p.call(0x0817faf8, ROOT, perf.OUT)
             ids = [struct.unpack("<H", p.u.mem_read(perf.OUT + N.HDR(0x74) + i * 48 + 44, 2))[0] for i in range(6)]
-            # exp6 (owner, exp5 photos): one footer on all four PROJ views: the four tabs in slots 0..3 (the
+            # exp6 (exp5 photos): one footer on all four PROJ views: the four tabs in slots 0..3 (the
             # current one lit), the view's actions beside them (Projects Save/Load, Settings Set Time (exp7: slot 5 empty),
             # Perform/Macro Motion). Earlier layouts (R6.4 browser Save/Load only, exp5 label) are replaced.
             tabs = [0x1071, 0x1072, 0x1074, 0x1075]
-            actions = {0x1075: [0x8f, 0x8b], 0x1074: [0x36, 0], 0x1072: [0, 0x1076]}.get(key, [0x1073, 0x1076])  # exp7: Settings slot 5 empty; run 18: Perform Tap | Motion
-            self.assertEqual(ids, tabs + actions)
-            active = tabs.index(key)
+            # exp19 (22 Nov): slot 0 empty, tabs in 1..4, one action in slot 5 (Projects Save, Settings Set Time, Macro Motion, Perform none)
+            action = {0x1075: 0x8f, 0x1074: 0x36, 0x1072: 0x1076}.get(key, 0)
+            self.assertEqual(ids, [0] + tabs + [action])
+            active = tabs.index(key) + 1
             self.assertEqual([p.u.mem_read(ROOT + N.ROOT_TABS + i * 0xd0 + 0xac, 1)[0]
                               if p.u.mem_read(ROOT + N.ROOT_TABS + i * 0xd0 + 0x30, 1) == b"\0" else 0
                               for i in range(6)],
@@ -110,7 +111,7 @@ class Tests(unittest.TestCase):
     def test_native_fx_defaults_to_settings_and_remembers_xy_until_reboot(self):
         # P168 exp8 FX views: the footer taps are Mod FX (1066), Send FX (1067), XY Pads (1068).
         # 1.6.1 keeps the original footer (no FX views): xy (1067) and FX Settings (1068).
-        xy,fx=(0x1068,0x1066) if N.BENTO_FW==168 else (0x1067,0x1068)
+        xy,fx=(0x1068,0x1066) if N.BENTO_FW>=168 else (0x1067,0x1068)
         p=self.page()
         self.assertEqual(p.call(UU["native_fx_page"],0x0c),0x0b)
         p.u.mem_write(perf.M+0x12c,b"\x0b")
@@ -130,8 +131,8 @@ class Tests(unittest.TestCase):
         p=self.page()
         p.call(0x08180198,ROOT)
         # 1.6.1 (no FX views): the original xy (slot 4) / FX Settings (slot 5) tabs.
-        views=((0x0b,16,3),(0x0c,17,5)) if N.BENTO_FW==168 else ((0x0b,16,5),(0x0c,17,4))
-        tabs=((3,0x1066),(4,0x1067),(5,0x1068)) if N.BENTO_FW==168 else ((4,0x1067),(5,0x1068))
+        views=((0x0b,16,3),(0x0c,17,5)) if N.BENTO_FW>=168 else ((0x0b,16,5),(0x0c,17,4))
+        tabs=((3,0x1066),(4,0x1067),(5,0x1068)) if N.BENTO_FW>=168 else ((4,0x1067),(5,0x1068))
         for page,index,lit in views:
             p.u.mem_write(perf.M+0x12c,bytes([page]))
             start=0x08199008-0x08040000+index*N.HDR_SIZE
@@ -165,7 +166,7 @@ class Tests(unittest.TestCase):
         for i in range(20):
             m = 0x30030168 + i * 0xe0
             if p.r(m) == 0xf5:
-                expected=[N.NUI(0x1014), N.NUI(0x1013), N.NUI(0x1018), 0x1062, 0x1063, N.NUI(0x101d)]
+                expected=[0x8b, N.NUI(0x1014), N.NUI(0x1013), N.NUI(0x1018), 0x1062, 0x1063, N.NUI(0x101d)]  # exp19: Load first (left the footer)
                 diagnostic=perf.CANDIDATE/"DIAGNOSTIC_MANIFEST.json"
                 if diagnostic.exists() and json.loads(diagnostic.read_text()).get("matched_candidate"):
                     expected.append(0x107e)
@@ -178,9 +179,9 @@ class Tests(unittest.TestCase):
         rows = p.keys(3)
         self.assertEqual(rows[0], [0x83, 0xa2, 0xa3, 0xe1, 0x67, 0xa4, 0xa8, 0])
         self.assertEqual(rows[1], [N.NKEY(0x1d4), N.NKEY(0x1d5), N.NKEY(0x1d6), 0, 0, 0, N.NKEY(0x1d7), N.NKEY(0x1d8)])
-        self.assertEqual(rows[2], [0x102, 0x11c, N.NKEY(0x178), 0, 0, 0, 0, 0])
+        self.assertEqual(rows[2], [0x102, 0x11c, N.NKEY(0x178), 0, 0, 0, 0, 0xbb if N.BENTO_FW >= 168 else 0])  # run 22: CPU Log
         self.assertEqual(p.text(p.r(perf.OUT + 4)), "Global Settings")  # exp6: the label is plain text in the footer
-        self.assertEqual(p.text(p.r(perf.OUT + 8)), "Date and Time")
+        self.assertTrue(p.text(p.r(perf.OUT + 8)).startswith("Date and Time"))  # exp13: "- not set, tap Set Time" while the RTC was never set
         self.assertEqual(p.text(p.r(perf.OUT + 12)), "Pads / Track 1")
         p.edit(0x83, 1)
         self.assertEqual(p.model_events[-1], (0xcf, 0xfffffffe, 0x83, 1))
@@ -204,13 +205,14 @@ class Tests(unittest.TestCase):
             rects.append(rect)
             self.assertGreater(rect[2], 0)
             self.assertGreater(rect[3], 0)
-            self.assertGreaterEqual(rect[1], 60)
+            self.assertGreaterEqual(rect[1], 50)   # above the footer (top 430)
             self.assertLessEqual(rect[1] + rect[3], 480)
         self.assertEqual(len(set(r[1] for r in rects)), 3)
-        # Run 18 (native_perform.png): top area (strip, chord name, piano) 0..200, Chord row 206, Arp row 314.
-        self.assertEqual([r[1] for r in rects], [280, 185, 77])
-        self.assertEqual([r[3] for r in rects], [200, 89, 89])
-        for a, b in zip(rects, rects[1:]):
+        # Run 21 (final layout): Chord row top 5, Arp row top 77 (70 px each, bottom-up y 405 / 333), the
+        # key / piano / track strip area 147..428 (bottom-up 51, 282 px) under them, above the footer.
+        self.assertEqual([r[1] for r in rects], [52, 405, 333])  # exp17: Play row + piano 149..428
+        self.assertEqual([r[3] for r in rects], [279, 70, 70])  # exp17
+        for a, b in ((rects[1], rects[2]), (rects[2], rects[0])):   # top to bottom: Chord, Arp, area - no overlap
             self.assertGreaterEqual(a[1], b[1] + b[3])
 
     def test_native_footer_geometry_is_unchanged_without_motion_widget(self):

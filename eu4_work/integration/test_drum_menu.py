@@ -110,7 +110,7 @@ class Tests(unittest.TestCase):
  def test_existing_marker_is_not_rewritten_and_an_altered_reserved_file_is_repaired(self):
   p=Drum();e=expected()['BENTO_Kick_K2.wav'];p.files['\\Drum Synths\\Kick.wav']=bytearray(e)
   p.model_event(0x1056);self.assertFalse(hasattr(p,'modes'));self.assertEqual(len(p.assigned),1)
-  # Owner: the reserved names are ours; a changed copy showed the engine page
+  # the reserved names are ours; a changed copy showed the engine page
   # (chosen by name) but played silently and refused selection. Rewrite it.
   p=Drum();p.files['\\Drum Synths\\Kick.wav']=bytearray(b'RIFF'+bytes(200))
   p.model_event(0x1056);self.assertEqual(len(p.assigned),1);self.assertEqual(p.modes,[10])
@@ -152,7 +152,7 @@ class Tests(unittest.TestCase):
   p.w(0x3001fe2c,6000);p.model_event(0x1056);self.assertEqual(len(p.assigned),2)
   self.assertEqual(struct.unpack_from('<I',IMAGE,0x0819dc50-0x08040000)[0],UU['drum_view_event']|1)
  def test_first_ui_message_makes_the_drum_synths_folder(self):
-  # P7: Load on an empty cell opens the browser directly (owner photo), so the
+  # P7: Load on an empty cell opens the browser directly, so the
   # synths are files in "\\Drum Synths", made once per boot when missing.
   # P168 exp7: the UI message only posts the job; the native file thread makes the folder at its next idle pass.
   p=Drum();p.call(UU['fx_dispatch'],M,0xfe,0,3);e=expected()
@@ -168,7 +168,7 @@ class Tests(unittest.TestCase):
 class FileThread(unittest.TestCase):
  """P168 exp7 (crash cycle, docs/port-1.6.8/RUN12_PROGRESS.md item 1). The native card library has no lock and the
  SD driver one DMA completion queue, so all card work has to stay on the native file thread (pcmStreamer). The
- owner's watchdog records show the main thread stuck in an SD command while the file thread loaded the project.
+ maintainer's watchdog records show the main thread stuck in an SD command while the file thread loaded the project.
  These fail on exp6, where the UI thread opened, read and wrote the files itself."""
  def test_ui_paths_post_card_work_and_the_file_thread_does_it(self):
   p=Drum();p.registry();p.w(VIEW+0x87bc,CELL);p.w(VIEW+0x87c4,FILE);p.u.mem_write(VIEW+0x87cc,b'\x0e')
@@ -212,7 +212,7 @@ class FileThread(unittest.TestCase):
   self.assertEqual(p.call(UU['card_idle_wait'],0x30001234,0x20030000,10),1)
   self.assertEqual((len(polled),seen),(1,[[0x30001234,0x20030000,10]]))
 class Recognition(unittest.TestCase):
- # P11 (owner: pads loaded from the Drum Synths folder showed the sample page).
+ # P11 (pads loaded from the Drum Synths folder showed the sample page).
  def view(self,p):
   v=VIEW;p.u.mem_write(v+0x87bc,struct.pack('<I',CELL));p.u.mem_write(v+0x87c4,struct.pack('<I',FILE));p.u.mem_write(v+0x87cc,b'\x0e');return v
  def test_carrier_is_recognised_by_content_whatever_the_stored_path(self):
@@ -234,7 +234,7 @@ class Recognition(unittest.TestCase):
   p=Drum();wav=bytearray(expected()[NAMES[1]]+b'\0\0');p.files['x.wav']=wav;p.path='x.wav'
   self.assertEqual(p.ui_then_file(UU['kick_ui_supported'],self.view(p)),0)
 class Stale(unittest.TestCase):
- # HiHat silence (owner, 4 November): a carrier name alone must not hide a
+ # HiHat silence (4 November): a carrier name alone must not hide a
  # file M7 rejects; choosing the same engine again reloads the real carrier.
  def setup(self,data):
   p=Drum();msgs=[];p.u.hook_add(UC_HOOK_CODE,lambda u,a,n,d:(msgs.append(p.text(u.reg_read(UC_ARM_REG_R0))),p.ret()),begin=0x08104c00,end=0x08104c00)
@@ -246,7 +246,7 @@ class Stale(unittest.TestCase):
   self.assertEqual(p.call(UU['kick_ui_supported'],VIEW),5) # by its name, until the file thread has looked
   self.assertEqual((msgs,p.fs_calls),([],[]))
   p.file_thread();self.assertEqual(p.call(UU['kick_ui_supported'],VIEW),5)
-  self.assertEqual(msgs,['Drum synth file outdated: choose its engine again'])
+  self.assertEqual(msgs,['Old drum file: choose engine again'])
   self.assertEqual(p.ui_card_calls(),[])
   self.assertEqual(bytes(p.files['\\Drum Synths\\HiHat.wav']),good)
   p.call(UU['kick_ui_before'],VIEW);p.u.mem_write(EV,struct.pack('<4I',0xcf,CELL,N.NKEY(0x1ad),2))
