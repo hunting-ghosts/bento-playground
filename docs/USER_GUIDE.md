@@ -4,12 +4,32 @@ This guide covers **Bento Playground** as in the current source: the port to the
 still in development (see [Status](STATUS.md)). It describes what Playground adds or changes; everything else works
 as in the manufacturer's manual. Installation and going back: [Quickstart](QUICKSTART.md).
 
-The pictures are renders of the Playground firmware made in its emulator, not photographs; names and values are
-examples. They were made on the 1.6.8 version, whose pages the 1.7.1 port keeps; where a detail has changed since (the footer,
-for example) the picture was touched up.
+The pictures are renders of the Playground firmware made in its emulator, not photographs. They show a small demo
+project (Kit, Bass, Keys, Pad, Lead, Perc at 120 BPM in a minor key); names and values are examples. The emulator has
+no audio engine, so sample and wavetable waveforms stay empty and nothing moves with the playhead.
+
+## The basics
+
+If you know the Bento, this is most of what you need; the rest of the guide is detail.
+
+- **Pages and views.** A page button opens the first view of its page; pressing it again goes to the next view. The
+  footer shows the views of the page, and a tap on one jumps there.
+- **The header** shows what the eight encoders do on this view. Where a value has dots under it, a tap switches the
+  encoder to a second parameter.
+- **Arrows.** Left/Right move between tracks, steps or notes. Up/Down move between rows, change pitch or page through
+  a long clip.
+- **The pads** have a main job on each page and a second one. Hold the page button and the pads do the second job while
+  you hold it; hold it and press Right to keep it on, hold it and press Left to go back.
+- **Bottom left** is the selected track and its clip.
+- **The burger** (☰, bottom right) holds the actions for the view you are on.
+- **Locks, lanes and macros** are mapped the same way: tap the slot, then touch or turn the parameter it should control.
+- **Colours.** A track's colour means something belongs to that track. White lines mark what is selected.
+
+The rest is easiest to find by trying it, and looking things up here when something surprises you.
 
 ## Contents
 
+- [The basics](#the-basics)
 - [Getting around](#getting-around)
 - [Tracks and Track FX](#tracks-and-track-fx)
 - [Launch](#launch)
@@ -34,7 +54,7 @@ Pads are numbered **1–8 across the top row** and **9–16 across the bottom ro
   and a tap on a tab jumps there. TRACKS: Tracks ⇄ Track FX. SONG: Arranger ⇄ Scenes. MIXER: Track → Level → Pan →
   Delay Send → Reverb Send. FX: Mod FX → Send FX → XY Pads. PROJ: Perform → Macro → Settings → Projects.
   INST on a kit: Kit ⇄ Pad. SEQ walks through the sequencer views of the track.
-- **Bottom left** shows the selected track and its clip (for example "Kit A · Beat") in the track colour.
+- **Bottom left** shows the selected track and its clip (for example "Kit · Beat") in the track colour.
 - **Arrows** do what the table says. A dash means the arrows do nothing there.
 
 | Page | Left / Right | Up / Down |

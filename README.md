@@ -27,7 +27,7 @@ An unofficial community mod for the **1010music Bento**. The idea is to make mor
 - Burger menus tidied up per view, with Duplicate to a new clip and Shift for whole patterns.
 - A visual overhaul based on some obvious inspirations and my personal preferences.
 
-[**Illustrated user guide**](docs/USER_GUIDE.md) — page explanations, controls and limitations. [Status](docs/STATUS.md) says what’s still in progress.
+[**Illustrated user guide**](docs/USER_GUIDE.md) — it starts with [the basics](docs/USER_GUIDE.md#the-basics) on half a page, then page explanations, controls and limitations. [Status](docs/STATUS.md) says what’s still in progress.
 
 ## Get involved
 
