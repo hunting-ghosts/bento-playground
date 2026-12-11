@@ -1,9 +1,9 @@
-/* exp43 (2 Dec 2026:from the online demo): the melodic
+/* exp43 (2 Dec 2026: "i want the melodic euclid design in my actual firmware", from the online demo): the melodic
  * Euclid page as four rows instead of the piano-roll grid. The header (Row, Note, Length, Hits, Rotate, Gate, Vel Mode,
  * Vel Depth) and the encoders stay native (melodic_eu.c); this file only draws the grid area and maps taps to rows.
  *   row  = "Row n" + its note on the left, then the steps: a hit = a block in the track colour, as long as its Gate
  *          (one line) / a square (two lines), an empty step = a dot; 17..32 steps continue on a second line inside the row
- *         ; a white mark where the row ends (< 16 / < 32, rows with hits); the row's playhead = a white frame;
+ *; a white mark where the row ends (< 16 / < 32, rows with hits); the row's playhead = a white frame;
  *   exp43b (2 Dec): bar lines every 4 steps as in the Stepper; an empty row shows 16 dots and no end mark;
  *          a hit's brightness = its velocity after Vel Mode / Vel Depth (like the Stepper's Vel row);
  *   the selected row = two open-sided white lines (Playground selection); a row without hits shows "Off".

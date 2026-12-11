@@ -1,4 +1,4 @@
-/* Testmodus (test recorder) for the 1.7.1 Playground extension (7 Dec 2026). docs/port-1.7.1/TESTMODUS.md.
+/* Testmodus (test recorder) for the 1.7.1 Playground extension (decision, 7 Dec 2026). docs/port-1.7.1/TESTMODUS.md.
  * GPL-3.0-or-later.
  *
  * This file lives in tools/port171/ and is NOT translated by make_tree171: every native address here is a 1.7.1 address
@@ -44,7 +44,7 @@ int ovl_use_top(u32 id);extern u32 ovl_cur;   /* ovl.c: the overlay in the slot 
 #define CPU_FIGURE NFN(0x0813c930,int(*)(void*))
 #define SETTINGS NFN(0x08138508,int(*)(void*,u32*))
 #define GETP NFN(0x08137610,int(*)(void*,void*,u32,void*))
-#define PROJECT ((void*)0x300322c0u)
+#define SELTRACK() (NFN(0x08130cc8,u32(*)(void*,u32))((u8*)MODEL+4,0x131)&7u)   /* exp3q: the model's selected track (property 131 of the project node, as nav2.c); the old PROJECT 300322C0 (handle 0x101) always gave 0 */
 #define VERSION_PTR (*(const char*const*)0x0813442cu)
 #define M7ST ((volatile u32*)0x2404a720u)   /* m7core loader status: 'M7ST', state, code (m7x.c M7X_CORE) */
 #define AUDIO ((volatile u32*)0x240419c0u)  /* M7 copy of the stock audio counters: 'AUD1', late, gaps, max cycles */
@@ -173,7 +173,7 @@ static void flush(St *t,Q *q){
  for(u32 i=0;i<t->len;i++)((u8*)(h+1))[i]=(u8)t->text[i];
  commit(q,h,t->len,0x32u,s_csv);t->len=0;                 /* FA_OPEN_APPEND | FA_WRITE */
 }
-/* exp3d2 (hardware): exp3d switched the Testmodus OFF without a word when the
+/* exp3d2 (hardware: "Testmodus geht immer wieder aus"): exp3d switched the Testmodus OFF without a word when the
    native heap had less than 512 KB + 2 MB left (projects with many samples). Now the ring takes what the heap can give
    (512 / 256 / 128 KB, 1 MB stays for the firmware), else a 16 KB ring in our own .bss (events, no photos); the
    Testmodus never switches itself off, and BENTO_DIAG.log says what it got ("test: on ..."). */
@@ -337,7 +337,7 @@ void tst_frame_o(void){
    if(why==s_pg)t->pending_page_at=0;s->cap=0;t->shot_at=now;u32 n0=t->shots;shot(t,q,why);(void)n0;}}   /* exp3h3: no "Foto NNNN" hint (see HINT below) */
  /* once per second: status line (native CPU, transport, BPM, active track) + our measures */
  if(now-t->status>=1000u){
-  t->status=now;u32 h=0,bpm=0,trk=0;if(SETTINGS(MODEL,&h)&&h)GETP(MODEL,&h,0x8c,&bpm);GETP(MODEL,PROJECT,0x131,&trk);
+  t->status=now;u32 h=0,bpm=0,trk=0;if(SETTINGS(MODEL,&h)&&h)GETP(MODEL,&h,0x8c,&bpm);trk=SELTRACK();
   u32 used=q->wr>=q->rd?q->wr-q->rd:q->size-q->rd+q->wr;
   if(t->len>sizeof(t->text)-300u)flush(t,q);
   int n=SNPRINTF(t->text+t->len,220,f_status,

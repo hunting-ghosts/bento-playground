@@ -85,7 +85,7 @@ typedef struct {
     /* play row */
     uint8_t  complex;       /* 0..100 -> bar complexity rank */
     uint8_t  loud;          /* 0..100, 50 neutral: picks louder bars and scales velocity */
-    uint8_t  fill;          /* fill interval (exp29): 0 Off, 1..7 = a fill every 4, 8, 16, 32, 64, 128, 256
+    uint8_t  fill;          /* fill interval (exp29, owner): 0 Off, 1..7 = a fill every 4, 8, 16, 32, 64, 128, 256
                                PLAYED bars (counted over playback, not per clip); default 3 = 16 */
     uint8_t  variation;     /* 0..100: 0 repeats one bar, 100 wanders freely */
     uint8_t  fill_amt;      /* exp32 (Logic's Fill Amount): fill LENGTH 0..100 %, default 50; see drummer_fill_len */

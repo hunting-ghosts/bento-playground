@@ -9,7 +9,7 @@
 #define ARP_RATES 8u
 #define ARP_MODES 5u /* Up, Down, Up/Down, As played, Random */
 typedef struct {u32 serial,magic,on,track,mode,rate,octaves,gate,bpm,spare[7];} ArpMail; /* on: 0 off, 1 on, 2 latch */
-/* p171 arphold (6 Dec:named "Hold"):
+/* p171 arphold (6 Dec: "a drone-mode after latch on the arpeggiator that holds a note indefinitly", named "Hold"):
  * on = 3 Hold, 1.7.1 only. Latched like Latch, but every held note (with its chord tones) sounds at once and stays on
  * until the next group of presses replaces it or the arp leaves Hold (Off, On, Latch, another track). ARP_LATCHED: the
  * modes that keep notes after letting go. The Hold bookkeeping (ArpState hold/ndr/dr) sits in the 24 bytes of padding

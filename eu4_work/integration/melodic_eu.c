@@ -64,7 +64,7 @@ static void capture(PianoEu *s){
  e->seq=seq;e->owner=owner;e->steps=len;e->pad=s->row;e->valid=1;e->velocity=100;e->scratch=*eu_shared_scratch();
  u32 pitch=0;s->assigned=live_row_pitch(e,s->row,&pitch);
  EuPad p=live_value(e);u32 gate=eu_gate(p)?eu_gate(p):4;
- e->preview=EU_MEL|(gate<<8)|(s->assigned?pitch:48u); /* default C3 (Bento naming) = MIDI 48 */
+ e->preview=EU_MEL|(gate<<8)|(s->assigned?pitch:48u); /* maintainer: default C3 (Bento naming) = MIDI 48 */
  u32 grid=W(v,0x11cd14);if(!W(v,0x11cd10)&&grid<15)e->preview|=(grid+1u)<<20; /* P17: absolute-tick clip, see eu_unit */
  {extern int live_mel_unit(Euclid*);if(s->assigned)live_mel_unit(e);}
 }
@@ -197,8 +197,12 @@ int piano_eu_toolbar(void *m,void *out){
  return nav_footer(out,type==14,nav_view(),PIANO_PAGE,s&&s->select,"Select");
 }
 __attribute__((section(".pad3"))) int piano_select_none(void *v){NFN(0x08174bac,void(*)(void*,u32))((u8*)v+0x38,0);rebuild(v);return 1;} /* R6 burger Select None */
-int piano_selecting(void *v){PianoEu *s=state(0);return s&&s->view==(u32)v&&piano_notes_ok(s)&&s->select;}
-int piano_select_toggle(void *v){PianoEu *s=state(1);if(!s)return 0;s->view=(u32)v;if(!piano_notes_ok(s))return 0;s->select=!s->select;B((u8*)v+0x38,0xa50)=s->select?1:0; /* P18: own state; on = native box mode (rectangle works, no note writing), off = native editing. */B((u8*)v+0x38,0x4f0)=1;s->select_drag=0;rebuild(v);return 1;}
+/* exp3m (hardware exp3l2: Select did nothing in the one-shot Seq view): the one-shot piano view (+125DAE set) is not
+   piano_notes_ok (that guards the melodic Euclid / note code); Select needs only a clip of the shown one-shot owner */
+static __attribute__((noinline)) int sel_ok(PianoEu *s){void *v=(void*)s->view;if(piano_notes_ok(s))return 1;
+ return v&&B(MODEL,0x12c)==PIANO_PAGE&&W(v,0x11cd00)&&W(v,0x11cd08)==current_owner()&&owner_type(W(v,0x11cd08))==14;}
+int piano_selecting(void *v){PianoEu *s=state(0);return s&&s->view==(u32)v&&sel_ok(s)&&s->select;}
+int piano_select_toggle(void *v){PianoEu *s=state(1);if(!s)return 0;s->view=(u32)v;if(!sel_ok(s))return 0;s->select=!s->select;B((u8*)v+0x38,0xa50)=s->select?1:0; /* P18: own state; on = native box mode (rectangle works, no note writing), off = native editing. */B((u8*)v+0x38,0x4f0)=1;s->select_drag=0;rebuild(v);return 1;}
 void piano_mode_set(void *v,int mode){PianoEu *s=state(1);if(!s)return;s->view=(u32)v;if(!piano_ok(s))return;s->mode=mode;if(mode){capture(s);live_begin(&s->e);done(s);}rebuild(v);}
 
 __attribute__((section(".banktext"))) int piano_eu_pads_select(void){
@@ -208,11 +212,11 @@ __attribute__((section(".banktext"))) int piano_eu_pads_select(void){
 void *piano_current_view(void){PianoEu *s=state(0);return s&&piano_notes_ok(s)?(void*)s->view:0;}
 
 /* P17 piano hardware events (vtable slot 13 entry 0815B548), before native.
- * 1. on P16: Native AD
+ * 1. Maintainer on P16: "the Row encoder is actually choosing a step". Native AD
  *    (encoder turn) sends encoder 1 in the Step tab to the grid cursor
  *    (081763F2) instead of the encoder bar. While the Euclid view owns the
  *    encoders, encoder 1 goes to the bar like encoders 2..8 (0817037C).
- * 2.: Left/Right should go to the previous/next note in every view, not
+ * 2. Maintainer: Left/Right should go to the previous/next note in every view, not
  *    the previous/next sequence (native AE -> 0815B3EC). The note after (or
  *    before) the first selected one, in time then pitch order, becomes the
  *    only selected note (native selection 08174BAC/08174C4E). Live chord mode
@@ -267,7 +271,7 @@ __attribute__((used,retain)) int piano_hw(void *v,void *e){
  if(code==NEV(0xad)&&W(e,8)==0&&s&&s->mode&&s->view==(u32)v&&piano_ok(s)&&!chord_view_visible()){ /* P18: any native tab (P17 required Step; hardware was on Seq) */
   NFN(0x0817037c,void(*)(void*,u32,u32))((u8*)v+0x55f0,0,W(e,12));return 1;
  }
- /* exp22 (23 Nov): in the
+ /* exp22 (23 Nov: "the left encoder switches through the chords instead of changing the chord types"): in the
     Chord view too, encoder 1 goes to the encoder bar (Chord type) and not to the native grid cursor. */
  if(code==NEV(0xad)&&W(e,8)==0&&chord_view_visible()&&B(MODEL,0x12c)==PIANO_PAGE){
   NFN(0x0817037c,void(*)(void*,u32,u32))((u8*)v+0x55f0,0,W(e,12));return 1;
@@ -277,8 +281,8 @@ __attribute__((used,retain)) int piano_hw(void *v,void *e){
  return 0;
 }
 
-/* P17 (on P16).
-    The native piano grid's drag on empty space
+/* P17 (on P16: "the selection rectangle always opens from the lower
+ * middle, no matter where I tap"). The native piano grid's drag on empty space
  * (mode 5, 081762B0) spans the rectangle from the anchor at grid +A48, but the
  * native touch-down (08174998) stores that anchor only while box-select (+A50)
  * is on; otherwise a stale anchor is used. Store the first finger first. */
@@ -377,7 +381,7 @@ __attribute__((used,retain)) void grid_touch_move(void *g,void *point,u32 id){
 }
 
 /* P20: Chord or Euclid is the visible melodic view (native tab lights must stay off). */
-/* exp43 (2 Dec): the Euclid page draws its four rows
+/* exp43 (2 Dec: "i want the melodic euclid design in my actual firmware"): the Euclid page draws its four rows
    (tools/ext/port/eucview.c, ext ops 31 paint / 32 touch); the selected row + 1 while the page shows, else 0. */
 __attribute__((used,retain)) u32 piano_eu_row(void *v){PianoEu *s=state(0);return s&&s->mode&&s->view==(u32)v&&piano_ok(s)?s->row+1u:0;}
 #if BENTO_FW==171
@@ -395,4 +399,5 @@ static int eu_rows_touch(void *g,void *point){
  (void)g;(void)point;return 0;
 #endif
 }
+int piano_eu_clear(void){PianoEu *s=state(0);if(!s||!s->mode||!piano_ok(s)||chord_view_visible())return 0;generate(s,2,0);return 1;} /* exp3r (burger audit): Clear = Hits 0 */
 int piano_custom_view(void){PianoEu *s=state(0);if(B(MODEL,0x12c)!=PIANO_PAGE)return 0;return chord_view_visible()||(s&&s->mode&&piano_ok(s));}

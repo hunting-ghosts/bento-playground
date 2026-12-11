@@ -18,7 +18,7 @@ typedef struct {
  u32 ready_mask;
  /* R5: one cached native label per pad for the number and the mute mark.
     A single shared label was re-rasterised for every tile on every full
-    repaint (~3.7x the native cost, : stuttering pad view). */
+    repaint (~3.7x the native cost, maintainer: stuttering pad view). */
  u8 label[32][0x80];
 } Bank;
 void **inst_bank_state_slot(void);
@@ -130,7 +130,7 @@ static __attribute__((section(".bankdraw"))) int draw(void *tile,void *ctx){
  return 1;
 }
 #if BENTO_FW>=168
-/* Run 21: the bank's row frame (two native boxes, view +40D0 / +4110 on 1.6.8: the row of pads the
+/* Run 21 (decision): the bank's row frame (two native boxes, view +40D0 / +4110 on 1.6.8: the row of pads the
    encoders reach) becomes thin white lines above and below, open sides. A shown box is kept hidden with our flag
    value 3 (the native row switch shows/hides them with 0/1) and every tile draws its part of the two lines.
    (Main UI text, not the full .bankdraw cave.) */

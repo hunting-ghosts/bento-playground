@@ -8,8 +8,8 @@ BACKBEAT = {'rock', 'funk', 'hiphop', 'soul', 'pop', 'punk', 'dance'}
 STYLES = ['rock', 'funk', 'latin', 'jazz', 'hiphop', 'soul', 'neworleans', 'afrobeat', 'afrocuban', 'pop', 'reggae', 'punk', 'dance']
 NICE = {'hiphop': 'Hip-hop', 'neworleans': 'New Orleans', 'afrocuban': 'Afro-Cuban', 'afrobeat': 'Afrobeat'}
 MAX_PER_STYLE = 15
-# Grooves the maintainer rejected by ear (id: reason)
-REJECTED = {'drummer2/session1/1': 'decided 23 Nov: rock preview did not work (23-min jam, off the bar grid, crash riding)'}
+# Grooves the owner rejected by ear (id: reason)
+REJECTED = {'drummer2/session1/1': 'owner 23 Nov: rock preview did not work (23-min jam, off the bar grid, crash riding)'}
 _NM = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'names_v3.json')))
 REJECTED.update(_NM['drop']); NAMES = _NM['names']
 # Typical tempo ranges per style (BPM) for "usable in a song" scoring.

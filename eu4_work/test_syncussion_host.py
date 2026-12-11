@@ -14,9 +14,9 @@ METAL = 1 + 6*2 + 18*0 + 54*1  # the fixed Metal switch word of kick.cpp (R6.4):
 
 
 class Tests(unittest.TestCase):
-    """Run 14 (item 5b, 13 Nov): the engine is specialised to Metal. The tests of the other five modes and of
+    """Run 14 (item 5b, owner 13 Nov): the engine is specialised to Metal. The tests of the other five modes and of
     the switch word (test_switch_encoding_is_lossless_and_independent, test_all_modes_are_distinct_finite_and_audible,
-    mode loops) went with that code (removal of Syncussion leftovers); the bit-identity tests below
+    mode loops) went with that code (approved removal of Syncussion leftovers); the bit-identity tests below
     compare the Metal engine with the six-mode reference at the Metal switch word."""
     @classmethod
     def setUpClass(cls):

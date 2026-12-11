@@ -61,3 +61,39 @@ static const int fx_hi[19]={1,20000,120,20000,120,600,20000,120,1,0,20,100,2000,
 static const int fx_default[18]={0,120,0,1000,0,100,6000,0,0,-18,3,10,120,1,0,100,0,-1};
 #endif
 static inline int key_index(u32 key){for(int i=0;i<FX_NKEYS;i++)if(fx_keys[i]==key)return i;return -1;}
+
+#if BENTO_FW>=171
+/* Playground 1.1 (1.7.1 port, owner 7 Dec 2026, Bento_Ladder_TrackFX_Design_2026-12-07.md): Track FX Ladder in front of
+   the EQ (Ladder -> EQ -> Compressor -> Saturator), our own effect (eu4_work/track_fx/ladder.c), per track, saved in the
+   project. Its own RAM next to the m7core loader RAM (M7CORE.md section 4; 2404A400..2404A6FF had no user, no stock
+   literal points into 2404A000..2404A8A0 - m7core171.py checks it), NOT cleared at boot (magic + serial):
+     2404A400 LdMail  M4 writes (seqlock serial: odd while writing), M7 invalidates + reads (Ladder values per track
+                      index, the track handles are FxMail's of the same publish)
+     2404A500 LdUi    M4 only: the Ladder values parallel to Ui.live / Ui.pending (fx_ui.c)
+   Encoder keys: the 1.7.1 plugin parameter keys Param 25..32 (0x20C..0x213, raw 1.7.1 numbers). The plugin pages that
+   used them are cut (PLUGIN_CUT.md); the keys stay registered (projects keep plugp24..31) and our view swallows their
+   cell events like the other Track FX keys, so no plugin value of a project is touched. With --keep-plugins a plugin
+   may own the descriptor: then the Ladder bank stays empty (ld_registry refuses), Track FX itself still opens. */
+#define TF_LADDER 1
+#define LD_MAIL_ADDR 0x2404a400u
+#define LD_UI_ADDR 0x2404a500u
+#define LD_MAIL_MAGIC 0x3244414cu /* "LAD2" (exp3y: tenths) */
+#define LD_N 8
+typedef struct {u32 magic,serial;short v[8][LD_N];} LdMail;
+typedef char LdMailFits[(sizeof(LdMail)<=0x100)?1:-1];
+#define LDMAIL ((volatile LdMail*)LD_MAIL_ADDR)
+#define LD_KEY0 0x20cu /* keys LD_KEY0 + 0..7 (flash room: computed, no table) */
+#define ld_key(i) ((u16)(LD_KEY0+(u32)(i)))
+#define ld_index(key) ((u32)(key)-LD_KEY0<(u32)LD_N?(int)((u32)(key)-LD_KEY0):-1)
+/* exp3y (10 Dec): Reso, Drive, Env, Key Trk (LD_FINE) in tenths of a %; saved as _42.._46 next to the whole-% _32.._36 */
+#define LD_FINE(i) ((0x5cu>>(u32)(i))&1u)
+static const short ld_lo_ui[LD_N]={0,20,0,0,-1000,5,0,100}; /* exp3l maintainer: no Mix parameter - Mix fixed at 100 % (old projects clamp to it) */
+static const short ld_hi_ui[LD_N]={1,20000,1000,1000,1000,5000,1000,100};
+static const short ld_default[LD_N]={0,1200,300,0,0,250,0,100}; /* = ladder.h LD_DEF_INIT; exp3l maintainer: Drive 0 % */
+#define FX_SNAP (18+LD_N) /* fx_screen_snapshot: values 0..17 Track FX, 18..25 Ladder */
+#define FX_LD_MID 333      /* middle of the shared Ladder+EQ picture (x 56..610): tap boundary, "EQ" title */
+#define FX_BANKS 4u       /* 0 Ladder, 1 EQ, 2 Compressor, 3 Saturator (Left/Right order) */
+#else
+#define FX_SNAP 18
+#define FX_BANKS 3u
+#endif

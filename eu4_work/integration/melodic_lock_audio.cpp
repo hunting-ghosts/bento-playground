@@ -18,7 +18,17 @@ static MelAudio *mel_state(int coherent){
  if(!b)return 0;u32 p=b->reserved[0];if(!eu_memory(p,sizeof(MelAudio)))return 0;
  return (MelAudio*)p;
 }
+#if BENTO_FW>=171&&defined(M7C_HOOK)   /* only in the m7core module (the old flash cave has no room) */
+/* exp3n: the lock word of the note about to start, for the Ladder (fx_audio.cpp tf_ladder_note, called from the
+   note-on 08061920 between mel_pending and mel_pending_clear) - every track, whether or not its synth locks are on */
+static u32 ldw_seq,ldw_word;
+extern "C" __attribute__((used)) u32 mel_ladder_word(void *seq){return seq&&(u32)seq==ldw_seq?ldw_word:0;}
+#define LDW_SET(q,w) (ldw_seq=(u32)(q),ldw_word=(w))
+#else
+#define LDW_SET(q,w) ((void)0)
+#endif
 extern "C" __attribute__((used,retain)) void mel_pending(void *seq,void *router,u32 pad,u32 word){
+ LDW_SET(seq,word);
  MelAudio *s=mel_state(1);if(!s)return;s->queue=s->word=0;
  if(!word||!has_locks(word)||!seq||!router)return;
  invalidate((u32)s,64);u32 serial=s->serial;int enabled=0;
@@ -29,7 +39,7 @@ extern "C" __attribute__((used,retain)) void mel_pending(void *seq,void *router,
  u32 n=W(router,0x508);if(n>160)return;
  for(u32 i=0;i<n;i++)if(W(router,8+i*8)==h){s->queue=W(router,4)+W(router,12+i*8)*0x604;s->word=word;break;}
 }
-extern "C" __attribute__((used,retain)) void mel_pending_clear(){MelAudio *s=mel_state(0);if(s)s->queue=s->word=0;}
+extern "C" __attribute__((used,retain)) void mel_pending_clear(){LDW_SET(0,0);MelAudio *s=mel_state(0);if(s)s->queue=s->word=0;}
 extern "C" __attribute__((used,retain)) void mel_queue(void *queue,void *record){
  MelAudio *s=mel_state(0);if(!s||!s->word||s->queue!=(u32)queue||B(record,0)!=0x12)return;
  B(record,1)=ML_MARK;H(record,2)=ML_SIGNATURE;W(record,20)=s->word;

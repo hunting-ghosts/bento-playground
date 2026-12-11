@@ -73,7 +73,7 @@ static const M7Slope *slope_of(u32 handle){
  return 0;
 }
 /* the slope entry of this filter's track and which filter it is (0 / 1); 0 = not a generic instrument's record or no entry */
-/* exp42 (exp41 log, "m7: probe vt=80ac700 rec=2000e0d4 c8=9a d4=80acf68"): on the device the synth's filter records
+/* exp42 (owner's exp41 log, "m7: probe vt=80ac700 rec=2000e0d4 c8=9a d4=80acf68"): on the device the synth's filter records
    sit in instruments of other classes than the emulator's generic instrument (vtables 080ACF68, 080ACF08 seen): the word
    at record -C8 was the track handle itself, i.e. the instrument starts at record -D4 (Filter 2's place) with its
    vtable there and the handle at +0C. The instrument is now found by its shape, not by one vtable: an object start

@@ -1,4 +1,4 @@
-/* Playground SD-card extension: the Drummer (exp28, exp29, exp31). Design: docs/drummer/DESIGN.md (exp31
+/* Playground SD-card extension: the Drummer (exp28, exp29, exp31). Design: docs/drummer/DESIGN.md (approved; exp31:
  * /tmp/exp31/PLAN.md, hardware video of exp30); engine: tools/drummer/engine (linked into this extension). Every native
  * address is a 1.6.8 address. GPL-3.0-or-later.
  *
@@ -165,7 +165,7 @@ static Clip *clip_of(u32 owner,u32 row,int make){
 }
 static u32 row_of(u32 seq){u32 r=99;GETP(MODEL,&seq,0x73,&r);return r;}
 static u32 steps_of(u32 seq){u32 n=0;GETP(MODEL,&seq,0x62,&n);return n>256?256:n;}
-static u32 seq_of(u32 owner,u32 row){u32 c=0;for(u32 i=0;i<64&&CHILD(MODEL,&owner,i,&c);i++)if(TYPE(MODEL,&c)==0x18&&row_of(c)==row)return c;return 0;}
+static u32 seq_of(u32 owner,u32 row){u32 c=0;for(u32 i=0;i<256&&CHILD(MODEL,&owner,i,&c);i++)if(TYPE(MODEL,&c)==0x18&&row_of(c)==row)return c;return 0;}
 static void *view(void){return view_on&&PAGE==0x27?(void*)view_on:0;}
 static Clip *shown(void){void *v=view();if(!v)return 0;u32 seq=W(v,0x113e4),owner=W(v,0x113e8);return clip_of(owner,row_of(seq),1);}
 
@@ -396,7 +396,7 @@ static void writer(void){
 /* ---- drawing -------------------------------------------------------------------------------------------------- */
 /* exp31 (coordinator: names and values looked almost equally bright): the names here are a darker shade of the
    label grey (shade 11 of colour 6, #757D7C). Every other Playground page uses F6 (#A0AAA9) for names - measured the
-   same on the Steps page - so this view is deliberately darker than the rest until the maintainer decides for all pages. */
+   same on the Steps page - so this view is deliberately darker than the rest until the owner decides for all pages. */
 #define GREY 0xb6u
 #define WHITE 0xf2u
 #define LINE 0x53u
@@ -469,7 +469,7 @@ static int get(Clip *c,u32 k){
 static const short lo_[NKEYS]={0,0,50,-100,0,0,-100,0,0,0,0,0,-1,-4,-4,-4,0,0,40},hi_[NKEYS]={STYLES-1,99,75,100,100,100,100,LEN_STOPS-1,100,100,7,100,1,4,4,4,100,100,250};
 /* exp29 (every encoder far too slow): values per slow detent (12800 raw units); 0 = a stop control: one item per
    detent, never more in one turn record, no acceleration. The others get the native acceleration (factor 1..6). */
-/* exp33 (A2 / A3:Ghosts up much faster than down): native encoder arithmetic. A turn is
+/* exp33 (A2 / A3: "feels like work", Ghosts up much faster than down): native encoder arithmetic. A turn is
    multiplied by the native acceleration (08174454 / 08174470, factor 1..6, the native cells' own functions) and added to
    a raw position; a value takes `units` raw units, as in a native cell: a list (Style, Groove, Length, Fill, Half/Dbl,
    Kick/Snare, Hats, Perc) 12800 like a native list, a number the same share of its range as a native percent control
@@ -649,7 +649,7 @@ static u32 hash_of(Clip *c){
  for(u32 k=0;k<NKEYS;k++)h=h*31u+(u32)get(c,k);
  return h;
 }
-/* ---- Drummer memory (exp29): Select reads "Store"; a tap keeps every encoder value and the seed and the button
+/* ---- Drummer memory (exp29, owner): Select reads "Store"; a tap keeps every encoder value and the seed and the button
    reads "Back"; a tap on "Back" brings them back (the playing bar changes at once, exp31) and the button reads "Store"
    again; holding it about 1 s overwrites the memory with the current state. One memory per clip, saved with the
    project. The clip's Length is not part of it (it is the clip, not the Drummer). */
@@ -703,7 +703,10 @@ static int hw(u32 code,u32 index,u32 *rec){
   ACC_PUSH(hist[index],d,ACC_CLOCK);int f=ACC_FACTOR(hist[index]);if(f<1)f=1;if(f>6)f=6;
   int a=acc[index]+d*f,steps=a/u;acc[index]=a-steps*u;
   if(steps){int v=get(c,k);set(c,k,v+steps);if(get(c,k)!=v+steps)acc[index]=0;}return 1;}
- /* exp29: Up / Down switch the two encoder rows; Left / Right stay native */
+ /* nav2 B (7 Dec): Left / Right = the previous / next Groove (key 1, as its encoder: a first touch claims) */
+ if((code==0xaf||code==0xb0)&&(index==0||index==9)){if(code!=0xaf||c->ask||list_open)return 1;int dv=index==9?1:-1;
+  if(!c->on&&!claim(c)){c->pend_k=1;c->pend_v=dv;c->pend_code=0;acc_clear();return 1;}set(c,1u,get(c,1u)+dv);return 1;}
+ /* exp29: Up / Down switch the two encoder rows */
  if((code==0xaf||code==0xb0)&&(index==1||index==8)){
   if(code==0xaf&&row_sel!=(index==8)){row_sel=index==8;acc_clear();full_req=1;}return 1;}
  return 0;
@@ -729,9 +732,8 @@ static int touch(u32 op,u32 v,u32 *pt){
  return 1;
 }
 /* burger (native popup, at most 9 cells): Drummer On / Off, Reroll, Hand, Cross Stick, Crash after fill, Follow, Undo, Copy,
-   Paste. exp36 (Reroll, Hand, Cross Stick, Crash after fill, Follow, Undo, Double, Halve, Copy, Paste, Clear):
-   the native popup holds 9 cells, so Double / Halve / Clear stay in the Steps / Seq views' burger (same clip). exp36 (
-   show what is on AND what a tap selects): a switch cell reads "Name: current > next" (the native popup draws one text in
+   Paste. exp36 (list: Reroll, Hand, Cross Stick, Crash after fill, Follow, Undo, Double, Halve, Copy, Paste, Clear):
+   the native popup holds 9 cells, so Double / Halve / Clear stay in the Steps / Seq views' burger (same clip). exp36 (show what is on AND what a tap selects): a switch cell reads "Name: current > next" (the native popup draws one text in
    one colour per cell; ">" because the font has no guillemet; short names: a cell is about 175 px - "Cross" = Cross Stick,
    "Crash" = Crash after fill, "Follow: Trk 2 >" opens the track list). Freeze is gone. */
 #define ID_ONOFF 0x108au
@@ -745,10 +747,10 @@ static void menu(u8 *m){
  Clip *c=shown();if(!c)return;
  static const u32 keep[]={0x1034,0x1030,0x1032}; /* 1.6.8 ids (NUI) of Undo, Copy, Paste */
  static const char *const kn[]={"Undo","Copy Seq","Paste Seq"};
- if(c->s.follow&&c->s.follow<=8)SNPRINTF(follow_txt,sizeof(follow_txt),"Follow: Trk %d >",(int)c->s.follow);
+ if(c->s.follow&&c->s.follow<=8)SNPRINTF(follow_txt,sizeof(follow_txt),"Follow: Trk %d",(int)c->s.follow);
  u32 keys[9]={ID_REROLL,ID_HAND,ID_CROSS,ID_CRASH,ID_FOLLOW},i;   /* exp37: no On / Off line, the others move up */
  const char *names[9]={"Reroll",c->s.hand_ride?"Hand: Ride > Hat":"Hand: Hat > Ride",c->s.cross_stick?"Cross: On > Off":"Cross: Off > On",
-  c->s.crash_off?"Crash: Off > On":"Crash: On > Off",c->s.follow&&c->s.follow<=8?follow_txt:"Follow: Off >"};
+  c->s.crash_off?"Crash: Off > On":"Crash: On > Off",c->s.follow&&c->s.follow<=8?follow_txt:"Follow: Off"};   /* exp3r (burger audit: "Follow: Off >" was cut): the state, a tap opens the track list */
  for(i=0;i<3;i++){keys[5+i]=keep[i];names[5+i]=kn[i];}
  for(i=0;i<9;i++){u8 *cell=m+4+i*20;for(u32 j=0;j<5;j++)W(cell,j*4)=0;if(i<8){W(cell,0)=keys[i];W(cell,4)=(u32)names[i];W(cell,16)=1;}}B(m,0xcc)=8;
 }
@@ -800,6 +802,7 @@ static void set_on(Clip *c,int on){
 /* exp36: "New clip" = the next free row of the track (after this one, else the first free one before it); the
    native slot selection makes the clip (as a slot tap in Launch does) and the step view shows it; the Drummer settings of
    this clip go with it and it is turned on there. No free row: nothing happens. */
+#pragma clang section text=".ovl.drm"   /* exp3v (resident room): only the overlay calls them (claim callback, ops) */
 static void new_clip(Clip *c){
  u32 r=16;for(u32 k=1;k<16&&r==16;k++){u32 q=(c->row+k)&15u;if(!seq_of(c->owner,q))r=q;}if(r==16)return;
  u32 owner=c->owner;drummer_state s=c->s;
@@ -812,6 +815,7 @@ static void pending(Clip *c){
  if(c->pend_k>=0){u32 k=(u32)c->pend_k;c->pend_k=-1;set(c,k,get(c,k)+c->pend_v);}
  if(c->pend_code){u8 e[20];for(u32 i=0;i<20;i++)e[i]=0;H(e,0)=(u16)c->pend_code;c->pend_code=0;view_event((void*)view_on,e);}
 }
+#pragma clang section text=""
 static int view_event(void *v,u8 *e){
  u32 code=H(e,0);
  if(code==EV171(0x49)||code==EV171(0x4a)||code==0x1055){if(view_on)enter(0,0);return 0;}
@@ -1003,10 +1007,10 @@ static void tab_ink(void){
   if(B(wd,0xac))return;   /* lit = the Drummer view: native white */
   u8 ink=0xf6u;(void)mine;   /* exp52: the same ink as the other footer tabs (native F6), no "owned" grey / white */ if(B(l,0x53)!=ink){B(l,0x53)=ink;B(l,0x5c)=1;}return;}
 }
-int slope_tap(void*);void slope_paint(void*,void*);void slope_save(void*,void*);void slope_load(void*,void*);void slope_adopt(u32,u32);void slope_tick(void);int slope_turn(u32,u32*); /* slope.c (exp36, exp37) */
+int slope_tap(void*);void slope_paint(void*,void*); /* slope.c (exp36, exp37) */
 int berlin_drum(u32,u32,u32) __attribute__((weak)); /* Berlin view (berlin_view.c, build_ext.py --berlin): frame, encoders / arrows, save / load */
-/* exp46 (2 Dec):
-    every frame the raw touch report of the UI task (GT911 points, read by 08101C78 into the task
+/* exp46 (2 Dec: "two finger scrolling down from the top makes the macro header appear, scrolling from the middle back
+   up makes it disappear"): every frame the raw touch report of the UI task (GT911 points, read by 08101C78 into the task
    loop's stack buffer 30018DD8: count +0, point i at +4 + 12 i, y +6 from the bottom) - two fingers moving together
    90 px down from the top area = macros on any page (macro_view_set 2), up from below it = back to the page's row. */
 int macro_overlay(void),macro_armed(void),macro_snapshot(u32,void*);void macro_view_set(int),macro_disarm(void);   /* macro_ui.c */
@@ -1014,7 +1018,7 @@ static int g_y0;static u8 g_on,g_done,g_mine,g_map,g_back;static u32 g_cnt;
 static void gesture(void){const u8 *t=(const u8*)0x30018dd8u;u32 n=H(t,0);if(n<2||n>5){g_on=0;return;}
  int y=480-((int)(short)H(t,6)+(int)(short)H(t,18))/2;if(!g_on){g_on=1;g_done=0;g_y0=y;return;}if(g_done)return;
  int d=y-g_y0;
-/* exp47: the same two-finger swipe down from the top
+/* exp47 ("getting it back proves to be difficult in many views"): the same two-finger swipe down from the top
     toggles - on when off, off when on (also while a macro is armed for mapping); the swipe up from the middle still closes */
  int close=(g_y0<140&&d>90&&(macro_overlay()||g_map))||(g_y0>=140&&d<-90&&(macro_overlay()||g_map));
  if(close){if(g_map)macro_disarm();g_map=0;g_back=0;macro_view_set(0);g_mine=0;g_done=1;}
@@ -1030,13 +1034,13 @@ static void map_tick(void){
  if(!g_map)return;
  if(!macro_armed()||(macro_snapshot(g_map-1u,sn)&&sn[1]>g_cnt)){if(macro_armed())macro_disarm();g_map=0;g_back=1;}
 }
-int drum(u32 op,u32 a,u32 b){
+__attribute__((noinline)) int drum(u32 op,u32 a,u32 b){
  if(berlin_drum){int r=berlin_drum(op,a,b);if(r)return r;}
  {void arr_tick(void);int arr_hw(u32,u32*);int arr_paint(void*,void*);   /* exp48: the Song page Arrange view (arrange.c) */
-  if(op==1)arr_tick();if(op==4&&arr_hw(a,(u32*)b))return 1;if(op==18&&arr_paint((void*)a,(void*)b))return 0;
+  if(op==1){u32 mq_t(void);void mq_add(u32,u32);u32 t0=mq_t();arr_tick();mq_add(5,t0);}if(op==4&&arr_hw(a,(u32*)b))return 1;if(op==18&&arr_paint((void*)a,(void*)b))return 0;
   void arr_save(void*,void*);void arr_load(void*,void*);void arr_adopt(u32,u32);if(op==6)arr_save((void*)a,(void*)b);if(op==7)arr_load((void*)a,(void*)b);if(op==11)arr_adopt(a,b);}
  if(op==1){void msd_tick(void);msd_tick();}   /* exp51: the Multisample dashboard graphs (msdash.c) */
- if(op==1){session_tick();slope_tick();groove_tick();tab_ink();gesture();map_tick();}   /* Settings from pads.txt, filter slopes: not the Drummer's, run in any case */
+ if(op==1){session_tick();groove_tick();tab_ink();gesture();map_tick();}   /* Settings from pads.txt, filter slopes: not the Drummer's, run in any case */
  {int cv_pg_drum(u32,u32,u32);if((op==4||op==17)&&cv_pg_drum(op,a,b))return 1;}
  if(op==20)return 1;   /* exp46: one-finger header swipes no longer switch the macros (two fingers do, gesture() below) */
  if(op==17)return slope_tap((void*)a);      /* exp36: a tap on a header cell (macro_ui.c) */
@@ -1051,22 +1055,18 @@ void hold_watch(u32,const u32*);if(op==4)hold_watch(a,(const u32*)b);
 #endif
    }return 1;   /* piano_eu_pick (static in melodic_eu.c, 1.6.8 exp47 image) */}}}}
 int mst_hw(u32);if(op==4&&mst_hw(a))return 1;   /* exp44: Left / Right page the melodic Steps cells */   /* exp43: which message makes a LAUNCH / MIXER tap "used" */
- if(op==4&&slope_turn(a,(u32*)b))return 1;   /* exp37: Band Pass Resonance on the Width encoder */
  if(op==18){slope_paint((void*)a,(void*)b);return 0;}  /* exp36: an encoder bar painted (playground_ui.c pg_bar_paint) */
- if(op==6)slope_save((void*)a,(void*)b);
- if(op==7)slope_load((void*)a,(void*)b);
- if(op==11)slope_adopt(a,b);
  if(!mem_ok())return 0; /* exp33 (A11): no SDRAM for the Drummer's state: it is off (footer and views as without it) */
  switch(op){
   case 0:return view()!=0;
   case 1:writer();return 0;
-  case 2:view_tick((void*)a,(void*)b);return 0;
+  case 2:{void sk_tick_r(void);sk_tick_r();}view_tick((void*)a,(void*)b);return 0;   /* exp3s: page 27's frame tick runs Shift (seqview.c) */
   case 3:return paint((void*)a,(void*)b);
   case 4:return view()&&ovl_use(OVL_DRM)&&hw(a&0xffffu,a>>16,(u32*)b);
   case 5:return view_event((void*)a,(u8*)b);
   case 6:save((void*)a,(void*)b);return 0;
   case 7:load((void*)a,(void*)b);return 0;
-  case 8:if(view()&&ovl_use(OVL_DRM))menu((u8*)a);return 0;
+  case 8:if(view()&&ovl_use(OVL_DRM)){menu((u8*)a);return 1;}return 0;   /* exp3s: 1 = the Drummer took the burger */
   case 9:if(b){enter((void*)a,1);return 1;}enter(0,0);return 0;
   case 10:return 1;
   case 11:for(u32 i=0;i<8;i++)if(tracks[i].used&&tracks[i].owner==a)tracks[i].owner=b;for(u32 i=0;i<CLIPS;i++)if(clips[i].owner==a){clips[i].owner=b;clips[i].seq=0;}return 0;

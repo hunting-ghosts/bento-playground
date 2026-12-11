@@ -25,13 +25,41 @@ typedef unsigned char u8;
 #define SLS static
 #endif
 #endif
+/* exp3n (1.7.1 only): Playground Ladder targets 32 Cutoff (raw 0..1000 = 20 Hz * 1000^(raw/1000), shown in Hz),
+   33 Env (raw 0..200 = -100..+100), 34 Decay (raw 0..999 = 5..5000 ms in 5 ms steps). Pairs with one of them are a THIRD
+   block of the v2 code space after the 30/31 block (every older code keeps its meaning; 2,053,805,833 < 2^31). The
+   Ladder is a per-track effect: a note's lock sets the track's Ladder from that note on, the next note without one
+   gives the track's own value back (fx_audio.cpp tf_ladder_note). */
+#if BENTO_FW>=171
+#define LK_MAX 34u
+#define LK_EXT30 250111862u   /* pairs of the 30/31 block (LOCK_PAIR_COUNT ..) */
+SLS u32 value_count(u32 k){return k==0?1:k==1?1081:k==2?48001:(k==3||k==4)?2001:k<=11?1001:k==12?156:k<=29?101:(k<=31)?1001:k==32?1001:k==33?201:k==34?1000:0;}
+#else
+#define LK_MAX 31u
 SLS u32 value_count(u32 k){return k==0?1:k==1?1081:k==2?48001:(k==3||k==4)?2001:k<=11?1001:k==12?156:k<=29?101:(k<=31)?1001:0;}
+#endif
 SLS u32 lock_kind(u32 w){
  u32 k=(w>>16)&255,v=w&65535;
- return (w&0xff000000u)==LOCK_TAG && k && k<=31 && v<value_count(k)?k:0;
+ return (w&0xff000000u)==LOCK_TAG && k && k<=LK_MAX && v<value_count(k)?k:0;
 }
 static u32 synth_model(u32 k){return k>=12&&k<=19?1:k>=20&&k<=24?3:k>=25&&k<=29?5:0;}
 SLS u32 synth_index(u32 k){return k-(k<=19?12:k<=24?20:25);}
+#if BENTO_FW>=171
+/* the Ladder's encoder keys (fx_shared.h ld_key: 0x20C + index; 1 Cutoff, 4 Env, 5 Decay) */
+SLS u32 native_key(u32 k){static const u32 keys[]={0,2,3,4,0x32,0x33,0x1e,0x1f,0x20,0x21,0x36,0x37};static const u32 synthkeys[]={NKEY(0x1a0),NKEY(0x1a1),NKEY(0x1a2),NKEY(0x1a4),NKEY(0x1a5),NKEY(0x1a6),NKEY(0x1a9),NKEY(0x1b0)};return k<=11?keys[k]:k<=29?synthkeys[synth_index(k)]:k==30?0xb4:k==31?0xb5:k==32?0x20du:k==33?0x210u:k==34?0x211u:0;}
+/* raw 0..1000 -> Hz = 20 * 2^(raw * 9.9658 / 1000), integer only (the UI core has no floating point) */
+SLS u32 ld_hz(u32 raw){if(raw>1000u)raw=1000u;u32 e=raw*653u,i=e>>16,f=e&65535u;u32 m=65536u+((f*(45426u+((f*(15743u+((f*3638u)>>16)))>>16)))>>16);return ((20u*m)<<i)>>16;}
+SLS u32 ld_raw(int hz){u32 lo=0,hi=1000;if(hz<=20)return 0;while(lo<hi){u32 m=(lo+hi+1u)/2u;if((int)ld_hz(m)<=hz)lo=m;else hi=m-1u;}return lo;}
+SLS int decode_value(u32 w){u32 k=lock_kind(w),v=w&65535;return k==1?(int)v*100-96000:k==2?(int)v-24000:k==12?(int)v+25:k==32?(int)ld_hz(v):k==33?((int)v-100)*10:k==34?(int)(v+1u)*5:(int)v-((k==3||k==4)?1000:0);}
+SLS u32 encode_value(u32 k,int v){
+ if(k==32)return LOCK_TAG|(k<<16)|ld_raw(v);
+ if(k==33){v=(v+(v<0?-5:5))/10;return LOCK_TAG|(k<<16)|(u32)((v<-100?-100:v>100?100:v)+100);}   /* exp3y: v in tenths of a %, the word keeps whole % (old lock words unchanged) */
+ if(k==34)return LOCK_TAG|(k<<16)|(u32)((v<5?5:v>5000?5000:v)/5-1);
+ int lo=k==1?-96000:k==2?-24000:(k==3||k==4)?-1000:k==12?25:0,hi=k==1?12000:k==2?24000:k==12?180:k>11&&k<30?100:1000;
+ if(!k || k>31)return 0;if(v<lo)v=lo;if(v>hi)v=hi;
+ return LOCK_TAG|(k<<16)|(u32)(k==1?(v+96000)/100:k==2?v+24000:k==12?v-25:v+((k==3||k==4)?1000:0));
+}
+#else
 SLS u32 native_key(u32 k){static const u32 keys[]={0,2,3,4,0x32,0x33,0x1e,0x1f,0x20,0x21,0x36,0x37};static const u32 synthkeys[]={NKEY(0x1a0),NKEY(0x1a1),NKEY(0x1a2),NKEY(0x1a4),NKEY(0x1a5),NKEY(0x1a6),NKEY(0x1a9),NKEY(0x1b0)};return k<=11?keys[k]:k<=29?synthkeys[synth_index(k)]:k==30?0xb4:k==31?0xb5:0;}
 SLS int decode_value(u32 w){u32 k=lock_kind(w),v=w&65535;return k==1?(int)v*100-96000:k==2?(int)v-24000:k==12?(int)v+25:(int)v-((k==3||k==4)?1000:0);}
 SLS u32 encode_value(u32 k,int v){
@@ -39,6 +67,7 @@ SLS u32 encode_value(u32 k,int v){
  if(!k || k>31)return 0;if(v<lo)v=lo;if(v>hi)v=hi;
  return LOCK_TAG|(k<<16)|(u32)(k==1?(v+96000)/100:k==2?v+24000:k==12?v-25:v+((k==3||k==4)?1000:0));
 }
+#endif
 /* K16: legacy pair order is frozen. Synth pairs append after all legacy pairs.
  * Enumerate all ordered, distinct target pairs and their full value ranges.
  * 1,290,761,893 combinations fit in 31 bits. Bit 31 tags v2; v1 stays exact.
@@ -118,6 +147,15 @@ SLS __attribute__((noinline)) void lock_slots(u32 packed,u32 *first,u32 *second)
    if(b)*second=LOCK_TAG|(b<<16)|(code%value_count(b));
    return;
   }
+#if BENTO_FW>=171
+  for(u32 a=0;a<=LK_MAX;a++)for(u32 b=a<32?32:0;b<=LK_MAX;b++){   /* exp3n: the third block (a Ladder target in the pair) */
+   if(a==b)continue;u32 n=value_count(a)*value_count(b);
+   if(code>=n){code-=n;continue;}
+   if(a)*first=LOCK_TAG|(a<<16)|(code/value_count(b));
+   if(b)*second=LOCK_TAG|(b<<16)|(code%value_count(b));
+   return;
+  }
+#endif
   return;
  }
  for(u32 pass=0;pass<2;pass++)for(u32 a=0;a<=(pass?29u:11u);a++){
@@ -135,6 +173,17 @@ static u32 lock_slot(u32 packed,u32 slot){u32 a,b;lock_slots(packed,&a,&b);retur
 static u32 lock_pair(u32 first,u32 second){
  u32 a=lock_kind(first),b=lock_kind(second);if(a && a==b)return 0xffffffffu;
  if(!b)return a?first:0;
+#if BENTO_FW>=171
+ if(a>=32||b>=32){
+  u32 code=LOCK_PAIR_COUNT+LK_EXT30;
+  for(u32 i=0;i<=LK_MAX;i++)for(u32 j=i<32?32:0;j<=LK_MAX;j++){
+   if(i==j)continue;
+   if(i==a&&j==b)return 0x80000000u|code;
+   code+=value_count(i)*value_count(j);
+  }
+  return 0xffffffffu;
+ }
+#endif
  if(a>=30||b>=30){
   u32 code=LOCK_PAIR_COUNT;
   for(u32 i=0;i<=31;i++)for(u32 j=i<30?30:0;j<=31;j++){

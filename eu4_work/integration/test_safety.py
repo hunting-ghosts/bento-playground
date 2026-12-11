@@ -26,7 +26,7 @@ BANK1_CAVES=[(0x080d5960,0x080d6000),(0x080dbcd0,0x080dc000),(0x080d0510,0x080d0
 BANK1_CAVES+=[(0x080d0f54,0x080d0ff0),(0x080db8b0,0x080db9f0),(0x080d2060,0x080d20f0),(0x080d1e70,0x080d1ef0),(0x080d0190,0x080d01f0),(0x080d02a0,0x080d02f0)]
 # drum-eco (18 Nov): tail of the Kick reservation (Kick bounded below 080DA510 by kick_build; zero in stock 1.6.1/1.6.8)
 BANK1_CAVES+=[(0x080da520,0x080da630)]
-BANK1_CAVES+=[(0x080f8a00,0x08100000)] # exp13: disk-mode sector tail
+BANK1_CAVES+=[(0x080f8a00,0x08100000)] # exp13: disk-mode sector tail (approved)
 BANK1=[w for w in MAN['writes'] if w.get('reason','').startswith('Bank-1 M4:')]
 assert not BANK1 or MPU_AB,'bank-1 M4 code without the widened M4 MPU'
 for w in BANK1:

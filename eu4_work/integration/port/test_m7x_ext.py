@@ -178,7 +178,7 @@ class Diag(unittest.TestCase):
   d=[m.r(0x2404ce60+4*i) for i in range(8)]
   self.assertEqual(d[0],0x47444750);self.assertEqual(d[1],256,'synth calls');self.assertEqual(d[3],256,'24 dB runs');self.assertEqual(d[6],0x55,'last synth handle')
 class Probe(unittest.TestCase):
- """exp40: a synth filter whose record is not the emulator's generic-instrument layout (h=0 on the device):
+ """exp40: a synth filter whose record is not the emulator's generic-instrument layout (h=0 on the maintainer's device):
  every 4096 such calls the M7 writes the probe line 2404FF00 (vtable, record, words at -C8 / -D4, GENERIC_VT found
  at, the first table handle, count)."""
  def test_probe_when_no_entry(self):

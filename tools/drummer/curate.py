@@ -8,8 +8,8 @@ BACKBEAT = {'rock', 'funk', 'hiphop', 'soul', 'pop', 'punk', 'dance'}
 STYLES = ['rock', 'funk', 'latin', 'jazz', 'hiphop', 'soul', 'neworleans', 'afrobeat', 'afrocuban', 'pop', 'reggae', 'punk', 'dance']
 NICE = {'hiphop': 'Hip-hop', 'neworleans': 'New Orleans', 'afrocuban': 'Afro-Cuban', 'afrobeat': 'Afrobeat'}
 MAX_PER_STYLE = 15
-# Grooves the maintainer rejected by ear (id: reason)
-REJECTED = {'drummer2/session1/1': 'decided 23 Nov: rock preview did not work (23-min jam, off the bar grid, crash riding)'}
+# Grooves the owner rejected by ear (id: reason)
+REJECTED = {'drummer2/session1/1': 'owner 23 Nov: rock preview did not work (23-min jam, off the bar grid, crash riding)'}
 # Typical tempo ranges per style (BPM) for "usable in a song" scoring.
 TEMPO = {'rock': (80, 160), 'funk': (85, 115), 'latin': (85, 130), 'jazz': (100, 220), 'hiphop': (75, 100),
          'soul': (70, 130), 'neworleans': (80, 120), 'afrobeat': (95, 125), 'afrocuban': (90, 130),
@@ -85,7 +85,7 @@ def feel(bars):
 def main(lib_path, out):
     lib = json.load(open(lib_path))['performances']
     os.makedirs(out, exist_ok=True)
-    result, md = [], ['# Groove shortlist v2 (proposed names)', '',
+    result, md = [], ['# Groove shortlist v2 (proposed names; owner renames)', '',
                       'Picked for musical usefulness, not grid lock: Score = 0.35 loop (recognisable core kick/snare pattern) + 0.2 steady (few fill bars) + 0.2 range (some, not chaotic, variation between bars) + 0.15 tempo (fits the style) + 0.1 length; then chosen for variety (feel, power hand, tempo, sub-style, drummer). Grid lock is only a floor against jams cut across the bar line. "Fixed" = bar line moved by n 16ths.', '']
     stats = collections.Counter()
     for st in STYLES:

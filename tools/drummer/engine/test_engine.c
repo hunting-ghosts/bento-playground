@@ -669,7 +669,7 @@ static void test_kits(void)
         drummer_kit_roles(c, por, 0); CHECK(por[DR_KICK] == 3 && por[DR_SNARE] == 4, "plain names first");
         drummer_kit_roles(e, por, 0); CHECK(por[DR_KICK] == 1 && por[DR_SNARE] == 3, "lowest number");
     }
-    {   /* exp34: the 1010 Bento Kit, pads 1..16 */
+    {   /* exp34 (owner's video): the 1010 Bento Kit, pads 1..16 */
         static const char *bk[16] = { "Kick_02", "Snare_02", "Block", "TambHat", "CH_02", "OH_02", "Crash", "RTom", "Kick_01",
             "Snare_01", "Stick", "Snare_Low_Tamb", "CH_01", "OH_01", "Ride", "FTom" };
         int8_t por[DR_NROLES], rop[DR_NPADS];

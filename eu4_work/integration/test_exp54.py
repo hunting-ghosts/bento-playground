@@ -4,7 +4,7 @@ extension's code overlays (tools/ext/port/trackfx.c OVL_TFX, drumsyn.c OVL_DSY).
 
 Same: the candidate (BENTO_FX_CANDIDATE + EXT_BIN, or an ext.bin built here) and a baseline build with its own ext.bin
 (EXP54_BASE = build dir, EXP54_BASE_EXT = its ext.bin with <stem>_ovl.bin beside it; e.g. the exp52d package) run the
-same maintainer-style input script; after every step the page, the footer, the footer text and the whole screen (full
+same owner-style input script; after every step the page, the footer, the footer text and the whole screen (full
 repaint) must be identical. Screens of both go to $EXP54_SHOTS (default /tmp/exp54/shots), named <step>_new / _base.
 FailSafe: without ext.bin (and with ext.bin but no ext_ovl.bin) nothing faults; Track FX is not offered (the page stays
 Tracks) and a drum synth pad shows the native sample page.

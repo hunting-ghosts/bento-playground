@@ -7,6 +7,12 @@
 #include <stdlib.h>
 #include <stdint.h>
 #include "compressor.h"
+/* cpu1 (9 Dec, crackles): the math runtime's own fabsf / fmaxf (arm_support/math_runtime.cpp) inlined here - the
+   same expressions, so the same bits; with -fno-builtin they were an out-of-line call per sample and channel. */
+static inline float tf_fabsf(float x){return x<0?-x:x;}
+static inline float tf_fmaxf(float a,float b){return a>b?a:b;}
+#define fabsf tf_fabsf
+#define fmaxf tf_fmaxf
 
 using namespace daisysp;
 

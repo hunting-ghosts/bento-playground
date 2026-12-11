@@ -1,4 +1,4 @@
-"""P168 exp8: the FX button views "Mod FX | Send FX | XY Pads" (13 Nov 2026). 1.6.8 only.
+"""P168 exp8: the FX button views "Mod FX | Send FX | XY Pads" (decisions 13 Nov 2026). 1.6.8 only.
 
 Emulator evidence, not hardware evidence. The native FX Settings page view (ctor 08149014) is built in the ARM
 emulator on the built candidate, with its five patched vtable slots (port/fxv_168.py) running our code; the native
@@ -151,7 +151,7 @@ class FxView(Fixture):
   self.tick();return self.picture()
 
 
-MAIN=0xa2   # run 21 (B): the white curve at ~70 % (alpha 10), fading at the edges
+MAIN=0xa2   # run 21 (choice B): the white curve at ~70 % (alpha 10), fading at the edges
 def colours(cols):return sorted({c for x,t,b,c in cols})
 def front(cols):
  """Top edge per x of the white (front) voice."""
@@ -221,7 +221,7 @@ class FxViewsMod(unittest.TestCase):
   self.assertEqual(f.hidden(f.bar(0)),1)
   self.assertEqual(f.hidden(f.bar(1)),0);self.assertEqual(f.hidden(f.bar(2)),0)
  def test_mod_fx_view_has_no_effect_list_and_shows_the_type_in_encoder_1(self):
-  # maintainer correction (13 Nov): no Chorus/Phaser/Flanger list; the type shows in encoder 1 (native cell) and the picture
+  # owner correction (13 Nov): no Chorus/Phaser/Flanger list; the type shows in encoder 1 (native cell) and the picture
   for ntype,label in ((1,b'Chorus'),(2,b'Phaser'),(0,b'Flanger+Dist')):
    f=FxView([0]*8,ntype=ntype,section=0);f.tick()
    for i in range(3):self.assertEqual(f.hidden(f.v+SG+0x44+i*0x70),1,i)   # every section title hidden

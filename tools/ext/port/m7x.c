@@ -1,5 +1,5 @@
 /* exp36 Part B: M4 side of the audio-core (M7) extension, linked into ext.bin. docs/m7ext/DESIGN.md. GPL-3.0-or-later.
- * (The audio buffer API of the first exp36 Part B commits was withdrawn, 29 Nov: the audio buffer stays stock.)
+ * (The audio buffer API of the first exp36 Part B commits was withdrawn, owner 29 Nov: the audio buffer stays stock.)
  *
  * M7 extension (port/m7x_audio.cpp, tools/m7ext): m7x_poll() runs on the file thread (playground.c poll_all, every pass
  * after ext.bin loaded). Once per boot it reads \Playground\m7.bin (at most 12 KB) into the staging area 2404D100
@@ -117,7 +117,35 @@ static void m7x_more(void){
   n=SNPRINTF(line,sizeof(line),m7x_pb,(int)p[1],(int)p[2],(int)p[3],(int)p[4],(int)p[5],(int)p[6],(int)p[7]);}}
  for(u32 i=0;i<22;i++)fil[i]=0;if(F_OPEN(fil,m7x_log,0x32u))return;F_WRITE(fil,line,(u32)n,&done);F_CLOSE(fil);
 }
+#ifdef M7X_CORE
+/* port/171-m7bus: the M7 bus-fault guard's blocks (m7core_api.h M7C_BF*, 32 words each; check = rotate-xor of words
+   2..31 from 0x5A5AA5A5). PREV (the previous boot, written before its reset) is logged once, then marked "M7Bf"; the live
+   block of this boot when its event count changed (at most every 5 s). Two lines per block (docs/port-1.7.1/STATUS.md). */
+#define M7X_BF ((volatile u32*)0x2404a900u)
+#define M7X_BF_PREV ((volatile u32*)0x2404a980u)
+static const char m7x_bf1[]="m7bf: %s n=%d res=%d st=%x mpu=%x/%x/%x cfsr=%x hfsr=%x far=%x ab=%x pc=%x lr=%x xpsr=%x\r\n",
+ m7x_bf2[]="m7bf: fmc=%x/%x/%x/%x/%x rcc=%x/%x sd=%x/%x rgn=%x/%x first=%x/%x/%x/%x cyc=%x\r\n";
+static u32 m7x_bf_seen,m7x_bf_at;
+static int m7x_bf_ok(volatile u32 *b){u32 c=0x5a5aa5a5u;for(u32 i=2;i<32u;i++)c=(c<<1|c>>31)^b[i];return b[0]==0x4642374du&&c==b[1];}
+static int m7x_bf_log(volatile u32 *b,const char *tag){
+ u32 w[32];for(u32 i=0;i<32u;i++)w[i]=b[i];
+ char line[200];u32 fil[22],done=0;for(u32 i=0;i<22;i++)fil[i]=0;
+ if(F_OPEN(fil,m7x_log,0x32u))return 0;
+ int n=SNPRINTF(line,sizeof(line),m7x_bf1,tag,(int)w[2],(int)w[3],(int)w[4],(int)w[19],(int)w[5],(int)w[20],(int)w[10],(int)w[11],(int)w[12],(int)w[13],(int)w[14],(int)w[15],(int)w[16]);
+ F_WRITE(fil,line,(u32)n,&done);
+ n=SNPRINTF(line,sizeof(line),m7x_bf2,(int)w[23],(int)w[24],(int)w[25],(int)w[26],(int)w[27],(int)w[28],(int)w[29],(int)w[30],(int)w[31],(int)w[21],(int)w[22],(int)w[6],(int)w[7],(int)w[8],(int)w[9],(int)w[18]);
+ F_WRITE(fil,line,(u32)n,&done);F_CLOSE(fil);return 1;
+}
+static void m7x_bf(void){
+ if(m7x_bf_ok(M7X_BF_PREV)&&m7x_bf_log(M7X_BF_PREV,"prev"))M7X_BF_PREV[0]=0x6642374du;
+ if(M7X_TICK-m7x_bf_at<5000u)return;m7x_bf_at=M7X_TICK;
+ volatile u32 *b=M7X_BF;if(m7x_bf_ok(b)&&b[2]!=m7x_bf_seen&&m7x_bf_log(b,"live"))m7x_bf_seen=b[2];
+}
+#endif
 void m7x_poll(void){
+#ifdef M7X_CORE
+ m7x_bf();
+#endif
  if(m7x_state==2u){if(m7x_loaded){m7x_diag();m7x_more();}return;}
  if(!m7x_state){
   m7x_since=M7X_TICK;m7x_state=1;

@@ -52,7 +52,7 @@ extern u32 tst_mode,tst_src;extern const char *tst_labels[5];static u32 tst_dirt
 /* exp36 (29 Nov 2026): Settings "Pad Velocity" (row Project, cell 7): "As saved" | "100". With "100" every drum pad
    (a pad cell of a track: child type 1 / 2 with property 73 = pad) gets Velocity (key 5F, velamount, -1000..1000 =
    -100..100 %) = 100 % whenever its track's pads change: a project opens, a kit or a sample loads (padvel_tick). Pads of
-   a track that did not change keep what the maintainer turns afterwards. The post is the one the native pages make for a cell value (model D0 {cell, key,
+   a track that did not change keep what the owner turns afterwards. The post is the one the native pages make for a cell value (model D0 {cell, key,
    value}); the emulator cannot load samples (no audio core), so the cells and the post are not tested there - hardware.
    Key ED: empty after the native registry construction, used by no other code of ours. Kept in pads.txt ("padvel N"). */
 static const char n_padvel[]="Pad Velocity";static const char *const padvel_names[2]={"As saved","100"};
@@ -68,7 +68,7 @@ extern u32 font_choice;static u32 font_file;
    word 240419F8 (0xC00) tells this page Safe is active: then the list is just "Safe +2.7ms" (back to Normal: power off). */
 static const char n_audio[]="Audio Buffer";static const char *const audio_names[3]={"Normal","Safe +2.7ms","Restart now"};
 static u32 audio_sel,audio_at;
-#define AUDIO_SAFE (W((void*)0x240419f8u,0)==0xc00u) /* "font N" (bit 8: read) */
+#define AUDIO_SAFE (W((void*)0x3800fff0u,0)==0x50474153u) /* cpu2 (1.7.1): the M7 runs Safe exactly when it found the request word 'PGAS' at boot (m7core_res.c m7c_ring); the word survives soft resets only */
 void font_tick(u32);void font_poll(void);
 static const char n_edit[]="Pad Edit",n_track[]="Track",n_hue[]="Hue",n_pastel[]="Pastel",n_bright[]="Bright",n_row[]="Pads";
 #ifdef EXT_FW171
@@ -97,10 +97,10 @@ static int playing(void){u32 m=SHM,x=0;if(!m)return 0;for(u32 t=0;t<8;t++)x=x*31
 #define POST NFN(0x08141ea4,int(*)(void*,void*))
 static u32 seen_cells[128],seen_files[128],seen_n,seen_at;
 static int seen(u32 h,u32 f){for(u32 i=0;i<seen_n;i++)if(seen_cells[i]==h)return seen_files[i]==f;return 0;}
-/* every 300 ms (exp36, : ALL drum pads to 100 when a kit / sample loads and when a project opens): a track whose pad
+/* every 300 ms (exp36, maintainer: ALL drum pads to 100 when a kit / sample loads and when a project opens): a track whose pad
    cells changed since the last look - a new cell (project opened, kit loaded) or a cell with another sample file (a
    sample loaded onto a pad: the file child after the cell) - gets Velocity 100 % on EVERY one of its pads. Pads of an
-   unchanged track keep what the maintainer turns. With "As saved" the cells are only noted.
+   unchanged track keep what the owner turns. With "As saved" the cells are only noted.
    exp37 (exp36 on hardware: no change): exp36 posted model record D0, which is not what a native page posts for a
    cell value - the native encoder cells post CF {node handle, key, value} through the view chain (08171D94; measured on
    the Tracks page: CF {settings node 9, key, value}); CF on the model is what perf_ui posts for the project settings.
@@ -121,6 +121,7 @@ static void audio_tick(void){
  __asm__ volatile("dsb":::"memory");*aircr=0x05fa0004u|(*aircr&0x700u);__asm__ volatile("dsb":::"memory");for(;;);
 }
 void session_tick(void){
+ {extern u32 mq_frames;mq_frames++;}   /* exp3o: mprof.c */
 #ifdef TESTMODUS
  tst_frame();
 #endif
@@ -270,7 +271,7 @@ static void load(void){
   }
  }
 }
-/* exp38: the extension's .bss is in SDRAM, C7FD0000..C8000000 (ext.ld; exp45: 128 KB, was 64 KB; exp54: 192 KB): taken off the top of the native bump heap
+/* exp38: the extension's .bss is in SDRAM, C7FC0000..C8000000 (ext.ld; exp3m: 256 KB; exp45: 128 KB, was 64 KB; exp54: 192 KB): taken off the top of the native bump heap
    once per boot, before anything else runs. Refused (init returns 7, the loader logs "ext: skipped code=7 no SDRAM" and
    no hook runs) unless the heap end is still the stock C8000000 and 64 KB + 256 KB of room stay for the native code. */
 #define HEAP_PTR (*(volatile u32*)0x3000004cu)
@@ -278,9 +279,9 @@ static void load(void){
 extern u32 __xbss_start[],__xbss_end[];
 static u32 xram_reserve(void){
  u32 e=HEAP_END,p=HEAP_PTR;
- if(e==0xc7fd0000u&&p<=e)goto zero;            /* a warm restart of the extension in the same boot */
- if(e!=0xc8000000u||!p||p>0xc7fd0000u-0x40000u)return 7u;
- HEAP_END=0xc7fd0000u;__asm__ volatile("dsb":::"memory");
+ if(e==0xc7fc0000u&&p<=e)goto zero;            /* a warm restart of the extension in the same boot */
+ if(e!=0xc8000000u||!p||p>0xc7fc0000u-0x40000u)return 7u;
+ HEAP_END=0xc7fc0000u;__asm__ volatile("dsb":::"memory");
  zero:for(u32 *w=__xbss_start;w<__xbss_end;w++)*w=0;
  return 0;
 }
@@ -319,8 +320,9 @@ static void poll_all(void){
 #ifdef TESTMODUS
  tst_poll();
 #endif
- poll();drum_poll();m7x_poll();font_poll();ovl_poll();if(stp_poll)stp_poll();}
+ poll();drum_poll();m7x_poll();font_poll();ovl_poll();{void mq_poll(void);mq_poll();}if(stp_poll)stp_poll();}
 int pg_playing(void){return playing();} /* fonts.c: no card read while a clip plays */
 int ui30(u32,u32,u32,u32,u32); /* exp30: seqview.c */
 int pages(u32,u32,u32,u32,u32); /* exp54: ovl.c */
-EXT_HEADER(init,(void*)title,(void*)rows,(void*)get,(void*)set,(void*)poll_all,(void*)ovl_fx_picture,(void*)drum,(void*)ui30,(void*)pages);
+int n2_drum(u32,u32,u32); /* nav2: hook 6 goes through nav2.c (the 2:8 second level first), then drum() */
+EXT_HEADER(init,(void*)title,(void*)rows,(void*)get,(void*)set,(void*)poll_all,(void*)ovl_fx_picture,(void*)n2_drum,(void*)ui30,(void*)pages);

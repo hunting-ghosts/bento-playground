@@ -11,13 +11,14 @@ import device171 as D
 BASES={'tracks':[],'trackfx':[('b',2)],'launch':[('b',3)],'b4':[('b',4)],'mixer':[('b',5)],'fx':[('b',6)],'proj':[('b',7)],
  'macro':[('b',7),('f','Macro')],'settings':[('b',7),('f','Settings')],'inst':[('b',10)],'seq':[('b',11)],'seq_wt':[('b',9),('b',11)],'b12':[('b',12)]}
 def main():
-    a=argparse.ArgumentParser();a.add_argument('--full',default='work/p171/s10/full');a.add_argument('--strict');a.add_argument('--bases',help='comma list (default all)');o=a.parse_args()
+    a=argparse.ArgumentParser();a.add_argument('--full',default='work/p171/s10/full');a.add_argument('--strict');a.add_argument('--bases',help='comma list (default all)');a.add_argument('--pairs',help='stage 1 only these A+B (nav2 scan: page key held + Left/Right)');o=a.parse_args()
     out=Path(o.full);files={'Projects/Demo/project.xml':D.project([('samtrack','Kit'),('wttrack','Bass')])}
     for n in ('ext.bin','ext_ovl.bin','m7core.bin'):files['Playground/'+n]=(out/n).read_bytes()
     d=D.Device171((out/'bento1.bin').read_bytes(),files);d.boot(400);root=d.snapshot()
     st=lambda:(d.page(),tuple(f[0] for f in d.footer()),hashlib.md5(bytes(d.u.mem_read(D.FB,480*1280))).hexdigest()[:10],d.b(D.MODEL+0x4010))
     allp=[(x,y) for x in range(16) for y in range(16) if x!=y and not {x,y}&{13,14,15}]   # B13..B15: transport, effect needs the audio core
     pairs=allp if o.strict in (None,'all') else [tuple(map(int,p.split('+'))) for p in o.strict.split(',')]
+    if o.pairs:pairs=[tuple(map(int,p.split('+'))) for p in o.pairs.split(',')]
     res={}
     for name,path in BASES.items():
         if o.bases and name not in o.bases.split(','):continue

@@ -1,4 +1,4 @@
-/* exp52 (maintainer 4 Dec: "C2 (36)" -> "C2"): the native Note descriptor (key 183, a name table "C-1 (0)" .. "G9 (127)" in
+/* exp52 (owner 4 Dec: "C2 (36)" -> "C2"): the native Note descriptor (key 183, a name table "C-1 (0)" .. "G9 (127)" in
    flash) gets a table of the same names without the MIDI number, once (the registry lives until power-off). Included in
    the overlays that show a Note value (Seq view note row: seqview.c, melodic Steps: msteps.c); both write the same table. */
 #pragma once

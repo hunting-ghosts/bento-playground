@@ -132,7 +132,7 @@ def _relink_with_outliner(result,out):
  the outliner enabled. Fails closed unless exactly one link command targets out.
  -align-loops=1: the LTO code generator padded loop heads to 4 bytes (about 430
  two-byte NOPs, 0.9 KB of the UI text); padding only, no instruction changes.
- JUMP_TABLES (1.6.8 only, P168 exp6: room for the PROJ footer fixes): -min-jump-table-entries=3 lets
+ JUMP_TABLES (1.6.8 only, P168 exp6: room for the maintainer's PROJ footer fixes): -min-jump-table-entries=3 lets
  a switch with three cases use a table branch instead of a compare chain (LLVM default 4); same results,
  about 40 B smaller. Not on 1.6.1: there it grows code in the fixed .kitcontext cave past its bound.
  --icf=safe (P168 exp7 shrink): lld folds functions/read-only sections with identical bytes and relocations
@@ -187,7 +187,8 @@ UI_LD=R/'ui.ld';K15_WRAP=0x081bc660 # K15 encoder wrapper of the K16 kick_ui (ki
 # changes (1.6.x builds byte-identical).
 P171=os.environ.get('BENTO_P171')=='1';P171_DROPPED=[];P171_PIECES=[];P171_M4=[]
 if P171:
- UI=UI_STUB+0x800   # p171 s17: the five T2 note helpers (about 280 B) join the UI stub adapters (+0x660 had 30 B left)
+ UI=UI_STUB+0x740   # p171 s17: the five T2 note helpers (about 280 B) join the UI stub adapters (+0x660 had 30 B left); exp3l: adapters use 1,802 B -> +0x740 (54 B slack, asserted below)
+ PAD_RESERVE=0      # exp3l (Ladder): no slack per pad - every pad is checked against its bound after the link anyway
  import re
  K16_SHA=os.environ['BENTO_P171_BASE_SHA']
  _rg={r['name']:(int(r['lo'],16),int(r['hi'],16)) for r in json.loads(Path(os.environ['BENTO_P171_LAYOUT']).read_text())['regions']}
@@ -318,7 +319,7 @@ def compile_ui(output=None,script=None):
           '../drums/drum_models.c','browser_filter_ui.c','ratchet_ui.c','blackbox_ui.c','ui_rt.c','port/xy_ui.c','port/fxv_ui.c','port/diag_ui.c','port/ext_ui.c']
  out=Path(output) if output else R/'ui.elf'
  def link_ui(ld):
-  r=subprocess.run([sys.executable,'-m','ziglang','cc',*ui_extra,'-DBENTO_STOCK_INST=1','-DBENTO_MINIMAL_BANK=1','-DBENTO_UI_SHARED_WEAK=1',*(['-DBENTO_DRUM_DIAG=1'] if os.environ.get('BENTO_DRUM_DIAG')=='1' else []),*([] if _ids.CHORD_EDITOR else ['-DBENTO_NO_CHORD_EDITOR=1']),*(['-DBENTO_CHORD_OVL=1'] if os.environ.get('BENTO_CHORD_OVL')=='1' else []),
+  r=subprocess.run([sys.executable,'-m','ziglang','cc',*ui_extra,'-DBENTO_STOCK_INST=1','-DBENTO_MINIMAL_BANK=1','-DBENTO_UI_SHARED_WEAK=1',*(['-DBENTO_NO_ANALOG=1'] if P171 else []),*(['-DBENTO_DRUM_DIAG=1'] if os.environ.get('BENTO_DRUM_DIAG')=='1' else []),*([] if _ids.CHORD_EDITOR else ['-DBENTO_NO_CHORD_EDITOR=1']),*(['-DBENTO_CHORD_OVL=1'] if os.environ.get('BENTO_CHORD_OVL')=='1' else []),
    '-target','thumb-freestanding-eabi','-mcpu=cortex_m4','-mfloat-abi=soft','-Oz',
    '-mllvm','-enable-machine-outliner=always','-g','-ffreestanding','-fno-builtin',
    '-fno-stack-protector','-nostdlib','-Wl,--entry=fx_dispatch',
@@ -368,7 +369,7 @@ def compile():
  subprocess.run([*mel_cmd,'-Wl,--entry=mel_send_begin','-Wl,--script='+str(R/'melodic_send_audio.ld'),str(R/'melodic_send_audio.cpp'),'-o',str(R/'melodic_send_audio.elf')],check=True)
  sc,ss=elf(R/'melodic_send_audio.elf');assert len(sc)==1 and sc[0][0]==0x080dac00 and len(sc[0][1])<=0xe00,(len(sc[0][1]),'send helper bounds')
  SEND_CODE,SEND_SYMS=sc[0][1],ss
- # P28 arpeggiator (M7) in the stock-zero cave 080D2500..080D3000 (no other).
+ # P28 arpeggiator (M7) in the stock-zero cave 080D2500..080D3000 (no other owner).
  arp_extra=['-DBENTO_SYNCUSSION=1'] if os.environ.get('BENTO_SYNCUSSION')=='1' else []
  subprocess.run([*mel_cmd,*arp_extra,'-Wl,--entry=arp_block','-Wl,--script='+str(R/'arp_audio.ld'),str(R/'arp_audio.cpp'),'-o',str(R/'arp_audio.elf')],check=True)
  xc,xs=elf(R/'arp_audio.elf')
@@ -384,7 +385,7 @@ def compile():
  (R/'arp_api.h').write_text('/* Generated P28 arp APIs. */\n'+''.join('#define '+n.upper()+' '+hex(xs[n])+'u\n' for n in ['arp_press','arp_release','arp_clock','arp_block']))
  (R/'melodic_lock_api.h').write_text('/* Generated exact melodic lock APIs. */\n'+''.join('#define '+n.upper()+' '+hex(ms[n])+'u\n' for n in ['mel_pending','mel_pending_clear']))
  # R6.13 ratchet playback (M7) in the checked stock-zero cave 080CF4C0..080CFFF0
- # (the retired motion layer's gap; no current).
+ # (the retired motion layer's gap; no current owner).
  subprocess.run([*mel_cmd,*(['-ffunction-sections'] if RT_FUNCTION_SECTIONS else []),'-Wl,--entry=rt_block','-Wl,--script='+str(R/'ratchet_audio.ld'),str(R/'ratchet_audio.cpp'),'-o',str(R/'ratchet_audio.elf')],check=True)
  rc,rs=elf(R/'ratchet_audio.elf');rc=dict(rc)
  assert set(rc)<=set(lo for lo,hi in RT_SLOTS)|{RT2_CAVE[0]} and RT2_CAVE[0] in rc and RT_SLOTS[0][0] in rc,([(hex(a),len(d)) for a,d in rc.items()],'ratchet sections')
@@ -405,10 +406,10 @@ def compile():
  # its fixed 081BD800 trampolines. No executable/RAM/MPU bounds are enlarged.
  global UI_PAD;starts=dict(UI_PADS+UI_RETIRED+UI_BANK1+P171_PIECES);UI_PAD=[c for c in uc if c[0] in starts];uc=[c for c in uc if c[0] not in starts]
  assert all(len(c)<=starts[a]-a for a,c in UI_PAD)
- assert len(ac)==len(uc)==1 and ac[0][0]==AUDIO and uc[0][0]==UI
+ assert len(ac)==len(uc)==1 and ac[0][0]==AUDIO and uc[0][0]==UI,('chunks',[(hex(c[0]),len(c[1])) for c in ac],[(hex(c[0]),len(c[1])) for c in uc],hex(AUDIO),hex(UI))
  # CH7: UI remains below 081E0000. The K16 image ends at UI_STUB; the M4
  # executable region is unchanged and the extension stays application-only.
- assert AUDIO+len(ac[0][1])<=0x080e0000 and UI+len(uc[0][1])<=0x081e0000
+ assert AUDIO+len(ac[0][1])<=0x080e0000 and UI+len(uc[0][1])<=0x081e0000,("UI text over by",UI+len(uc[0][1])-0x081e0000,"audio",AUDIO+len(ac[0][1])-0x080e0000)
  return ac[0][1],aa,uc[0][1],uu
 def build(base):
  if hashlib.sha256(base).hexdigest()!=K16_SHA:raise ValueError('Expected exact K16 base')
@@ -467,11 +468,11 @@ def build(base):
  a=ab(prefix+'add.w r0,r8,#8; ldrb r1,[r0,#0x38]; cbz r1,arp_free; bl '+hex(ARP_SYMS['arp_clock'])+'; arp_free: ldr r0,[r5,#0x34]; movs r1,#0; bl '+hex(ARP_SYMS['arp_block'])+'; '+restore+'b.w 0x080654a0') # exp21: straight to the native graph traversal again (as up to exp11); the CPU Log node profiler (prof_graph) is out of the audio loop
  if not P171:assert base[0x08057d26-BASE:0x08057d2a-BASE]==asm('bl 0x080654a0',0x08057d26)
  put(0x08057d26,asm('bl '+hex(a),0x08057d26),'Arp once per audio block before native graph consumers; then the graph traversal through the perf1 profiler (native traversal unless the CPU Log is on)')
- # exp12 (17 Nov): the whole audio block (native 0808C840: messages, the
+ # exp12 (17 Nov: "lets figure performance out"): the whole audio block (native 0808C840: messages, the
  # render with the graph, the output stage) timed by DWT CYCCNT around its one call. lr and the start time live in
  # 240419E0.. (the end of the meta area, M7 only) so sp is untouched (stack arguments): live_audio.cpp block_timer.
  if not P171:assert base[0x0808e15e-BASE:0x0808e15e+4-BASE]==asm('bl 0x0808c840',0x0808e15e)
- # exp21 (23 Nov:the Snare tears the screen since exp10): no CPU Log code in the audio loop any more; the call stays native.
+ # exp21 (23 Nov: "is this since the cpu log?" - the Snare tears the screen since exp10): no CPU Log code in the audio loop any more; the call stays native.
  # Startup initialization remains separate for both core owners.
  a=ab(integer_prefix+'ldr r0,=0x24040000; movs r1,#0; movw r2,#1296; zero: str r1,[r0],#4; subs r2,#1; bne zero; ldr r0,=0x240416c0; movw r2,#208; meta: str r1,[r0],#4; subs r2,#1; bne meta; dsb; '+(XY.BOOT if XY else '')+(M7X.boot(aa) if XY else '')+integer_restore+'b.w 0x080d0800')
  put(0x080404b6,asm('b.w '+hex(a),0x080404b6),'Initialize new M7-owned FX memory, then original K16 startup')
@@ -518,7 +519,7 @@ def build(base):
  # A1 Analog Wavetable: the Wavetable root's per-voice render (vtable 080AC798
  # slot 18) records voice and track mode; the WT oscillator class (080AC3E4
  # slot 0) renders analog WT1/WT2 and leaves every other oscillator native.
- for slot,old,fn,why in [(0x080ac7e0,0x0809be81,'kick_analog_enter','Wavetable voice: note analog mode'),(0x080ac3e4,0x08081361,'kick_analog_osc','WT oscillator: analog render')]:
+ for slot,old,fn,why in ([] if P171 else [(0x080ac7e0,0x0809be81,'kick_analog_enter','Wavetable voice: note analog mode'),(0x080ac3e4,0x08081361,'kick_analog_osc','WT oscillator: analog render')]):   # exp3n: no Analog on 1.7.1
   if not P171:assert struct.unpack_from('<I',base,slot-BASE)[0]==old,hex(slot)
   if fn=='kick_analog_enter':a=ab('push {r0-r3,r12,lr}; bl '+hex(dk.SYMS[fn])+'; pop {r0-r3,r12,lr}; b.w '+hex(old&~1))
   else:a=ab('push {r0-r3,r4,lr}; bl '+hex(dk.SYMS[fn])+'; cmp r0,#0; pop {r0-r3,r4,lr}; beq native; bx lr; native: b.w '+hex(old&~1))
@@ -530,7 +531,8 @@ def build(base):
  put(0x080857d6,asm('bl '+hex(a),0x080857d6),'P1 fixed velocity before the native pad press')
  # P4/P6 Analog oscillator display: the Wavetable pane class (081B3A18) tick [0] and
  # paint [1] go through analog_wave_tick/paint, which call the native ones.
- for slot,old,fn in [(0x081b3a18,0x081822a5,'analog_wave_tick'),(0x081b3a1c,0x08182315,'analog_wave_paint')]:
+ # exp3n (8 Dec): the 1.7.1 Playground has no Analog mode - these sites stay stock there (BENTO_NO_ANALOG)
+ for slot,old,fn in ([] if P171 else [(0x081b3a18,0x081822a5,'analog_wave_tick'),(0x081b3a1c,0x08182315,'analog_wave_paint')]):
   assert struct.unpack_from('<I',base,slot-BASE)[0]==old,hex(slot)
   put(slot,struct.pack('<I',uu[fn]|1),'P4 Analog wave pane: '+fn)
  # P8 mod mode: the synth page view class (0819E894, Wavetable/Granular) tick [0]
@@ -548,7 +550,7 @@ def build(base):
  if not P171:assert region.count(mask)==1,'exact inherited input modifier mask'
  address=0x080d0000+(region.index(mask) if not P171 else 0)   # P171: in the m7core pad-input adapter (sites171)
  put(address,asm('and r0,r0,#0x3400',address),'Workflow: remove PROJ from pad modifiers; preserve MIXER/TRACKS/LAUNCH')
- # P26 (wanted: the pads play/select the
+ # P26 (maintainer: "hold LAUNCH: the pads don't work"; wanted: the pads play/select the
  # clip, or the empty slot, inside the white rectangle on their track = the native
  # Launch page's own pad function). K16's input hook turned LAUNCH+pad into its
  # stop/start request; LAUNCH now passes the pad through to the native page.
@@ -1000,9 +1002,9 @@ def build(base):
  put(0x08198db0,new,'EU10 native Undo Select Length+ Length- Duplicate menu')
  put(0x081415f8,asm('movs r3,#5',0x081415f8),'EU10 populate fifth FA menu cell')
  assert base[0x081415f0-BASE:0x081415f0-BASE+4]==bytes.fromhex('cdf804b0')
- put(0x081415f0,asm('movs r3,#3; str r3,[sp,#4]',0x081415f0),'EU10 menu rows; exp44 (4 + 4 + 1 looked unbalanced): FA in 3 columns of 3')
+ put(0x081415f0,asm('movs r3,#3; str r3,[sp,#4]',0x081415f0),'EU10 menu rows; exp44 (4 + 4 + 1 looks half-baked): FA in 3 columns of 3')
  assert base[0x081414aa-BASE:0x081414aa-BASE+2]==bytes.fromhex('0422')
- put(0x081414aa,asm('movs r2,#3',0x081414aa),'exp44 (owner): the F9 sequencer burger in 3 columns of 3 (native 4 rows)')
+ put(0x081414aa,asm('movs r2,#3',0x081414aa),'exp44: the F9 sequencer burger in 3 columns of 3 (native 4 rows)')
  if _ids.BENTO_FW>=168:assert base[0x08104d1a-BASE:0x08104d1e-BASE]==asm('cmp.w r3,#0x30000',0x08104d1a),'M4 DMA allocator limit'
  if _ids.BENTO_FW>=168:put(0x08104d1a,asm('cmp.w r3,#0x2a000',0x08104d1a),'exp46 audio buffer: the M4 DMA bump allocator (24080000 down) stops at 24056000 - 24050000..24056000 holds the Safe TX rings (M7, non-cacheable)')
  # F9 has eight actions and a blank fourth cell. Reuse that blank: native
@@ -1033,7 +1035,7 @@ def build(base):
  assert base[cell-BASE:cell-BASE+20]==struct.pack('<5I',0,0x0818a3d8,0,0,1)
  assert base[0x08141370-BASE:0x08141372-BASE]==asm('movs r3,#8',0x08141370)
  assert struct.unpack_from('<I',base,0x0819e52c-BASE)[0]==0x0814ecd5
- put(0x0819e52c,struct.pack('<I',uu['analog_menu_event']|1),'A1 instrument menu: Wavetable clears the Analog oscillators')
+ if not P171:put(0x0819e52c,struct.pack('<I',uu['analog_menu_event']|1),'A1 instrument menu: Wavetable clears the Analog oscillators')
  if os.environ.get('BENTO_SYNCUSSION')=='1':
   # Melodic Syncussion: free eighth cell of the Tracks burger menu F0 (cells
   # at 08198068); the Tracks view event handler (vtable 0819EAC8 slot 12).
@@ -1043,11 +1045,14 @@ def build(base):
   assert struct.unpack_from('<I',base,0x0819eaf8-BASE)[0]==0x0816085d # R6.4: Tracks view handler stays native
  # A1 Sync on WT2's empty fourth control (Wavetable osc page key table).
  # A1b: Glide/Sync only on Analog pages, Shape label, "Analog" pane text.
- for site_a,flag in [(0x0815f5ae,0),(0x0815f68e,1)]:
+ for site_a,flag in ([] if P171 else [(0x0815f5ae,0),(0x0815f68e,1)]):   # exp3n: no Analog page keys on 1.7.1
   assert base[site_a-BASE:site_a-BASE+4]==asm('bl 0x08187252',site_a),hex(site_a)
   a=ub('movs r3,#'+str(flag)+'; b.w '+hex(uu['analog_page_keys']))
   put(site_a,asm('bl '+hex(a),site_a),'A1 synth page keys: '+('Wavetable/Analog' if flag else 'Granular stays native'))
- for site_a in [0x0815d968,0x0815db22,0x0815dc0e,0x0815e1ae,0x0815e1b8,0x0815e1e2]:
+ if P171:   # exp3p (8 Dec): the Wavetable page rows WT1 / WT2 / Osc start with an On/Off switch (kick_ui.c wt_page_keys)
+  assert base[0x0815f68e-BASE:0x0815f68e-BASE+4]==asm('bl 0x08187252',0x0815f68e)
+  put(0x0815f68e,asm('bl '+hex(uu['wt_page_keys']),0x0815f68e),'exp3p Wavetable page keys: WT1/WT2/Sub switches first')
+ for site_a in ([] if P171 else [0x0815d968,0x0815db22,0x0815dc0e,0x0815e1ae,0x0815e1b8,0x0815e1e2]):   # exp3n: the pane text differed only for Analog tracks
   assert base[site_a-BASE:site_a-BASE+4]==asm('bl 0x0817e85e',site_a),hex(site_a)
   site(site_a,'bl '+hex(uu['analog_pane_text']),'W22 waveform text resolves current instrument without stale shared buffers')
  assert base[0x081403ec-BASE:0x081403f0-BASE]==asm('push {r4,r5,r6,lr}; sub sp,#0x68',0x081403ec)
@@ -1142,7 +1147,7 @@ def build(base):
   EXT.m4(base,BASE,asm,put,uu) # SD-card extension: M4 MPU region 7 = SRAM4, Settings title hook
   EXT.m7(base,BASE,asm,put) # exp30 Snare tearing: M7 MPU region 9 covers the whole FMC NOR range (no speculative reads)
   M7X.m7(base,BASE,asm,put,image,aa) # exp36 Part B: M7 extension hooks (audio buffer stays stock)
- assert len(uw)<=0x800
+ assert len(uw)<=UI-UI_STUB,('UI stub adapters overlap the main .text',len(uw),UI-UI_STUB) # exp3l: was 0x800; the main .text starts at UI (1.6.x: UI_STUB+0x660, p171: +0x740)
  global UI_ADAPTER_TAIL;UI_ADAPTER_TAIL=[UI_STUB+((len(uw)+3)&~3),UI]
  append=BASE+len(base);assert append==UI_STUB
  bank1=[(a,c) for a,c in UI_PAD if a in dict(UI_BANK1) and c]

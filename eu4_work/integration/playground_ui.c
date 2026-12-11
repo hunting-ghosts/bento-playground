@@ -1,5 +1,5 @@
 #include "native_ids.h" /* 1.6.8 port: NKEY/NUI */
-/* Bento Playground design: one-shot Step cells (Playground mockup).
+/* Bento Playground design: one-shot Step cells (owner's Playground mockup).
  *
  * The native cell class (vtable 0819E814) keeps all its data and behaviour:
  * number (+6F0), trigger (+6ED), track colour (+6EC), playhead (+EC == 0),
@@ -24,6 +24,7 @@
 #endif
 u32 seq_eu_dynamics(void*);
 int perf_macro_targets(void);
+unsigned perf_macro_target(int);
 unsigned perf_macro_focus(int);
 typedef unsigned short u16;
 #define MODEL ((void*)0x30024b00u)
@@ -77,7 +78,7 @@ static PG *existing(void){
 #define fill(x,top,w,h,c) fill_(SURF,PK(x,top),PK(w,h),c)
 #define frame(x,top,w,h,t,c) frame_(SURF,PK(x,top),PK(w,h),t,c)
 PGX void fill_(void *SURF,u32 at,u32 size,u32 c){int x=PLO(at),top=PHI(at),w=PLO(size),h=PHI(size);if(w<=0||h<=0)return;int r[4]={x,480-top-h,w,h};NFN(0x08166ef6,void(*)(void*,u32,void*))(r,c,SURF);}
-/* Run 21 (exp8b): EVERY selection frame is a thin WHITE line above and below with OPEN SIDES - the
+/* Run 21 (decision, exp8b): EVERY selection frame is a thin WHITE line above and below with OPEN SIDES - the
    language of the footer view toggles. */
 #define SEL_TOP_MIN 7 /* exp14 (exp13 photos): the header's upper selection line at y 4 was not visible on the device */
 #define sel_lines(x,top,w,h) (fill((x),(top),(w),1,TEXT),fill((x),(top)+(h)-1,(w),1,TEXT))
@@ -425,10 +426,6 @@ static const signed char ring_points[37][2]={
  {79,-61},{87,-50},{92,-38},{97,-26},{99,-13},{100,0},
  {99,13},{97,26},{92,38},{87,50},{79,61},{71,71}
 };
-static int ring_position(int v,int lo,int hi){
- if(hi<=lo)return -1;if(v<=lo)return 0;if(v>=hi)return 360;
- return (int)(((long long)v-lo)*360/((long long)hi-lo));
-}
 static void ring_point(int at,int r,int *x,int *y){
  int i=at/10,f=at%10,j=i<36?i+1:i;
  *x=(ring_points[i][0]*10+(ring_points[j][0]-ring_points[i][0])*f)*r/1000;
@@ -458,22 +455,6 @@ static __attribute__((used,noinline)) void ring(void *SURF,int cx,int cy,int r,i
   from=next;
  }
 }
-static void macro_ring(PG *s,void *ctx,int cx,int cy,int radius,const MacroDisplay *d,u32 label_slot){
- void *SURF=(void*)W(ctx,4);
- if(!d->count)ring(SURF,cx,cy,radius,0,360,RULE);
- for(u32 j=0;j<d->count;j++){
-  const MacroTargetDisplay *t=&d->targets[j];int r=radius-(int)j*6;
-  u32 colour=t->track<8?NFN(0x08140ebc,u32(*)(u32))(t->track):MUTED; /* R6.9: native track palette (follows the rotation; 6/8 were swapped) */
-  ring(SURF,cx,cy,r,0,360,RULE);
-  ring(SURF,cx,cy,r,ring_position(t->from,t->low,t->high),
-       ring_position(t->to,t->low,t->high),colour);
-  if(t->valid){int at=ring_position(t->current,t->low,t->high);if(at>=0){int px,py;ring_point(at,r,&px,&py);fill(cx+px-1,cy+py-1,4,4,TEXT);}}
- }
- char amount[8];
- if(d->rejected){amount[0]='!';amount[1]=0;}
- else{number(amount,d->value);if(d->value<10){amount[0]=(char)('0'+d->value);amount[1]=0;}}
- text_cached(s,ctx,label_slot,cx-24,cy-14,50,28,amount,d->count?TEXT:FAINT,BIG,CENTRE);
-}
 static int macro_percent(int value,int low,int high){
  if(high<=low)return 0;long long n=((long long)value-low)*100/(high-low);
  if(n<0)n=0;if(n>100)n=100;return (int)n;
@@ -484,74 +465,63 @@ static int macro_bar_x(int value,int low,int high,int x,int width){
 }
 static void macro_percent_label(char *out,const char *prefix,int value,int low,int high){
  u32 k=0;while(prefix[k]&&k<20){out[k]=prefix[k];k++;}
- number(out+k,(u32)macro_percent(value,low,high));while(out[k])k++;
+ {u32 p=(u32)macro_percent(value,low,high),n=0;char t[4];do{t[n++]=(char)('0'+p%10u);p/=10u;}while(p&&n<4u);while(n)out[k++]=t[--n];}   /* exp3n: "0%", not "00%" (number() pads one digit for the clock) */
  out[k++]='%';out[k]=0;
 }
+/* exp3r (9 Dec, mockup macro_mockup_A / A2, "Variante A"): header = M1..M8 with the value and a thin white bar
+   (empty macros grey "-"); main area = one column per macro, up to 3 targets: "0t Param" in the track colour, Min / Max in
+   grey, the range bar in the track colour with a white tick at the current value; no grey fill anywhere. Selection: the
+   header = white lines above / below it; a TARGET (perf_macro_target) = 2 px lines left / right of its cell in the track
+   colour, and the header then shows only that target's "Param Min" / "Param Max" (name in the track colour) and the
+   macro value (macro_ui.c range_slot / range_turn: encoders 1, 2, 3). */
+static void macro_dec(char *o,u32 v){char t[4];u32 n=0;do{t[n++]=(char)('0'+v%10u);v/=10u;}while(v&&n<3u);while(n)*o++=t[--n];*o=0;}
+static u32 macro_colour(const MacroTargetDisplay *t){return t->track<8?NFN(0x08140ebc,u32(*)(u32))(t->track):MUTED;}
+static void macro_name(char *out,const MacroTargetDisplay *t,const char *suffix){
+ u32 k=0;for(u32 n=0;t->name[n]&&n<11;n++)out[k++]=t->name[n];while(*suffix)out[k++]=*suffix++;out[k]=0;}
 static void macro_editor(PG *s,void *bar,void *ctx){
  if(!ctx||(!B(ctx,0)&&!B(ctx,1)))return;
  void *SURF=(void*)W(ctx,4);if(!s||!SURF)return;
  int selected=(int)perf_macro_focus(-1),controls=perf_macro_targets();
- static const char *const sensitivity[5]={"Fine","Slow","Default","Fast","Coarse"};
- MacroDisplay focused;if(controls)macro_snapshot((u32)selected,&focused);
+ u32 tg=perf_macro_target(-1);
+ MacroDisplay focused;macro_snapshot((u32)selected,&focused);
+ if(controls&&tg>=focused.count)controls=0;
+ const MacroTargetDisplay *ft=&focused.targets[tg<3?tg:0];
  s->ground=BG;fill(0,8,1280,423,BG);
  for(u32 i=0;i<8;i++){
-  int x=6+159*(int)i,cx=x+78;MacroDisplay d;
+  int x=6+159*(int)i;MacroDisplay d;
   macro_snapshot(i,&d);
-  u32 ground=(int)i==selected?0xa3u:BG;
-  fill(x,MACRO_BODY_TOP,159,428-MACRO_BODY_TOP,ground);s->ground=BG;
   char label[32]={'M',(char)('1'+i),0};
-  char value[24];number(value,d.value);
+  char value[24];macro_dec(value,d.value);   /* "0", not "00" */
+  u32 lc=TEXT,vc=TEXT;
   if(controls){
-   if(i<6){
-    const MacroTargetDisplay *t=&focused.targets[i/2];
-    if(i/2<focused.count){
-     u32 k=0;while(t->name[k]&&k<11){label[k]=t->name[k];k++;}label[k]=0;
-     macro_percent_label(value,i&1?"Max ":"Min ",i&1?t->to:t->from,t->low,t->high);
-    }else{label[0]='-';label[1]=0;value[0]=0;}
-   }else if(i==6){
-    const char *name="Sensitivity";u32 k=0;do{label[k]=name[k];}while(name[k++]);
-    name=sensitivity[focused.sensitivity<5?focused.sensitivity:2];k=0;do{value[k]=name[k];}while(name[k++]);
-   }else{label[0]='M';label[1]=(char)('1'+selected);label[2]=0;number(value,focused.value);}
-  }
-  textf(s,ctx,x+4,10,151,28,label,TEXT,BIG,CENTRE);
-  if(controls)textf(s,ctx,x+4,40,151,28,value,TEXT,BIG,CENTRE);
-  else macro_ring(s,ctx,cx,78,MACRO_RING_RADIUS,&d,CACHED_LABELS);
-  s->ground=ground;
-  if(d.armed)textf(s,ctx,x+99,394,54,28,"MAP",TEXT,BIG,CENTRE);
-  for(u32 j=0;j<3;j++){
+   label[0]=value[0]=0;
+   if(i<2){macro_name(label,ft,i?" Max":" Min");lc=macro_colour(ft);macro_percent_label(value,"",i?ft->to:ft->from,ft->low,ft->high);}
+   else if(i==2){label[0]='M';label[1]=(char)('1'+selected);label[2]=0;macro_dec(value,focused.value);}
+  }else if(!d.count){lc=vc=MUTED;value[0]='-';value[1]=0;}
+  else if(d.armed){value[0]='M';value[1]='A';value[2]='P';value[3]=0;}
+  textf(s,ctx,x+4,8,151,28,label,lc,BIG,CENTRE);
+  textf(s,ctx,x+4,36,151,28,value,vc,BIG,CENTRE);
+  if(!controls){fill(x+14,72,131,2,RULE);if(d.count)fill(x+14,72,(int)d.value*131/127,2,TEXT);}
+  for(u32 j=0;j<3&&j<d.count;j++){
    const MacroTargetDisplay *t=&d.targets[j];int top=MACRO_TARGET_TOP+(int)j*MACRO_TARGET_PITCH;
-   if(j>=d.count||!t->name[0]){
-    textf(s,ctx,x+8,top+10,143,28,"--",FAINT,BIG,CENTRE);continue;
-   }
-   u32 colour=t->track<8?NFN(0x08140ebc,u32(*)(u32))(t->track):MUTED; /* R6.9: native track palette (follows the rotation; 6/8 were swapped) */
-   u32 k=0;
-   if(t->track<8){label[k++]=(char)('1'+t->track);label[k++]=' ';label[k++]='/';label[k++]=' ';}
-   else{label[k++]='P';label[k++]='R';label[k++]='J';label[k++]=' ';}
-   for(u32 n=0;t->name[n]&&n<11&&k<31;n++)label[k++]=t->name[n];label[k]=0;
-   textf(s,ctx,x+4,top,151,28,label,colour,BIG,CENTRE);
-   macro_percent_label(label,"",t->from,t->low,t->high);
-   textf(s,ctx,x+4,top+28,72,28,label,TEXT,BIG,CENTRE);
-   macro_percent_label(label,"",t->to,t->low,t->high);
-   textf(s,ctx,x+80,top+28,72,28,label,TEXT,BIG,CENTRE);
-   int bx=x+12,bw=135,by=top+60;
-   fill(bx,by,bw,3,RULE);
+   u32 colour=macro_colour(t);
+   /* "Tn Param" in the track colour (the number tells the track; Rajdhani 24 as every Playground label), Min / Max grey */
+   {u32 k=0;if(t->track<8){label[k++]=(char)('1'+t->track);label[k++]=' ';}for(u32 j=0;j<11&&t->name[j];j++)label[k++]=t->name[j];label[k]=0;}
+   textf(s,ctx,x+8,top,147,28,label,colour,BIG,0);
+   macro_percent_label(label,"",t->from,t->low,t->high);textf(s,ctx,x+8,top+28,70,28,label,MUTED,BIG,0);
+   macro_percent_label(label,"",t->to,t->low,t->high);textf(s,ctx,x+80,top+28,71,28,label,MUTED,BIG,1);
+   int bx=x+10,bw=129,by=top+62;
+   fill(bx,by,bw,2,RULE);
    if(t->high>t->low){
-    int from=macro_bar_x(t->from,t->low,t->high,bx,bw);
-    int to=macro_bar_x(t->to,t->low,t->high,bx,bw);
-    int current=macro_bar_x(t->current,t->low,t->high,bx,bw);
-    int left=from<to?from:to,right=from>to?from:to;
-    if(right==left)right++;
-    fill(left,by,right-left,3,MUTED);
-    if(t->valid){
-     if(current<left)current=left;if(current>right)current=right;
-     int a=current<from?current:from,b=current>from?current:from;
-     if(a==b)b++;
-     fill(a,by,b-a,3,colour);
-     fill(current-1,by-3,2,9,TEXT);
-    }
+    int from=macro_bar_x(t->from,t->low,t->high,bx,bw),to=macro_bar_x(t->to,t->low,t->high,bx,bw);
+    int left=from<to?from:to,right=from>to?from:to;if(right==left)right++;
+    fill(left,by,right-left,2,colour);
+    if(t->valid){int c=macro_bar_x(t->current,t->low,t->high,bx,bw);if(c<left)c=left;if(c>right)c=right;fill(c-1,by-5,2,12,TEXT);}
    }
+   if(controls&&(int)i==selected&&j==tg)col_lines(x,top-6,159,76,colour);
   }
  }
+ if(!controls)sel_lines(4,SEL_TOP_MIN,1272,MACRO_BODY_TOP-SEL_TOP_MIN-3);
  s->ground=0;(void)bar;
 }
 int fx_screen_active(void);
@@ -701,14 +671,14 @@ static void track_fx_paint(PG *s,void *bar,void *ctx){
                  (DaisySP SoftClip) or Hard (clamp), the automatic compensation (1/Drive) and Level; dim lines at the
                  clip level Drive and Level imply. */
 void pg_switch(void*,int,int,int);
-#define FX_FRAME 0xa6u /* thin frame A, maintainer's (110,118,120) */
+#define FX_FRAME 0xa6u /* thin frame A, owner's (110,118,120) */
 #define FX_SCALE 0xa6u /* dim scale text and labels */
 #define FX_MARK 0xb3u  /* threshold marker, darker than the grid */
 /* Shared curve helper (run 17; also the FX views' pictures): y[i] at x+i*step, 2 px wide, gaps closed vertically. */
-/* Run 21 (B for the Mod FX pictures): colour bit 8 = fade out linearly over the outer quarter on each
+/* Run 21 (choice B for the Mod FX pictures): colour bit 8 = fade out linearly over the outer quarter on each
    side (the alpha of the colour falls towards both ends; flat middle). */
 #if BENTO_FW>=168
-/* exp23 (23 Nov:the FX views first): the curve is drawn with soft edges. The samples
+/* exp23 (23 Nov: "the curves are steppy", the FX views first): the curve is drawn with soft edges. The samples
    are whole pixels, so the sub-pixel height is rebuilt from the staircase itself: inside a run of equal samples whose
    neighbour run is one pixel higher or lower, the height glides towards the half-way point at the boundary (over half
    the run, 24 samples at most, so long flat stretches stay flat). A column then is: the row above at (1 - fraction) of
@@ -757,12 +727,15 @@ static void track_fx_paint(PG *s,void *bar,void *ctx){
 static void track_fx_tick(void *bar,void *ctx){
  PG *s=state();if(!s||!ctx||!fx_screen_active()||(u32)bar!=fx_screen_bar())return;
  if(s->fx_valid&&TICK-s->fx_stamp<33u)return;s->fx_stamp=TICK;
- u32 bank=0,track=0;int v[18];if(!fx_screen_snapshot(&bank,&track,v))return;
+ u32 bank=0,track=0;int v[FX_SNAP];if(!fx_screen_snapshot(&bank,&track,v))return;
  union {float value;u32 bits;} reduction={0};
  u32 meter_valid=(u32)fx_screen_meter_snapshot(&reduction.value);
  u32 words[22];words[0]=bank;words[1]=track;for(u32 i=0;i<18;i++)words[i+2]=(u32)v[i];
  words[20]=meter_valid;words[21]=meter_valid?reduction.bits:0;
  u32 hash=snapshot_hash(words,sizeof(words));
+#ifdef TF_LADDER
+ hash^=snapshot_hash(v+18,LD_N*sizeof(int))*2654435761u; /* Playground 1.1: a Ladder value repaints too */
+#endif
  if(!s->fx_valid||s->fx_hash!=hash){s->fx_hash=hash;s->fx_valid=1;B(ctx,1)=1;}
 }
 void pg_fx_touch_down(void *bar,void *point){
@@ -785,7 +758,7 @@ static void macro_editor_tick(void *bar,void *ctx){
  if(s->perform_controls!=edit){B(ctx,1)=1;s->perform_controls=edit;}
  for(u32 i=0;i<8;i++){
   MacroDisplay d;macro_snapshot(i,&d);
-  u32 h=snapshot_hash(&d,sizeof(d))^(selected==i?0x80000000u:0);
+  u32 h=snapshot_hash(&d,sizeof(d))^(selected==i?0x80000000u|perf_macro_target(-1)<<28:0); /* exp3r: the selected target repaints */
   if(!(s->perform_valid&(1u<<i))||s->perform_hash[i]!=h){B(ctx,1)=1;s->perform_hash[i]=h;s->perform_valid|=1u<<i;}
  }
 }
@@ -799,7 +772,7 @@ static void macro_editor_tick(void *bar,void *ctx){
 void pg_switch(void*,int,int,int);
 int chord_keys_snapshot(u32,u32*,u32*,u32*);
 int perf_notes_name(u32,const u32*,char*);
-#define PERF_FRAME 0xa6u /* thin frame A (maintainer's ~(110,118,120)) */
+#define PERF_FRAME 0xa6u /* thin frame A (owner's ~(110,118,120)) */
 #define PIANO_WHITE 0x62u /* run 21 (final): a calm grey, ~60 % of the A2 first tried (held notes stay vivid) */
 #define PF_ROW1 5        /* Chord row top (lines 5 / 74; names at the native header ink y 11) */
 #define PF_ROW2 77       /* Arp row top */
@@ -855,7 +828,7 @@ static u32 keys_poll(PG *s){
 }
 static void perform_top(PG *s,void *ctx){
  void *SURF=(void*)W(ctx,4);u32 sel=(perf_display_state(0)>>8)&7u,colour=NFN(0x08140ebc,u32(*)(u32))(sel);
- /* Run 21 (final layout, RUN21_COORDINATOR.md / design/run21/perform_owner_final.png): Chord and Arp rows at the
+ /* Run 21 (owner's final layout, RUN21_COORDINATOR.md / design/run21/perform_owner_final.png): Chord and Arp rows at the
     top (perform_controls), key / chord name / notes and the piano in the middle (piano dimmed to ~60 %, 183 px), the
     track strip at the bottom above the footer: unselected names ~30 % dimmer, the selected one bold in its colour
     between two lines in its colour, centred on the text (option B, perform_strip_selection.png). */
@@ -929,11 +902,12 @@ static void perform_controls(void *bar,void *ctx,int kind){
  if(active)sel_lines(4,top,1272,70); /* run 21: open-sided white */
  s->ground=0;
 }
-/* exp19 (22 Nov):
-    the footer's left text (root label +254) is drawn in the colour of the track whose name it
+/* exp19 (22 Nov: "whenever the instrument name or track name is shown in the footer ... it [should] have the
+   respective track colour"): the footer's left text (root label +254) is drawn in the colour of the track whose name it
    starts with (the selected track first; Launch shows the cursor track), white otherwise. Checked ten times a second. */
 static u32 footer_colour(const char *txt){
  u32 ink=0xf2u,cur=NFN(0x0812dc74,u32(*)(void*,u32))((u8*)MODEL+4,0x131);
+ {extern int perf_macro_ink(void);int c=txt[0]=='M'?perf_macro_ink():-1;if(c>=0)return (u32)c;} /* exp3r: Macro view, target selected */
  if(txt[0])for(u32 k=0;k<9;k++){
   u32 i=k?k-1u:cur,h=0;char n[32];if(i>7||(k&&i==cur))continue;
   if(!NFN(0x08133960,int(*)(void*,u32,u32*))(MODEL,i,&h)||!h)continue;
@@ -1130,6 +1104,24 @@ static void grey_names(void *bar){if(!grey_page())return;
  for(u32 k=0;k<8;k++){u8 *l=(u8*)bar+0x38+k*0x468+0x3c8;if(!B(l,0x30)&&B(l,0x53)!=SEQ_NAME)B(l,0x53)=SEQ_NAME;}}
  /* no +5C here (DEVICE168 Repaint: the native step bar puts its own colour back on a refreshed slot every tick, so a forced
     re-render was a repaint every frame): the label takes the grey whenever it renders anyway (page build, value change) */
+/* exp3p (8 Dec): the Wavetable page's WT1 / WT2 / Sub On/Off cells (kick_ui.c wt_page_keys) are drawn as switch
+   style A, as every other On/Off cell of ours: their value label is hidden while the native bar paints (or walks), then
+   the switch is drawn in its place. Only these three keys: native two-state cells of the header keep their text. */
+#ifdef BENTO_NO_ANALOG
+int wt_switch_key(u32 key);
+static void bar_switches(void *bar,void *ctx,void *clip,u32 native){
+ u8 *v[8];u32 n=0;
+ /* exp3t (hardware exp3s: a switch shone through on the Tracks page): strictly the Wavetable INST page (9) */
+ if(B((void*)0x30024b00u,0x12c)==9)for(u32 k=0;k<8;k++){u8 *c=(u8*)bar+0x38+k*0x468,*l=c+0xa8;if(!B(c,0x30)&&B(c,0x9e)==6&&!B(l,0x30)&&wt_switch_key(H(c,0x9c))){B(l,0x30)=1;v[n++]=l;}}
+ if(clip)((void(*)(void*,void*,void*))native)(bar,ctx,clip);else ((void(*)(void*,void*))native)(bar,ctx);
+ void *SURF=ctx?(void*)W(ctx,4):0;
+ for(u32 i=0;i<n;i++){u8 *l=v[i];B(l,0x30)=0;if(!SURF)continue;
+  int lx=(int)W(l,4),lw=(int)W(l,12),lh=(int)W(l,16),ly=480-(int)W(l,8)-lh;
+  fill(lx,ly,lw,lh,BG);pg_switch(SURF,lx+lw/2-22,ly+lh/2-10,B(l,0x31)=='O'&&B(l,0x32)=='n');}
+}
+#else
+static void bar_switches(void *bar,void *ctx,void *clip,u32 native){if(clip)((void(*)(void*,void*,void*))native)(bar,ctx,clip);else ((void(*)(void*,void*))native)(bar,ctx);}
+#endif
 __attribute__((used,retain)) void pg_bar_paint(void *bar,void *ctx){
 #ifdef BENTO_SYNCUSSION
  int sync=drum_panel(bar,0);
@@ -1138,12 +1130,16 @@ __attribute__((used,retain)) void pg_bar_paint(void *bar,void *ctx){
  if(fx_screen_active()&&(u32)bar==fx_screen_bar()){track_fx_paint(state(),bar,ctx);return;}
  int kind=perf_bar_kind(bar);if(kind==3){macro_editor(state(),bar,ctx);return;}if(kind==1){perform_row(bar,ctx);return;}
  if(kind>=4){if(kind!=5)perform_controls(bar,ctx,kind);return;} /* exp44: the arp bar is empty */
- if(output_view(bar)){output_row(bar,ctx);
+ if(output_view(bar)){
+#if BENTO_FW>=168
+  {extern int ext_drum(u32,u32,u32);ext_drum(18,(u32)bar,0);} /* exp3t (Swing flickered to Tempo): the Swing binding back before our row paints */
+#endif
+  output_row(bar,ctx);
 #if BENTO_FW>=168
   {extern int ext_drum(u32,u32,u32);ext_drum(18,(u32)bar,(u32)ctx);} /* exp37 (no BPM/Swing dots on the Tracks page): this row is ours, the slope.c marks were never painted */
 #endif
  }
- else{grey_names(bar);NFN(0x0816faec,void(*)(void*,void*))(bar,ctx);
+ else{grey_names(bar);bar_switches(bar,ctx,0,(u32)NFN(0x0816faec,void*));
 #if BENTO_FW>=168
   {extern int ext_drum(u32,u32,u32);ext_drum(18,(u32)bar,(u32)ctx);} /* exp36: filter slope / BPM-Swing marks (tools/ext/port/slope.c) */
 #endif
@@ -1156,10 +1152,10 @@ __attribute__((used,retain)) void pg_bar_walk(void *bar,void *ctx,void *clip){
  if(fx_screen_active()&&(u32)bar==fx_screen_bar())return;
  int kind=perf_bar_kind(bar);if(kind)return;
  if(output_view(bar))output_row(bar,ctx);
- else NFN(0x0816f9e8,void(*)(void*,void*,void*))(bar,ctx,clip);
+ else bar_switches(bar,ctx,clip,(u32)NFN(0x0816f9e8,void*));
 }
 /* Run 15 item C step 2 (13 Nov): the shared native SectionGroup (vtable slots 0 and 2, port/clean_blocks.py)
-   in the Clean look. Run 16 (OWNER RULE: no normal text below the native 24 px; design/native/native_settings_drum.png):
+   in the Clean look. Run 16 (MAINTAINER RULE: no normal text below the native 24 px; design/native/native_settings_drum.png):
    tick (before the native tick, so the labels re-render before the first paint): section titles and cell names keep
    the native 24 px font and their native text, drawn dim (F6); values stay native (white, selection brightness);
    native value sliders keep their visibility (not touched). Walk: two-state cells (type +9E == 6, On/Off) show switch
@@ -1225,7 +1221,7 @@ __attribute__((used,retain)) void pg_sg_tick(void *g,void *ctx){
 /* Switch style A at (x,top), 45x21: rounded outline (radius 10, row insets) and a 13 px knob. */
 __attribute__((used,retain,noinline)) void pg_switch(void *SURF,int x,int top,int on){
  static const u8 ins[11]={7,5,3,2,2,1,1,0,0,0,0},kn[7]={6,6,6,5,5,4,2};
- u32 c=on?TEXT:0xa6u; /* Off grey (106,113,112) ~ maintainer's (110,116,118) */
+ u32 c=on?TEXT:0xa6u; /* Off grey (106,113,112) ~ owner's (110,116,118) */
  for(int r=0;r<21;r++){
   int d=r<=10?r:20-r,a=ins[d],b=d?(ins[d-1]>a+1?ins[d-1]-1:a):44-a;
   fill(x+a,top+r,b-a+1,1,c);if(d)fill(x+44-b,top+r,b-a+1,1,c);
@@ -1245,7 +1241,7 @@ static void sg_children(void *g,void *ctx,void *clip,u32 native){
    if(!B(c,0x30)&&B(c,0x9e)==6&&!B(value,0x30)&&count<32){B(value,0x30)=1;pills[count++]=value;}
   }
  }
- /* Run 21: the native section frame (+208) becomes thin white lines above and below the active
+ /* Run 21 (decision): the native section frame (+208) becomes thin white lines above and below the active
     row, open sides: hidden while the native children draw, then drawn here from its rectangle. */
  /* The box is not painted through this group's children, so it is kept hidden with our own flag value 3 ("shown,
     drawn as lines here"); the rules that hide it use 1/2 and show it with 0, which becomes 3 again here. */
@@ -1576,7 +1572,7 @@ static void mix_paint_own(void *v,void *ctx){
   drawn|=output_cell(s,ctx,i,lines,W(c,0x498),W(c,0x4e4),i<4||i==7);
   }
   /* run 18: thin frame A on the active output row, after the cells (they fill their own ground) */
-  /* run 21: open-sided thin white lines; 3 px lower (top 5, bottom 72): on the device the top line at
+  /* run 21: open-sided thin white lines (decision); 3 px lower (top 5, bottom 72): on the device the top line at
      row 2 was cut off */
   /* exp23 (on the device only the lower line shows): while the row is selected both lines are drawn on EVERY
      paint pass, not only when a cell was redrawn, so nothing that repaints the top of the page can leave the upper one
@@ -1716,7 +1712,10 @@ __attribute__((noinline,section(".mixstrip"))) void mix_track_lights(int on){
  int changed=0;for(u32 i=0;i<sizeof(snap);i++)if(snap[i]!=cur[i]){changed=1;break;}
  if(!changed)return;B(root,NOFF_ROOT_LAYOUT)=1;NFN(0x0817faf8,void(*)(void*,void*))(root,snap);
 }
-u32 *pg_bars_word(void){PG *s=existing();return s?&s->bars_sticky:0;} /* exp23: the Bars encoders' stop counter */
+u32 *pg_bars_word(void){PG *s=existing();return s?&s->bars_sticky:0;}
+#if BENTO_FW>=168
+int *pg_fx_acc(void){PG *s=existing();return s?&s->fx_type_acc:0;} /* exp3n: fxv_ui.c */
+#endif /* exp23: the Bars encoders' stop counter */
 int pg_mixer_compressor(void){PG *s=existing();return B(MODEL,0x12c)==MIXER_PAGE&&s&&s->compressor;}
 /* Run 18 (approved design/mixer_updown.png, native_mixer_up.png): on the Mixer page Up puts the encoders on the
    output row, Down back on the strips (the footer mode, as a tap on an output / a strip does natively: view +75B4,
@@ -1959,7 +1958,7 @@ int pg_launch_arrow(u32 code,u32 index){
  if(index==0&&t)t--;if(index==9&&t<7)t++;if(index==1&&r)r--;if(index==8&&r<7)r++;
  s->launch_cur_t=t;s->launch_cur_r=r;
 #if BENTO_FW>=168
- /* exp17: the native
+ /* exp17 ("the pads only trigger seq1 and seq2 and dont update when i move the white rectangle"): the native
     window change (0813B4E8: store +2540, then 0813A880) also rebinds the pads; ours only stored the row.
     exp26 (on exp25: still only Seq 1 / Seq 2): the pad rows are the project property 71, and the native Launch
     scroll (1.6.1 0814A67E) changes it with the event {D4, project, 71, row} posted from the view (0816FC34); the model's
@@ -2111,7 +2110,7 @@ __attribute__((used,retain)) void pg_launch_cell_paint(void *cell,void *ctx){
     the status is kept as a state (0 stopped, 1 playing, 2 queued), so the moving play position repaints nothing. */
  next.clip=W(cell,0x278);u32 st=W(status,0xa8);
  next.status=st<=1000u?1u:st==LAUNCH_QUEUED||st==LAUNCH_WAITING?2u:0u;
- /* exp22 (23 Nov): a Select mark is bit 5 and is drawn as
+ /* exp22 (23 Nov: "i am not sure if it doesnt work or just doesnt show"): a Select mark is bit 5 and is drawn as
     the same white 2 px frame as the arrow cursor, on every marked clip; bit 0 stays the native selection (Select off). */
  {int grp=s->launch_select||launch_has_group(s);
   next.selected=grp?0:B(cell,0x288)!=0;
@@ -2119,7 +2118,7 @@ __attribute__((used,retain)) void pg_launch_cell_paint(void *cell,void *ctx){
  next.colour=NFN(0x08140ebc,u32(*)(u32))(track);
  next.selected|=(track==s->launch_cur_t&&row==s->launch_cur_r)<<1;
  next.selected|=launch_pad_row(row)<<2;
- /* exp17: the native selection on an empty cell (the
+ /* exp17 ("i definitly need to see if an empty cell is selected"): the native selection on an empty cell (the
     paste target) = a 2 px frame in the selection colour inside the cursor frame; the ground stays blank (exp13). */
  next.selected|=(!next.clip&&B(cell,0x288)!=0)<<4;
  for(u32 i=0;i<sizeof(next.name)-1&&B(cell,0xe5+i);i++)next.name[i]=(char)B(cell,0xe5+i);
@@ -2133,7 +2132,7 @@ __attribute__((used,retain)) void pg_launch_cell_paint(void *cell,void *ctx){
     cell stays blank (the native selection flag on an empty cell drew the grey selection ground under the cursor). */
  u32 shown=next.clip?next.status:0u,ground=shown==1u?((next.colour&15u)|0x60u):(next.selected&1u)&&next.clip?LAUNCH_SELECTED:BG;
  fill(x,top,w,h,BG);fill(x+3,top+1,w-6,h-2,ground);frame(x+3,top+1,w-6,h-2,1,shown==2u?next.colour:LAUNCH_OUTLINE);
- /* exp24 item 2 (exp23): the arrow cursor drew the same frame as a
+ /* exp24 item 2 (exp23: "Select allows multiple clips per track"): the arrow cursor drew the same frame as a
     mark, so a track showed two framed clips while marking. In Select mode only the marks (one per track) are framed. */
  if((next.selected&32u)||((next.selected&2u)&&!s->launch_select))frame(x+3,top+1,w-6,h-2,2,TEXT);
  if(next.selected&16u)frame(x+5,top+3,w-10,h-6,2,LAUNCH_SELECTED);
@@ -2158,7 +2157,7 @@ __attribute__((used,retain)) void pg_launch_header_paint(void *label,void *ctx){
   NFN(0x0817e780,void(*)(void*,void*))(label,ctx);return;
  }
  void *column=(void*)W(label,0x2c);
- /* exp17 (22 Nov: a stopped clip showed its name on a tight blue box): every Launch cell holds a stock
+ /* exp17 (photo 22 Nov: a stopped clip showed its name on a tight blue box): every Launch cell holds a stock
     name label (cell -> status widget -> label), normally hidden. When the firmware shows and repaints it, it drew its
     stock selection look over ours. On our Launch view that label never paints; the cell is redrawn our way instead. */
  void *owner=column?(void*)W(column,0x2c):0;
@@ -2191,7 +2190,7 @@ __attribute__((used,retain)) void pg_launch_header_paint(void *label,void *ctx){
  s->launch_headers[track]=next;s->launch_headers_valid|=mask;
 }
 
-/* exp14 (17 Nov mockups scene.png / song_v2.png, docs/port-1.6.8/design/exp10_mockups; reskin only - data
+/* exp14 (17 Nov mockups scene.png / song_v2.png, docs/port-1.6.8/design/exp10_mockups; reskin only - data,
    touches and hit testing stay native). The Scene and Song pages' column widgets draw themselves:
    Scene: Tracks-style header (number in the track colour, bold name, header line), the scene's clips as tinted cells
    with white names (cells moved under the header, 35 px rows), "-" when the track has none; the selected track
@@ -2252,8 +2251,8 @@ static void song_column(PG *s,void *col,void *ctx,void *SURF){
  }
  s->ground=0;
 }
-/* exp22 (23 Nov).
-    These pages keep 1010's own header strip (an encoder bar
+/* exp22 (23 Nov: "in a lot of headers like oneshot, launch, song and scene our rule that the parameter is
+   slightly grey and the value is white was not enforced"). These pages keep 1010's own header strip (an encoder bar
    inside the page view: eight slots of 468 bytes from +38, the name label at slot +3C8, the value at +A8). The strip is
    found by its parent links (bar -> view, slot -> bar, name label -> slot) once per view, so no per-version offset is
    needed; then every shown name gets the shared label grey. Values and fonts are not touched. */

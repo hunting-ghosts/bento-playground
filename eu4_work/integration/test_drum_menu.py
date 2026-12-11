@@ -110,7 +110,7 @@ class Tests(unittest.TestCase):
  def test_existing_marker_is_not_rewritten_and_an_altered_reserved_file_is_repaired(self):
   p=Drum();e=expected()['BENTO_Kick_K2.wav'];p.files['\\Drum Synths\\Kick.wav']=bytearray(e)
   p.model_event(0x1056);self.assertFalse(hasattr(p,'modes'));self.assertEqual(len(p.assigned),1)
-  # the reserved names are ours; a changed copy showed the engine page
+  # Maintainer: the reserved names are ours; a changed copy showed the engine page
   # (chosen by name) but played silently and refused selection. Rewrite it.
   p=Drum();p.files['\\Drum Synths\\Kick.wav']=bytearray(b'RIFF'+bytes(200))
   p.model_event(0x1056);self.assertEqual(len(p.assigned),1);self.assertEqual(p.modes,[10])
@@ -152,7 +152,7 @@ class Tests(unittest.TestCase):
   p.w(0x3001fe2c,6000);p.model_event(0x1056);self.assertEqual(len(p.assigned),2)
   self.assertEqual(struct.unpack_from('<I',IMAGE,0x0819dc50-0x08040000)[0],UU['drum_view_event']|1)
  def test_first_ui_message_makes_the_drum_synths_folder(self):
-  # P7: Load on an empty cell opens the browser directly, so the
+  # P7: Load on an empty cell opens the browser directly (photo), so the
   # synths are files in "\\Drum Synths", made once per boot when missing.
   # P168 exp7: the UI message only posts the job; the native file thread makes the folder at its next idle pass.
   p=Drum();p.call(UU['fx_dispatch'],M,0xfe,0,3);e=expected()
@@ -168,7 +168,7 @@ class Tests(unittest.TestCase):
 class FileThread(unittest.TestCase):
  """P168 exp7 (crash cycle, docs/port-1.6.8/RUN12_PROGRESS.md item 1). The native card library has no lock and the
  SD driver one DMA completion queue, so all card work has to stay on the native file thread (pcmStreamer). The
- maintainer's watchdog records show the main thread stuck in an SD command while the file thread loaded the project.
+ owner's watchdog records show the main thread stuck in an SD command while the file thread loaded the project.
  These fail on exp6, where the UI thread opened, read and wrote the files itself."""
  def test_ui_paths_post_card_work_and_the_file_thread_does_it(self):
   p=Drum();p.registry();p.w(VIEW+0x87bc,CELL);p.w(VIEW+0x87c4,FILE);p.u.mem_write(VIEW+0x87cc,b'\x0e')

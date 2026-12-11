@@ -162,7 +162,7 @@ class Tests(unittest.TestCase):
   self.assertEqual(p.px(*p.mid(0,6)),BG);self.assertEqual(p.px(*p.mid(1,3)),BG)
   self.assertEqual(p.px(*p.mid(ROW(1),8)),BG) # nothing drawn at the unfolded row
  def test_snap_mode_uses_the_step_length_unit(self):
-  # a 3-step lane drew as 3 grid units. With Snap Mode on (+11CD10) one
+  # Maintainer: a 3-step lane drew as 3 grid units. With Snap Mode on (+11CD10) one
   # step is round(table[Step Len] x 960) grid ticks; 1/16 = 240.
   p=Lanes({0:(3,1)},step=1);v=p.view;p.w(v+0x11cd10,1);p.w(v+0x11cd14,10);p.surface();p.paint()
   tpc=p.r(p.g+0xa20);x=lambda t:p.colx(t//tpc)+(t-(t//tpc)*tpc)*(p.colx(t//tpc+1)-p.colx(t//tpc))//tpc

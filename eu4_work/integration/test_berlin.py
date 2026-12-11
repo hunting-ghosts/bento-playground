@@ -122,7 +122,7 @@ class Stepper(unittest.TestCase):
  def test_foreign_notes_prompt(self):
   d=self.dev();stepper(d);slow(d,0,DETENT);d.run(40)
   c=clip(d);self.assertEqual(c['on'],1)
-  d.footer_tap('Seq');d.run(30)   # Stepper off; the maintainer edits the clip elsewhere
+  d.footer_tap('Seq');d.run(30)   # Stepper off; the owner edits the clip elsewhere
   cn=container(d)
   # an outside edit: change one note's pitch in place (the checksum sees it)
   d.w(cn+4*0,(d.r(cn)&0xffff)|(30<<16))
@@ -360,7 +360,7 @@ class Exp42Owner(unittest.TestCase):
   slot5();d.footer_tap('Steps');d.run(20);self.assertEqual(tr(),0,'leaving the view: as before')
 @unittest.skipUnless(N.BENTO_FW>=168,'1.6.8 only')
 class EncoderFeel(unittest.TestCase):
- """exp42: native units per value and the native
+ """exp42 ("not sensitive enough ... as on other parts of the Bento"): native units per value and the native
  acceleration (as the Drummer)."""
  def test_one_slow_detent(self):
   d=boot_files({});stepper(d);self.assertEqual(view_state(d)['padseq'],1,'exp42: the pads open in Seq mode');hold(d,0)

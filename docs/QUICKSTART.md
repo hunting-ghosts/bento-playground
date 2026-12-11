@@ -25,6 +25,8 @@ the card:
   many Playground features are missing; without `m7core.bin` the audio side
   plays as on the official firmware.
 - `Drummer/`: the groove library, if you made one (see the developer guide).
+- `Init/Wavetable.wav`: the init wavetable new Wavetable tracks start with
+  (made by `tools/wavetable/make_init_wavetable.py`).
 - `fonts/`: the extra fonts for Settings → Font, if you made them.
 
 On its first start, Bento Playground creates a `Drum Synths` folder on the SD card

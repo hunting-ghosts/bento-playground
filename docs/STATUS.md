@@ -2,7 +2,7 @@
 
 Bento Playground is still in development. I’m not looking for testers right now, so there’s no download at the moment, just the source.
 
-Playground is moving from official 1.6.8 to **1.7.1**. The source here is that port as of 7 December 2026, the state I’m currently running on my own Bento. It isn’t finished: not every page has been checked on the device yet, and some details still differ from the 1.6.8 version. A ladder filter for Track FX is in the works but not part of this source yet.
+Playground now runs on the official **1.7.1** firmware (it used to run on 1.6.8). The source here is the state of 11 December 2026, the one I’m currently playing on my own Bento. It’s close to done, but not every page has been checked on the device yet, and I’m still working on CPU load: busy projects with several synths, Track FX and drum synths can crackle.
 
 To make room for its own code on 1.7.1, Playground switches off 1010music’s plugin system: the Plugins page is gone, and the FX browser and DJ FX pads stay as on the official firmware but list no plugins. The XY Pads page is the official 1.7.1 one.
 

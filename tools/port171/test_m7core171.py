@@ -59,10 +59,10 @@ class T(unittest.TestCase):
   idx,stock=M.hook_table(SYM);s.assertEqual(d.w(0x2404a740,len(stock)),tuple(stock))
   s.assertEqual(d.w(0x2404a720,3),(0x5453374d,0,0))
  def test_pool(s):
-  for img,first in ((STOCK,0xc1000000),(IMG,0xc1020000)):
+  for img,first in ((STOCK,0xc1000000),(IMG,0xc1030000)):   # exp3l: the pool starts above the overflow heap C1020000..C1030000 (heap=True, since session 11)
    d=Dev(img);d.u.mem_write(0x24000000,img[0x080d8104-B:0x080d8104-B+0x1d0])
    a=d.call(0x080a5b00,0x100);s.assertEqual(a,first);s.assertEqual(d.call(0x080a5b00,0x40),first+0x100)
-  s.assertEqual(struct.unpack_from('<II',IMG,0x080d8264-B),(0x04fe0000,0xc1020000))
+  s.assertEqual(struct.unpack_from('<II',IMG,0x080d8264-B),(0x04fd0000,0xc1030000))
  def load(s,blob,dcache=True):
   d=Dev(dcache=dcache).boot();d.post(blob);d.cache.clear();d.call(SYM['m7c_poll']);return d
  def test_load_ok(s):

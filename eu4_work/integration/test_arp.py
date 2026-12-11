@@ -243,7 +243,7 @@ class Tests(unittest.TestCase):
   a=Arp(rate=2,bpm=60);a.press(8);starts=[t for t,k,h,p,v in a.run(48000*2) if k==2] # 1/8 at 60 BPM = 24000 frames
   self.assertTrue(all(23900<=starts[i+1]-starts[i]<=24100 for i in range(len(starts)-1)),starts)
  def test_project_swing_moves_every_second_step(self):
-  # exp17: 1/8 at 60 BPM = 24000 frames per step; swing 75 (spare 25) puts
+  # exp17 ("arp swings on the project swing"): 1/8 at 60 BPM = 24000 frames per step; swing 75 (spare 25) puts
   # every second step 24000*25/50 = 12000 frames late, swing 25 (spare -25) as much early; 50 stays straight.
   for sw,first,second in [(25,36000,12000),(-25,12000,36000),(0,24000,24000)]:
    a=Arp(rate=2,bpm=60,swing=sw);a.press(8);starts=[t for t,k,h,p,v in a.run(48000*4) if k==2]

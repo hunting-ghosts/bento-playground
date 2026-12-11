@@ -10,17 +10,17 @@ the footer tab change reaches every footer."""
 FN={161:dict(tick=0x0816FABC,sg_ctor=0x08170964,sg_setrect=0x081706C4,tab_paint=0x08180790,sg_vt=0x081B2884,walk=0x0816F9E8),
     168:dict(tick=0x08171C1C,sg_ctor=0x08172AC4,sg_setrect=0x08172824,tab_paint=0x081829CC,sg_vt=0x081B5764,walk=0x08171B48)}
 SITES=[ # (function, offset, stock halfword, new halfword, what)
- ('sg_ctor',0xD0,0x23F2,0x23A6,'section selection frame colour F2 (white) -> A6 (frame A; run 18: the lighter ~(110,118,120) instead of F3 (59,65,66))'),
+ ('sg_ctor',0xD0,0x23F2,0x23A6,'section selection frame colour F2 (white) -> A6 (frame A; run 18: the owner\'s lighter ~(110,118,120) instead of F3 (59,65,66))'),
  ('sg_ctor',0xDE,0x2302,0x2301,'section selection frame width 2 -> 1 (path A)'),
  ('sg_ctor',0x17E,0x2302,0x2301,'section selection frame width 2 -> 1 (path B)'),
  ('sg_ctor',0x106,0x25F3,0x25F1,'section title box fill/border and title label ground F3 -> F1 (no grey title bar)'),
- ('sg_setrect',0xFC,0x2300,0x2301,'bottom separator Box (+358) stays hidden (+388 = 1; no dividing lines)'),
+ ('sg_setrect',0xFC,0x2300,0x2301,'bottom separator Box (+358) stays hidden (+388 = 1; owner: no dividing lines)'),
  ('tab_paint',0xDC,0x3B04,0x3B01,'selected footer tab: upper bar offset 4 -> 1'),
  ('tab_paint',0xE8,0x2304,0x2301,'selected footer tab: bar height 4 -> 1'),
 ]
 # Run 20 (14 Nov; docs/port-1.6.8/RUN20_COORDINATOR.md): the Tracks footer was crammed since it has the view
 # toggles "Tracks | Track FX" (slots 4/5 from x 799), which covered the native "Sample Pool: n CPU: n%" label.
-# Sample Pool moves to the Settings page (playground_ui.c pg_sg_walk), the footer keeps "CPU: n%" (one space),
+# Maintainer: Sample Pool moves to the Settings page (playground_ui.c pg_sg_walk), the footer keeps "CPU: n%" (one space),
 # and name / key / CPU / the "Tracks" toggle stand at equal gaps (fx_ui.c tracks_footer_layout moves the labels from
 # their rendered text widths). 1.6.8 only (1.6.1 has no toggles there). The native footer label 2 is written only by
 # the Tracks view (0816282C: snprintf(buf, 32, fmt, pool, cpu)); the format string has no other reference.

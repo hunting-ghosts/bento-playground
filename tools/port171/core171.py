@@ -7,7 +7,7 @@ What it changes (1.7.1 addresses, found 6 Dec 2026, tools/port171):
 - CLUT (UI core .data init image) 081C586C: the Playground screen colours (tools/playground_palette.py tables);
 - LTDC background colour loads 080446BA/C2/CC (same bytes and addresses as 1.6.1/1.6.8) -> immediates;
 - pad LED colour functions bright 08145D34 / dim 08145D94 (1.6.1 08140EF0/08140F50, matched on the 88-byte prefix
-  with the BL at +52 masked): an 8-entry table lookup with the maintainer-tuned pad colours. This is the table variant
+  with the BL at +52 masked): an 8-entry table lookup with the owner-tuned pad colours. This is the table variant
   WITHOUT the Settings "Colours" rotation: the rotation word 240487F4 lies in the live M7 heap of a 1.7.1 image that
   has no Playground RAM reservation, so the core image must not read it;
 - version identity: the two pointers to the native "1.7.1" string (0813442C, 0816B8AC) point at the label appended

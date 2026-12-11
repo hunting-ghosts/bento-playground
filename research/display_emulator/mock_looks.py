@@ -1,5 +1,5 @@
-"""Look directions for the maintainer (25 Oct 2026).
-   
+"""Look directions for the owner (25 Oct 2026: "more sleek and modern, lighter,
+less tracker; our own screens are barebones; why not make the EQ visual?").
 
 1. Recolours a real emulator render of the synth page (raw palette indices
    from render_mod.py) with three candidate palettes. Index = level<<4 | colour:

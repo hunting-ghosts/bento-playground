@@ -12,6 +12,8 @@ typedef struct {
  u8 nav_track[8+128+8];
  unsigned short inst_tab[10]; /* R6.3: [9] = INST home page of this visit. R6.2: last INST footer tab per track; [8] = MIXER/INST press page. Follows nav_track: reset together. */ /* [0..7] per track, [8..135] per track x pad, [136..143] last pad */
 #define NAV_PAD(s,t,p) (s)->nav_track[8+(t)*16+(p)]
+ u32 nav_shown; /* exp3r: when the Steps re-assert last posted */
+ u32 nav_h[8]; /* exp3o (a new track opens SEQ on Steps): the track handle the view memory of index t belongs to */
 #define NAV_LAST(s,t) (s)->nav_track[136+(t)]
 } Workflow;
 void **workflow_state_slot(int);
@@ -29,7 +31,7 @@ static u32 touch_context(void *slot){u32 c=kit_seq_touch_context(slot);return c?
 static int touch(void *slot,int twice){return kit_seq_touch(slot,twice)||locks_touch(slot,twice);}
 void nav_tick(void);
 /* R6.11 bank-1 proof: runs on every UI header tick from boot, so an M4 that
-   cannot execute flash bank 1 faults at once. */
+   cannot execute flash bank 1 faults at once (hardware check). */
 __attribute__((section(".text.bank1a"))) void workflow_periodic(void){
  kit_seq_periodic();nav_tick();
 #if BENTO_FW==171
@@ -126,9 +128,10 @@ void nav_tick(void){
  Workflow *s=state(0);if(!s)return;
  if(s->nav_project!=W(MODEL,0)){s->nav_project=W(MODEL,0);for(u32 i=0;i<8+128+8+20;i++)s->nav_track[i]=0;} /* all view memory incl. inst_tab */
  u32 page=B(MODEL,0x12c);if(page!=0x27&&page!=0x17)return; /* no work off the sequencer pages */
+ {u32 t=nav_track_index(),h=0;NFN(0x08133960,int(*)(void*,u32,u32*))(MODEL,t,&h);if(s->nav_h[t]!=h){s->nav_h[t]=h;s->nav_track[t]=0;for(u32 p=0;p<16;p++)NAV_PAD(s,t,p)=0;}} /* exp3o: another track at this index (new / deleted): no old view memory, Steps */
  if(s->nav_want){ /* a pending restore wins over recording the native default view */
   if(NOW-s->nav_stamp>1500u){s->nav_want=0;return;}
-  if(page==0x27?!step_current_view():!piano_current_view())return;
+  if(page==0x27?!step_current_view():!piano_current_view()){s->nav_stamp=NOW;return;} /* exp3o: the restore's 400 ms start when the view exists (a slow page build let the native Euclid win and be remembered) */
   u32 want=s->nav_want;if(want==V_REMEMBER){want=nav_remembered(s);s->nav_want=want;}
   /* R6.4: keep restoring until the view is really shown (a page change can
      rebuild the view after the first attempt); never navigate again here. */
@@ -136,6 +139,12 @@ void nav_tick(void){
   u32 pr=nav_one_shot()&&DRUM(10,0,0); /* exp31: with the extension the one-shot Seq view lives on page 17 */
   if(pr&&want==V_AUTO)want=s->nav_want=V_PIANO; /* a remembered one-shot Auto view is the Seq view now */
   if(want==V_AUTO&&page==0x17){void *pv=piano_current_view();if(pv&&B(pv,0x125dac)!=2)cur=0;} /* Auto counts as reached only on the real tab */
+  /* exp3r (exp3q hardware: a new track's SEQ opened on Euclid again): Steps is re-asserted for 800 ms after the view
+     exists - on the device the native view switched to its stored tab after our first show (emulator: never) */
+  if(want==V_STEPS&&!nav_one_shot()&&NOW-s->nav_stamp<800u){   /* melodic only (one-shot: the 400 ms retry below) */
+   if(cur==V_BERLIN||cur==V_CHORD){s->nav_want=0;return;}   /* a view the user chose (Stepper / Chord tab): it stays */
+   if(cur!=want&&cur&&NOW-s->nav_shown>=120u){s->nav_shown=NOW;nav_show(s,want);}   /* the native start view (Euclid, Seq) is undone */
+   return;}
   if(want==cur){s->nav_want=0;return;}
   if(!nav_one_shot()){s->nav_want=0;nav_show(s,want);return;} /* melodic: once, as before (Chord toggles) */
   /* Retry only shortly after the page change, so a later user choice wins. */
@@ -172,6 +181,11 @@ unsigned nav_view(void){return nav_current();}
 unsigned short *nav_inst_tabs(void){Workflow *s=state(1);return s?s->inst_tab:0;}
 /* Footer buttons that cross between the one-shot pages (1081..1084). */
 int nav_event(void *event){
- u32 code=H(event,0);if(code<0x1081u||(code>0x1084u&&code!=0x1087u))return 0;
+ u32 code=H(event,0);
+#if BENTO_FW==171
+ if(code==0x10c0u||code==0x10c1u){extern int ext_drum(u32,u32,u32);ext_drum(4,code,0);return 0;} /* exp3m: Song footer Arranger / Scenes (ext arrange.c) */
+#endif
+ if(code==0x1061u||code==EV171(0x4au)){Workflow *s=state(0);if(s)s->nav_want=0;return 0;} /* exp3r: the user's melodic Euclid / Seq footer tap ends the Steps re-assert (it undid a quick Euclid tap) */
+ if(code<0x1081u||(code>0x1084u&&code!=0x1087u))return 0;
  Workflow *s=state(1);if(s){s->nav_want=0;nav_show(s,code==0x1087u?V_DRUM:code-0x1080u);}return 1; /* exp28: 1087 = Drummer */
 }

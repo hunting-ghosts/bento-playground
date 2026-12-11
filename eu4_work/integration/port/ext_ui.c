@@ -121,7 +121,7 @@ void ext_title(char *text){void (*f)(char*,u32)=(void(*)(char*,u32))ext_hook(0);
 void ext_settings_rows(void *out){void (*f)(void*)=(void(*)(void*))ext_hook(1);if(f)f(out);}
 int ext_settings_get(u32 key,void *out){int (*f)(u32,void*)=(int(*)(u32,void*))ext_hook(2);return f&&f(key,out);}
 int ext_settings_set(u32 key,int value){int (*f)(u32,int)=(int(*)(u32,int))ext_hook(3);return f?f(key,value):0;} /* 1 handled, 2 handled and the rows changed */
-/* exp28 (features move to the card to make flash room for the Drummer). Hook 5: the FX view pictures
+/* exp28 (approved: features move to the card to make flash room for the Drummer). Hook 5: the FX view pictures
  * (port/fxv_ui.c fxv_paint, after the native children and the track toggles). Hook 6: the Drummer, one entry
  * int drum(op, a, b), 0 when absent (tools/ext/port/ext_api.h lists the ops): 0 view shown?, 1 every frame (seq_toolbar),
  * 2 step view tick (v, ctx), 3 step view paint (v, ctx; 1 = drawn), 4 M7 record (code | index << 16, record; 1 = taken),

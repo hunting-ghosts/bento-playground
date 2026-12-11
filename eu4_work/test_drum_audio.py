@@ -282,7 +282,7 @@ class Tests(unittest.TestCase):
                             self.assertTrue(all(math.isfinite(x) and abs(x) <= 1
                                                 for x in audio))
 
-    # R6.11 click regression (8 Nov: retriggering before the decay ends
+    # R6.11 click regression (owner 8 Nov: retriggering before the decay ends
     # clicks, most on the Kick). Energy above 2 kHz (4-pole high-pass) of what
     # is left of the old voice after a retrigger, -0.3..+8 ms, must not exceed
     # twice that of a 5 ms cosine fade-out of the real old voice. R6.10 (hold

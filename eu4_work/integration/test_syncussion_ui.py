@@ -305,7 +305,7 @@ class Tests(unittest.TestCase):
 
     def test_attack_encoder_is_continuous_and_does_not_change_mode(self):
         p = Panel()
-        # one slow full encoder turn (160000 raw units) sweeps the
+        # Maintainer: one slow full encoder turn (160000 raw units) sweeps the
         # whole native range of every drum/Syncussion control.
         for slot in (VIEW+0x38+0x38+0x468, VIEW+0x38+0x38):
             span = (p.e.r(slot+0x454)-p.e.r(slot+0x450))*p.e.r(slot+0x88)

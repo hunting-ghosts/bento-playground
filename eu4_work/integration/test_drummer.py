@@ -146,7 +146,7 @@ class Drummer(unittest.TestCase):
   d.footer_tap('Drummer');d.run(20);self.assertEqual(q(d,22),0,'cycling past the view did not turn it on');self.assertEqual(notes(d),[])
  def test_on_writes_every_bar_at_once_while_stopped(self):
   d=self.dev();drummer(d);slow(d,7,DETENT);d.run(6);slow(d,7,DETENT);d.run(10);self.assertEqual(steps(d),64)   # 4 bars
-  on(d,90);self.assertEqual(q(d,22),1);n=notes(d);self.assertEqual(steps(d),128,'exp36 (owner): On gives the clip 8 bars')
+  on(d,90);self.assertEqual(q(d,22),1);n=notes(d);self.assertEqual(steps(d),128,'exp36: On gives the clip 8 bars')
   self.assertTrue(all(e[2]==960 and (e[0]&255)==1 and (e[0]>>16)<16 for e in n),n)       # exp29: normal sixteenths
   for b in range(8):self.assertTrue(bar_notes(n,b),'bar %d written while stopped'%(b+1))
   self.assertEqual(q(d,25),8);self.assertEqual(q(d,18),0,'exp36: the rewrite is done (nothing due)')
@@ -422,7 +422,7 @@ class Drummer(unittest.TestCase):
   start with Ghosts 50, Humanize 80, Variation 25."""
   d=boot(new_clip=0);drummer(d);self.assertEqual(steps(d),16);on(d);d.run(10);self.assertEqual(steps(d),128,'no setting: 8 bars')
   self.assertEqual((q(d,5),q(d,4),q(d,11),q(d,3)),(50,80,25,0))
-  d=boot(new_clip=3);drummer(d);on(d);d.run(10);self.assertEqual(steps(d),128,'exp36 (owner): Drummer clips are 8 bars, whatever New Clip says')
+  d=boot(new_clip=3);drummer(d);on(d);d.run(10);self.assertEqual(steps(d),128,'exp36: Drummer clips are 8 bars, whatever New Clip says')
   slow(d,7,-DETENT);d.run(10);self.assertEqual(steps(d),64);toggle(d);toggle(d);self.assertEqual(q(d,31),0,'exp37: its own unchanged clip: no prompt');self.assertEqual(steps(d),64,'exp37: its own clip keeps its length')
  def test_a10_footer_font_after_drummer_playback(self):
   """exp33 (A10: the footer text stayed small on the other pages after the Drummer had played). seq_location gives
@@ -431,10 +431,10 @@ class Drummer(unittest.TestCase):
   L=int('3003693c',16);d=self.dev();drummer(d)
   for _ in range(3):slow(d,7,DETENT);d.run(6)
   on(d);play(d,range(40));self.assertEqual(d.b(L+int('55',16)),0,'exp34: the Drummer view keeps the normal footer font')
-  self.assertFalse(d.title()[:1].isdigit(),'exp34 (owner, item 7): the Drummer view shows the kit name, not the Steps location line (%r)'%d.title())
+  self.assertFalse(d.title()[:1].isdigit(),'exp34 (item 7): the Drummer view shows the kit name, not the Steps location line (%r)'%d.title())
   d.full_repaint();d.shot('/tmp/exp34/shots/drummer_footer_kit_name.png')
   d.footer_tap('Steps');play(d,range(40,44));self.assertTrue(d.title()[:1].isdigit(),'the Steps view keeps its location line')
-  self.assertEqual(d.b(L+int('55',16)),0,'exp34 (owner, item 4): in the normal footer font');d.full_repaint();d.shot('/tmp/exp34/shots/steps_footer_location.png')
+  self.assertEqual(d.b(L+int('55',16)),0,'exp34 (item 4): in the normal footer font');d.full_repaint();d.shot('/tmp/exp34/shots/steps_footer_location.png')
   for page in (D.TRACKS,D.INST,D.MIXER,D.LAUNCH,D.PROJ):
    d.press(page);play(d,range(40,48));self.assertEqual(d.b(L+int('55',16)),0,'page %02x while playing: normal footer font'%d.page())
   d.full_repaint();d.shot(str(SHOTS/'footer_after_drummer_playback.png'))
@@ -459,7 +459,7 @@ class Drummer(unittest.TestCase):
 
 NOTE_POST=int('0810bc30',16)   # M4 -> M7 note ring poster (records type 1 add / 2 delete, track handle + clip row)
 class M7Notes:
- """exp33 (A1, : turning a Drummer encoder while playing went silent, sometimes for long). The audio core's note list
+ """exp33 (A1, maintainer: turning a Drummer encoder while playing went silent, sometimes for long). The audio core's note list
  of one clip (track, row) with its play cursor, as the stock M7 keeps it (1.6.8, read 28 Nov 2026): add 08096CA0 (same id
  and time: overwritten where it is; same id, other time: removed, then inserted), insert 08096AC0 (not earlier than the
  last note: appended, and a cursor at the end moves past it; else before the first later note, and a cursor at or after
@@ -913,7 +913,7 @@ class Exp37(unittest.TestCase):
   bpm=q(d,34);r=take();self.assertIn((int('fffffffe',16),int('8c',16),bpm,0),r,r)
 
  def test_chord_view_keeps_its_encoders(self):
-  """exp37 (since exp34 the Chord view showed the native
+  """exp37 ("in the chord mode I am missing quite a lot of encoders"; since exp34 the Chord view showed the native
   Event row once the merged Seq view had titled the shared Bars descriptor "Seq Len"). After Seq, then Chord: the chord row."""
   d=boot();d.press(D.RIGHT);d.run(6);d.press(D.SEQ);d.run(12);d.footer_tap('Seq');d.run(20);d.footer_tap('Chord');d.run(20)
   v=d.r(int('300366e8',16)+int('2c',16));bar=v+int('55f0',16)

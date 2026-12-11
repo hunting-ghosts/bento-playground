@@ -119,7 +119,7 @@ class Tests(unittest.TestCase):
   p=Mel(notes=[]);p.melodic(60,gate=8)
   for k,v in [(1,8),(2,3)]:self.assertEqual(p.call(UU['live_generate'],EU,k,v),1)
   self.assertEqual(p.at(60),[0, 3, 6, 8, 11, 14]);p.sync()
-  # P19 (M7 melodic playback was silent on hardware): the row's notes
+  # P19 (video: M7 melodic playback was silent on hardware): the row's notes
   # are ordinary clip notes; M7 neither plays nor suppresses them.
   for start in range(0,8*6000,1024):p.render(start,min(1024,8*6000-start))
   self.assertEqual(p.on_times(),[]);self.assertEqual(p.call(AA['live_skip'],p.audioseq,0,60),0)

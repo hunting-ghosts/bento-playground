@@ -254,7 +254,7 @@ class Tests(unittest.TestCase):
  def sent(self,p):
   log=[];p.u.hook_add(UC_HOOK_CODE,lambda u,a,n,d:log.append(tuple(p.r(u.reg_read(UC_ARM_REG_R1)+o) for o in (0,8,12))),begin=0x0815a598,end=0x0815a598);return log
  def test_bars_encoder_right_of_step_count_in_sequence_tab(self):
-  # P10: stored Step Len 10 = 1/16
+  # P10 ("set to one bar it's actually four bars"): stored Step Len 10 = 1/16
   # (the firmware's own names for descriptor 60), so a bar is 16 steps; whole bars.
   # exp33 (item 16): Snap Mode On (+11CD10 = 1, the stock default) counts a step as the Step Len (stock 1.6.8 draws 16 steps
   # at 1/16 as one bar); Snap Mode Off as 960 (a quarter)
@@ -377,7 +377,7 @@ class Tests(unittest.TestCase):
   for i in range(6):p.w(out+N.HDR(0x74)+i*48+44,N.NUI(0x1032)+i)
   before=bytes(p.u.mem_read(out,N.HDR_SIZE));self.assertEqual(p.call(UU['chord_toolbar'],p.model,out,0),0);self.assertEqual(bytes(p.u.mem_read(out,N.HDR_SIZE)),before)
   p.open_editor();p.call(UU['chord_nav'],p.model,2);self.assertEqual(p.call(UU['chord_event'],p.editor,0x2002e000),0)
- # P24 (on P23): Position "start / end", Length, ripple, Clear.
+ # P24 (answers on P23): Position "start / end", Length, ripple, Clear.
  def full(self,p):return sorted((struct.unpack_from('<I',e,4)[0],struct.unpack_from('<I',e,8)[0],struct.unpack_from('<H',e,16)[0]) for e in p.events())
  @editor
  def test_changing_a_chord_keeps_its_length(self):

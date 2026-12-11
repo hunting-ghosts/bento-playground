@@ -32,8 +32,10 @@ static ArpBlock *block(){
   if(a->mail.serial==s){u32 *dst=(u32*)&a->state.cfg;for(u32 i=0;i<16;i++)dst[i]=m[i];a->state.seen_serial=s;}}
  return a;
 }
+extern "C" void tf_ladder_key(u32,u32) __attribute__((weak));   /* exp3o: fx_audio.cpp (tf2 module), the Ladder envelope */
 static void send(ArpState *s,u32 type,u32 pitch,u32 vel){
  s->diag[type==2?2:3]++;
+ if(type==2&&tf_ladder_key&&s->handle[0])tf_ladder_key(s->handle[0],pitch);
  for(u32 k=0;k<2;k++){if(!s->router[k]||!s->handle[k])continue;
   volatile u32 r[6];r[0]=type;r[1]=0;r[2]=s->handle[k];r[3]=pitch;r[4]=type==2?vel:0;r[5]=0;POST((void*)s->router[k],(void*)r);}
 }
@@ -121,7 +123,7 @@ static void audio_stats(){
 /* Once per audio block, n frames at 48 kHz; adapter passes legacy track 0. */
 extern "C" __attribute__((used,retain)) void arp_block(u32 n,u32 track){
 #if BENTO_FW>=168
- audio_stats(); /* exp26 (crackle analysis): the "audio" line is back (stock counters only; exp21 had removed it) */
+ audio_stats(); /* exp26 (approved, crackle analysis): the "audio" line is back (stock counters only; exp21 had removed it) */
 #endif
 #ifdef BENTO_SYNCUSSION
  /* Fixed synth adapter endpoint; advance dormant LFOs from real sample counts,
@@ -165,7 +167,7 @@ extern "C" __attribute__((used,retain)) void arp_block(u32 n,u32 track){
  if(!s->nroots){stop(s);s->pos=end;return;}
  if(!s->running){s->running=1;s->step=0;s->next=synced?LDIV(s->pos+grid-1,grid)*grid:s->pos;}
  else if(synced&&(s->next<s->pos-grid||s->next>s->pos+2*grid))s->next=LDIV(s->pos+grid-1,grid)*grid; /* transport jump */
- /* exp17 (it follows the project swing): every second step of the rate grid (odd
+ /* exp17 ("the swing didn't affect the arpeggiator"; it follows the project swing): every second step of the rate grid (odd
     grid index, so it stays on the beat when synced) moves by grid * (swing - 50) / 50. */
  int sw=(int)c->spare[3];if(sw<-49||sw>49)sw=0; /* project swing - 50 (native 1..99: below 50 the off-beat comes early) */
  u32 g=(u32)grid;int late=(int)(g/50u)*sw; /* 32-bit: grid <= 960<<8, ticks < 2^31 for days */

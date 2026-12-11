@@ -1,4 +1,4 @@
-"""Build K15 from original stock; retain K7 memory/boot boundaries and K13 cleanup."""
+"""Build K15 from owner stock; retain K7 memory/boot boundaries and K13 cleanup."""
 from pathlib import Path
 import sys,json,hashlib,importlib.util
 ROOT=Path(__file__).resolve().parents[1]

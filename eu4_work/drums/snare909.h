@@ -1,4 +1,4 @@
-/* P10. The TR-909 snare structure: two shell
+/* P10 ("a 909 type snare"). The TR-909 snare structure: two shell
  * oscillators (about 1 : 1.62, near-sine) with a short downward pitch bend at
  * the hit and their own decays, plus white noise through a high-pass and a
  * tone low-pass with its own envelope ("snappy"). Own code, GPL like the

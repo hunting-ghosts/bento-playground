@@ -139,7 +139,7 @@ class T(unittest.TestCase):
   d.press(100);d.block(3);p=d.take();allp+=p;s.assertEqual(len(ons(p)),21,'at most 21 pitches, no overflow');s.assertEqual(d.ndr(),21)
   d.config(0);d.block();p=d.take();allp+=p;s.assertEqual(len(offs(p)),21);s.balanced(d,allp)
  def test_transport_stop(s):
-  """maintainer 7 Dec: STOP stops the arp in every mode - every sounding note gets its note-off, nothing plays on while
+  """owner 7 Dec: STOP stops the arp in every mode - every sounding note gets its note-off, nothing plays on while
   stopped, and a new press (or Play) starts clean"""
   for on in (1,2,3):
    d=Dev();d.config(on);allp=[]

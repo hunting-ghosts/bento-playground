@@ -175,13 +175,13 @@ class Tests(unittest.TestCase):
   # P168 exp3 (on exp2, hardware: track 1 too cyan, track 2 not violet enough on the pads).
   # The pad colour functions the native pad painters call (bright 08140EF0, dim 08140F50) must
   # return the values recorded in tools/playground_palette.py; the screen colours are not touched.
-  # Software check of the numbers only: how the LEDs look is judged by the maintainer on the device.
+  # Software check of the numbers only: how the LEDs look is judged by the owner on the device.
   p=Page();split=lambda v:((v>>16)&255,(v>>8)&255,v&255)
   bright=[split(p.call(0x08140ef0,i)) for i in range(8)];dim=[split(p.call(0x08140f50,i)) for i in range(8)]
-  self.assertEqual(bright[:2],[(17,90,245),(37,29,246)]) # exp28 (own Pad Edit values, table words as logged: PAD_TABLE); exp25 (exp24 photos): LED 28 58 F8 (track 1 one step deeper, less white); exp24 (exp23): LED 28 68 F8 and 38 38 F8 (track 1 less white, track 2 one step less red); exp23 (of exp22): LED 38 78 F8 and 48 38 F8, all three channels lit; # exp21 (23 Nov): LED 00 58 C8 and 38 00 C8 (tools/playground_palette.py PAD_LED); before: exp4 12 34 D0 and 44 18 D0 (exp3 had 00 14 D8 and 48 00 E8, exp2 00 38 E0 and 2A 18 F0)
+  self.assertEqual(bright[:2],[(17,90,245),(37,29,246)]) # exp28 (owner's own Pad Edit values, table words as logged: PAD_TABLE); exp25 (exp24 photos): LED 28 58 F8 (track 1 one step deeper, less white); exp24 (exp23): LED 28 68 F8 and 38 38 F8 (track 1 less white, track 2 one step less red); exp23 (photos of exp22): LED 38 78 F8 and 48 38 F8, all three channels lit; # exp21 (photos 23 Nov): LED 00 58 C8 and 38 00 C8 (tools/playground_palette.py PAD_LED); before: exp4 12 34 D0 and 44 18 D0 (exp3 had 00 14 D8 and 48 00 E8, exp2 00 38 E0 and 2A 18 F0)
   # exp19: dim is chosen on the native LED steps (tools/playground_palette.py pad_dim): same lit channels and mix as bright, about 2/3 of its level
   _s.path.insert(0,str(Path(__file__).resolve().parents[2]/'tools'));import playground_palette as PP;_s.path.pop(0)
-  self.assertEqual(dim,[PP.PAD_DIM[i] for i in range(8)]);self.assertEqual([dim[i] for i in (0,1,3,4,5)],[(16,48,173),(19,13,174),(137,47,62),(151,95,23),(128,122,19)]) # exp28 maintainer Pad Edit dim values; exp21: tracks 1, 2, 3, 5 are set as LED values (PAD_LED)
+  self.assertEqual(dim,[PP.PAD_DIM[i] for i in range(8)]);self.assertEqual([dim[i] for i in (0,1,3,4,5)],[(16,48,173),(19,13,174),(137,47,62),(151,95,23),(128,122,19)]) # exp28 owner Pad Edit dim values; exp21: tracks 1, 2, 3, 5 are set as LED values (PAD_LED)
   for b,dm in zip(bright,dim):
    ob,od=PP.pad_out(b),PP.pad_out(dm);self.assertEqual([x>0 for x in ob],[x>0 for x in od]);self.assertLess(max(od),max(ob))
    for x,y in zip(ob,od):self.assertLessEqual(abs(x/max(ob)-y/max(od)),0.12,(b,dm,ob,od))
@@ -194,12 +194,12 @@ class Tests(unittest.TestCase):
   # exp4 (on exp3): track 1 a little more cyan than 00 14 D8, track 2 darker and bluer than 48 00 E8 but still
   # clearly violet, both with a trace of every LED (the pastel feel of tracks 3-8)
   hue=lambda c:__import__('colorsys').rgb_to_hsv(*[x/255 for x in c])[0]*360
-  # exp21 (23 Nov): no weak channel any more - track 1 without red, track 2 without green
-  # exp23 (of exp22): pastel again = every channel lit; track 1 sky blue, track 2 periwinkle (red above green)
+  # exp21 (photos, 23 Nov): no weak channel any more - track 1 without red, track 2 without green
+  # exp23 (photos of exp22): pastel again = every channel lit; track 1 sky blue, track 2 periwinkle (red above green)
   self.assertTrue(all(x>0 for x in t1+t2))
   self.assertGreater(t1[1],0x14);self.assertLess(t1[1],0x7c);self.assertGreaterEqual(t1[2],0xc0)   # track 1: blue, green about half of blue
   self.assertGreaterEqual(t2[0],t2[1]);self.assertLess(hue(t2),hue((0x48,0,0xe8))) # track 2: exp24 (a hint less red) red = green, bluer than the exp3 violet
-  self.assertGreater(hue(t2)-hue(t1),12)                                                        # clearly apart (exp24: the values are 18 deg apart; exp25: track 1 one step deeper = bluer, 13.7 deg)
+  self.assertGreater(hue(t2)-hue(t1),12)                                                        # clearly apart (exp24: the maintainer's values are 18 deg apart; exp25: track 1 one step deeper = bluer, 13.7 deg)
   # Screen colours of tracks 1 and 2 (CLUT 7 and 8 in the UI data image) are not part of this change.
   import struct as _st;i=IMAGE.find(_st.pack('<2I',0xff699fd8,0xffab9bf0));self.assertGreaterEqual(i,0)
  def test_holding_tracks_shows_track_colours_on_the_pads_and_restores_them(self):
@@ -446,7 +446,7 @@ class RealPage(unittest.TestCase):
   out=0x20016100;p.w(out,7);p.call(UU['fx_get'],M,arg,0,out);self.assertEqual(p.r(out),0) # empty slot
   p.call(UU['fx_dispatch'],M,0xfe,0,3) # per-message tick with the page open
 class P7(unittest.TestCase):
- """P7 maintainer report on 1.6P6."""
+ """P7 owner report on 1.6P6."""
  def page(self):p=Chord().page();return p
  def press(self,p,pad,pitch):
   # A pad press (UI message AC) and the pitch the audio core publishes for it.

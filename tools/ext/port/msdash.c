@@ -1,4 +1,4 @@
-/* exp51 (3 Dec 2026; online demo ui50.js msPage, scope narrowed by the the same day): the Multisample
+/* exp51 (3 Dec 2026; online demo ui50.js msPage, scope narrowed by the owner the same day): the Multisample
  * Dashboard (INST page 8, view class 081A14EC) keeps EVERYTHING native - header rows, footer, burger, encoders - except
  * its graph area:
  *   - the sample tile is twice as wide (x 6..636), the Envelope and LFO tiles share the rest (640..956, 960..1278);
@@ -32,7 +32,9 @@ int msd_o(u32 op,void *a,void *b);
 u32 msd_vt_w[20],msd_vt_b[20];   /* [0..1] = the ABI words before a vtable (offset to top, type info: 0), the vtable from [2] */
 u8 msd_lab[2][0xa0] __attribute__((aligned(8)));
 void *msd_surf;
-void msd_wpaint(void *w,void *c){int m=ovl_use(OVL_MSD)&&msd_o(1,w,c);NFN(0x08185a78,void(*)(void*,void*))(w,c);if(m&&ovl_use(OVL_MSD))msd_o(2,w,c);}
+u32 msd_zsum;   /* exp3o: the sample zones' loaded / pending flags at the last frame */
+u32 mq_t(void);void mq_add(u32,u32);
+void msd_wpaint(void *w,void *c){u32 t0=mq_t();int m=ovl_use(OVL_MSD)&&msd_o(1,w,c);NFN(0x08185a78,void(*)(void*,void*))(w,c);if(m&&ovl_use(OVL_MSD))msd_o(2,w,c);mq_add(3,t0);}   /* exp3o: timed (Q_WAVE) */
 void msd_bpaint(void *b,void *c){if(!(ovl_use(OVL_MSD)&&msd_o(3,b,c)))NFN(0x0816c9c4,void(*)(void*,void*))(b,c);}
 void msd_tick(void){if(B(MODEL,0x12c)!=8u)return;void *v=(void*)W(ROOT,0x2c);if(v&&W(v,0)==VIEW_VT&&ovl_use(OVL_MSD))msd_o(0,v,0);}
 
@@ -61,8 +63,10 @@ static const u32 cls[N_WID]={0x081b64a0,0x081b64a0,0x081b64a0, 0x081b5ce8,0x081b
 /* {x, y (from the bottom), w, h}: native dashboard, then ours */
 static const s16 nat[N_WID][4]={{6,50,318,216},{324,50,318,216},{642,50,318,216}, {6,50,318,216},{324,50,318,216},{642,50,318,216},
  {6,78,318,188},{324,78,318,188},{642,78,318,188}, {6,78,318,188},{324,78,318,188},{642,78,318,188}, {961,205,158,61},{1119,205,159,61}};
-static const s16 our[N_WID][4]={{6,50,630,216},{640,50,316,216},{960,50,318,216}, {6,50,630,216},{640,50,316,216},{960,50,318,216},
- {7,78,314,187},{640,78,316,188},{976,164,288,92}, {6,78,630,188},{640,78,316,188},{976,164,288,92}, {970,84,140,56},{1128,84,140,56}};
+/* exp3w (9 Dec: waveform back to the stock size - load, blurred native loading picture): the tiles keep the NATIVE
+   rectangles (no wide sample tile, no fold / double); only Beat Sync / Restart keep the switch drawing, at their native place */
+static const s16 our[N_WID][4]={{6,50,318,216},{324,50,318,216},{642,50,318,216}, {6,50,318,216},{324,50,318,216},{642,50,318,216},
+ {6,78,318,188},{324,78,318,188},{642,78,318,188}, {6,78,318,188},{324,78,318,188},{642,78,318,188}, {961,205,158,61},{1119,205,159,61}};
 static int is(void *w,const s16 *r){return (int)W(w,4)==r[0]&&(int)W(w,8)==r[1]&&(int)W(w,12)==r[2]&&(int)W(w,16)==r[3];}
 static void box(int x,int top,int w,int h,u32 c){if(w>0&&h>0){int r[4]={x,480-top-h,w,h};FILL(r,c,msd_surf);}}
 static u8 *row(void *s,int x){return (u8*)W(s,0)+(u32)(1279-x)*480u;}   /* screen column x */
@@ -74,18 +78,24 @@ __attribute__((used,noinline)) int msd_o(u32 op,void *a,void *b){
   for(u32 i=0;i<N_WID;i++){w[i]=v+off[i];u32 t=W(w[i],0);if(t!=cls[i]&&!(i==6&&t==vw)&&!(i>=12&&t==vb))return 0;}
   if(!msd_vt_w[3]){for(u32 i=0;i<20;i++){msd_vt_w[i]=W((void*)0x081b6948u,4*i);msd_vt_b[i]=W((void*)0x081b4dc4u,4*i);}   /* 14 / 17 slots used */
    msd_vt_w[3]=(u32)msd_wpaint;msd_vt_b[3]=(u32)msd_bpaint;}
-  for(u32 i=0;i<N_WID;i++)if(is(w[i],nat[i])){int r[4];for(u32 k=0;k<4;k++)r[k]=our[i][k];((void(*)(void*,int*))W(W(w[i],0),0x20))(w[i],r);ch=1;}   /* the widget's own set-rectangle (vtable slot 8: the LFO / frames / buttons derive inner rectangles there) */
+  for(u32 i=0;i<N_WID;i++)if(is(w[i],nat[i])&&!is(w[i],our[i])){int r[4];for(u32 k=0;k<4;k++)r[k]=our[i][k];((void(*)(void*,int*))W(W(w[i],0),0x20))(w[i],r);ch=1;}   /* the widget's own set-rectangle (vtable slot 8: the LFO / frames / buttons derive inner rectangles there) */
   if(W(w[6],0)==0x081b6950u)W(w[6],0)=vw;
   for(u32 i=12;i<14;i++)if(W(w[i],0)==0x081b4dccu)W(w[i],0)=vb;
   for(u32 i=12;i<14;i++){u8 *l=(u8*)w[i]+0x3c;int o=is(w[i],our[i]);if(o&&!B(l,0x30))B(l,0x30)=2;else if(!o&&B(l,0x30)==2)B(l,0x30)=0;}   /* the native caption child: hidden (2 = by us) while ours draws it */
-  if(is(w[0],our[0])&&B(w[0],0x51)!=2){B(w[0],0x51)=2;B(w[0],0x5c)=1;ch=1;}   /* the sample name centred under the wider tile */
+#ifdef EXT_FW171
+  /* exp3o (coordinator, hardware exp3n photos 0013_07 / 0043_08: the sample tile stayed black): the native widget renders its
+     zones when they have loaded (1.7.1 paint 08191530: 24 zone records, stride 0x28, +0x60 present, +0x61 pending) but
+     nothing asks for a repaint when a zone finishes loading - a change of these flags repaints the page once */
+  {u32 z=0;for(u32 i=0;i<24;i++){u8 *r=(u8*)w[6]+i*0x28u;z=z*3u+B(r,0x60)+2u*B(r,0x61);}if(z!=msd_zsum){msd_zsum=z;ch=1;}}
+#endif
   if(ch)B(ROOT,0x210)=1;   /* full repaint (root header flag, as its apply does) */
   return 1;
  }
  void *s=b?(void*)W(b,4):0;
  if(!s||H(s,4)!=480u||H(s,6)!=1280u||B(s,0xe)!=1u)return 0;   /* the 8-bit panel surface only */
  msd_surf=s;
- if(op==1||op==2){   /* the sample: fold (1) before / double (2) after the native paint */
+ if(op==1||op==2)return 0;   /* exp3w: stock-size sample tile, no fold / double */
+ if(0){
   if(!is(a,our[6]))return 0;int x=our[6][0],h=our[6][3],top=480-our[6][1]-h,n=our[6][2];
   if(op==1)for(int i=1;i<n;i++)cp(row(s,x+i)+top,row(s,x+2*i)+top,h);
   else for(int i=n-1;i>=0;i--){const u8 *q=row(s,x+i)+top;cp(row(s,x+2*i+1)+top,q,h);if(i)cp(row(s,x+2*i)+top,q,h);}

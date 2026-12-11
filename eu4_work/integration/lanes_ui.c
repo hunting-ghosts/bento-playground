@@ -1,4 +1,4 @@
-/* CH6/CH7: Euclidean lanes in the native piano roll (Option B).
+/* CH6/CH7: Euclidean lanes in the native piano roll (owner's Option B).
  *
  * Each active lane is drawn once at its true length: step lines after its last
  * step are removed, and the lane's current step gets its own playhead box.
@@ -68,7 +68,7 @@ static int want(u8 *g,Want *w){
   if(!eu_enabled(p)||!eu_pad_valid(p)||!eu_pulses(p))continue;
   u32 r=mel?pitch[i]:i;if(B(g,0xa10))r=NFN(0x081751ec,u32(*)(void*,u32))(g,r);
   u32 n=eu_length(p);w->k[i]=(int)r;w->end[i]=(int)n;w->s[i]=step==~0u?-1:(int)(step%n);w->pitch[i]=pitch[i];w->on|=1u<<i;
-  w->box[i]=n!=clip; /* own playhead only when the row runs differently from the clip */
+  w->box[i]=n!=clip; /* maintainer: own playhead only when the row runs differently from the clip */
   if(!w->box[i])w->s[i]=-1;
   w->sign=w->sign*31u+r*257u+n;
  }

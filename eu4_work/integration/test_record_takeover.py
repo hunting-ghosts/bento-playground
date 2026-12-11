@@ -1,4 +1,4 @@
-"""CH7 recording takes over a Euclid pad. Real generator, native
+"""CH7 recording takes over a Euclid pad (choice). Real generator, native
 note IDs/containers and the patched check; recorded notes are added through the
 same native add path the step view uses (project next-ID counter advances)."""
 import unittest,struct,gc

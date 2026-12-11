@@ -1,7 +1,7 @@
 /* exp37: clip takeover prompt and "edited outside" checksum, shared by generating views (clip_claim.c). GPL-3.0-or-later. */
 #pragma once
 #include "ext_api.h"
-enum {CLAIM_GO=0,CLAIM_TAKE=1,CLAIM_REWRITE=2,CLAIM_FREEZE=3};   /* exp52: 3 = "Euclid plays this clip" Freeze / Cancel (answer CLAIM_A_REWRITE = Freeze) */
+enum {CLAIM_GO=0,CLAIM_TAKE=1,CLAIM_REWRITE=2,CLAIM_FREEZE=3,CLAIM_STEPS=4};   /* exp3m: 4 = a Stepper clip edited in Steps / Seq: 16 / 32 / <N> steps / Cancel (berlin_view.c stq) */   /* exp52: 3 = "Euclid plays this clip" Freeze / Cancel (answer CLAIM_A_REWRITE = Freeze) */
 enum {CLAIM_A_CANCEL=0,CLAIM_A_OVERWRITE=1,CLAIM_A_NEW=2,CLAIM_A_REWRITE=3,CLAIM_A_16=4,CLAIM_A_32=5};   /* exp52d: Freeze answers: REWRITE = the full cycle (label in view), 16 / 32 steps */
 #define CLAIM_TOP 133
 #define CLAIM_BTN_TOP 250
@@ -13,6 +13,7 @@ enum {CLAIM_A_CANCEL=0,CLAIM_A_OVERWRITE=1,CLAIM_A_NEW=2,CLAIM_A_REWRITE=3,CLAIM
 typedef struct {void (*text)(void*,u32,int,int,int,int,const char*,u32,u32);void (*button)(int,int,int,int,u32);void (*clear)(int);} ClaimGfx;
 u32 claim_sum(void *notes);
 int claim_check(u32 count,u32 mine,u32 sum,u32 now);
+extern u32 stq[4];const char *stq_text(void);void stp_answer(int);   /* exp3m (berlin_view.c) */
 
 
 /* exp38 navigation hints (variant A): a small filled triangle (dir 0 up, 1 down, 2 left, 3 right; 13 x 7 px, 7 x 13

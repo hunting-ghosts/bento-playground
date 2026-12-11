@@ -231,7 +231,6 @@ static void label(Macro *s,u32 m,char *out){
 static int same(const char *a,const char *b){u32 i=0;while(a[i]&&a[i]==b[i])i++;return a[i]==b[i];}
 u32 perf_macro_focus(int set);
 int perf_macro_targets(void);
-static const char *const SENS[5]={"Fine","Slow","Normal","Fast","Coarse"};
 static void put(char *d,u32 *k,const char *a,u32 cap){while(*a&&*k<cap)d[(*k)++]=*a++;d[*k]=0;}
 static void pct(char *d,u32 *k,const Target *t,int v){
  u32 p=(u32)(((long long)(v-t->lo)*100+(t->hi-t->lo)/2)/(t->hi-t->lo));
@@ -241,14 +240,16 @@ static void pct(char *d,u32 *k,const Target *t,int v){
  * 1-2 = Min/Max of target 1, 3-4 target 2, 5-6 target 3 (Min above Max plays
  * it backwards), 7 = Sensitivity. Values are % of the parameter's range: the
  * native unit formatter is not reachable for a remembered target. */
+unsigned perf_macro_target(int);
+/* exp3r (9 Dec): only the selected target's range and the macro value - encoder 1 = "Param Min", 2 = "Param Max",
+   3 = the macro (Mn); the other five slots empty (Sensitivity is no longer on this row) */
 static void range_slot(Macro *s,u32 i,char *name,char *text){
- u32 m=perf_macro_focus(-1)&7u,k=0;name[0]=text[0]=0;
- if(i==6){put(name,&k,"Sensitivity",15);k=0;put(text,&k,SENS[s->sens[m]+2],11);return;}
- if(i>6)return;
- if(i/2>=s->count[m]){put(name,&k,i&1?"":"-",15);return;}
- Target *t=&s->t[m][i/2];
- put(name,&k,t->name[0]?t->name:"PARAM",15);
- k=0;put(text,&k,i&1?"Max ":"Min ",11);pct(text,&k,t,i&1?t->max:t->min);
+ u32 m=perf_macro_focus(-1)&7u,k=0,j=perf_macro_target(-1);name[0]=text[0]=0;
+ if(i==2){name[0]='M';name[1]=(char)('1'+m);name[2]=0;number(text,s->value[m]);return;}
+ if(i>1||j>=s->count[m])return;
+ Target *t=&s->t[m][j];
+ put(name,&k,t->name[0]?t->name:"PARAM",11);put(name,&k,i?" Max":" Min",15);
+ k=0;pct(text,&k,t,i?t->max:t->min);
 }
 /* Selector row (and the Perform strip's own texts): name and amount. */
 static void macro_slot(Macro *s,u32 i,char *name,char *text){
@@ -404,18 +405,14 @@ int macro_model_event(void *event){
 }
 /* Macro tab: one turn edits the focused macro's ranges or its Sensitivity. */
 static void range_turn(Macro *s,u32 i,int delta){
- u32 m=perf_macro_focus(-1)&7u,id=m*8u+i+1u;
+ u32 m=perf_macro_focus(-1)&7u,j=perf_macro_target(-1),id=m*16u+j*4u+i+1u;
  if(s->acc_slot!=id){s->acc_slot=id;s->acc=0;}
- if(i==7){
+ if(i==2){   /* exp3r: encoder 3 = the macro value */
   relative_turn(s,m,delta);
   return;
  }
- if(i==6){
-  s->acc+=delta;long long step=s->acc/SENS_STEP;s->acc-=step*SENS_STEP;
-  int v=s->sens[m]+(int)step;if(v<-2)v=-2;if(v>2)v=2;s->sens[m]=(signed char)v;return;
- }
- if(i>6||i/2>=s->count[m])return;
- Target *t=&s->t[m][i/2];
+ if(i>1||j>=s->count[m])return;
+ Target *t=&s->t[m][j];i+=j*2u;
  s->acc+=(long long)delta*(t->hi-t->lo);long long step=s->acc/RANGE_STEP;s->acc-=step*RANGE_STEP;
  if(!step)return;
  int *x=i&1?&t->max:&t->min;long long v=*x+step;if(v<t->lo)v=t->lo;if(v>t->hi)v=t->hi;
@@ -485,7 +482,7 @@ __attribute__((used,retain,noinline)) int macro_app_hit(void *app,void *point,vo
   if(row&&!(W(app,0x48)&&!B((void*)W(app,0x48),0x30))&&!(W(app,0x44)&&!B((void*)W(app,0x44),0x30))&&drum_panel_point(row,point,out))return 1;}
 #endif
  int ok=NFN(0x0816e0fc,int(*)(void*,void*,void**))(app,point,out);
- /* exp26 (maintainer on exp25: on the sample / one-shot INST page, Decay and Release of the third row show white (mappable)
+ /* exp26 (owner on exp25: on the sample / one-shot INST page, Decay and Release of the third row show white (mappable)
     but a tap did nothing): the native hit test gives that row's touches to another widget of the page (not an encoder
     strip), so they never reached macro_bar_up. While Map is armed, a finger on a visible cell of a strip ticked in the
     last 300 ms that belongs to the same page (the child of the app the native hit lies in; other pages stay
@@ -524,7 +521,7 @@ __attribute__((used,retain,noinline)) int macro_app_hit(void *app,void *point,vo
  return ok;
 }
 /* exp17: burger hold-and-drag removed; the burger is the stock tap again. */
-/* Run 21 (exp8b:all pages): a tap on a visible two-state cell (type 6,
+/* Run 21 (exp8b: "every On/Off switch must be TAPPABLE", all pages): a tap on a visible two-state cell (type 6,
    switch A) of an encoder row flips it through the native increment (08171E44, the encoder's own path: our turn
    filter, the model commit, Undo and motion capture as for a knob), one native whole-number step towards the other
    state. Returns 1 when the tap was a switch tap. */
@@ -533,7 +530,7 @@ __attribute__((noinline)) int bar_switch_tap(void *bar,int x){
  for(u32 k=0;k<8;k++){u8 *c=(u8*)slot_of((u32)bar,k);int sx=(int)W(c,4),sw=(int)W(c,12);
   if(B(c,0x30)||x<sx||x>=sx+sw)continue;
   if(B(c,0x9e)==6){NFN(0x08171e44,void(*)(void*,int))(c,W(c,0xa0)?-12800:12800);ui_commit();return 1;}
-  /* exp19 (22 Nov:Arp on Perform, Reverse on
+  /* exp19 (22 Nov: "go through all the toggles ... make sure we can tap them"; Arp on Perform, Reverse on
      Multisample): a list control (type 7) that reads Off or On, or whose first choice is Off with at most three
      choices (Arp: Off / On / Latch), steps to its next choice on a tap and wraps to the first. */
   if(B(c,0x9e)!=7)return 0;

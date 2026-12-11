@@ -1,4 +1,4 @@
-/* Playground SD-card extension: the FX view pictures (exp28: moved here from the resident port/fxv_ui.c, to
+/* Playground SD-card extension: the FX view pictures (exp28: moved here from the resident port/fxv_ui.c, approved, to
  * make room in flash for the Drummer hooks). Hook 5 (port/fxv_ui.c fxv_paint -> port/ext_ui.c ext_fx_picture): after the
  * native children and the resident track toggles, fx_picture(g, ctx, mod) draws the Mod FX picture (mod = 1) or the
  * Send FX pictures (mod = 0). The code is the resident one of exp27 unchanged (1.6.8 native addresses), so with the
@@ -36,7 +36,7 @@ static int sn(u32 p){int t=(int)(p&127u),y=t*(128-t)>>4;return p&128u?-y:y;} /* 
 static int sn12(u32 p){int t=(int)(p&2047u),y=t*(2048-t)>>8;return p&2048u?-y:y;} /* parabolic sine, 4096 per turn, +-4096 */
 static const u8 lg2_m[32]={0,11,22,33,44,54,63,73,82,92,100,109,118,126,134,142,150,157,165,172,179,186,193,200,207,213,220,226,232,238,244,250};
 static int lg2(u32 x){if(!x)return 0;int n=31-__builtin_clz(x);u32 m=n>=5?x>>(n-5)&31u:x<<(5-n)&31u;return n*256+lg2_m[m];} /* log2 in Q8 */
-/* exp43 (1 Dec 2026, docs/fx/modfx_time_v1.html): TIME runs to the left. Each column is one moment
+/* exp43 (approved 1 Dec 2026, docs/fx/modfx_time_v1.html): TIME runs to the left. Each column is one moment
    (50 ms apart, 4 px wide, the newest on the right), so the picture always moves one way and stays physically right:
      Flanger = the notches of the feedback comb, f_k = (2k + 1) / (2 tau), on a log frequency axis (60 Hz .. 16 kHz),
                tau swept by the LFO (Depth = range of tau, Rate = LFO speed, Feedback = brightness); exp44: Distortion
@@ -49,7 +49,7 @@ static int lg2(u32 x){if(!x)return 0;int n=31-__builtin_clz(x);u32 m=n>=5?x>>(n-
 #define COLS (PIC_W/4)
 #define NL 10   /* exp44: the 10 lowest comb notches (exp43 drew 24: too many fills per paint - stutter) */
 static u32 lfo(u32 t,int rate){return (u32)((unsigned long long)t*(u32)rate*2255u>>20);}   /* x 2255 / 2^20 = 0.0021505 (no 64-bit division) */   /* 3.3 rad/s at Rate 100 %: 4096 per turn */
-/* exp44 (2 Dec, exp43 on hardware:"weird vertical bright lines" at high Amount): a line moves from
+/* exp44 (2 Dec, exp43 on hardware: "too steppy", "weird vertical bright lines" at high Amount): a line moves from
    y0 to y1 over a 4 px column as two 2 px halves, each covering its half of the move, so steep moves are thin diagonals
    instead of one bright 4 px wide bar. */
 /* exp52 (4 Dec: the flanger "much too steppy / pixelated"): the Flanger and Phaser curves are computed every 2 px
@@ -97,7 +97,7 @@ static void modfx_picture(void *surf,u32 type,int amount,int rate,int fb,int dis
    if(q>2048u)c=0;else if(q>512u)c=c*(int)(2048u-q)/1536;
    long long num=(long long)4096*4096+(long long)a*a+2LL*a*c;if(num<0)num=0;
    m=(int)isq((u32)(num>>4))*4*4096/ap;
-   if(dist>0){int x=(int)((long long)(2*m-4096)*gd/4096);m=2048+(int)((long long)th(x)*2048/(tg?tg:1));}}   /* maintainer 3 Dec: Distortion squares the comb's shape (visible in the still picture) */
+   if(dist>0){int x=(int)((long long)(2*m-4096)*gd/4096);m=2048+(int)((long long)th(x)*2048/(tg?tg:1));}}   /* owner 3 Dec: Distortion squares the comb's shape (visible in the still picture) */
   else{int Lx=L0+(L1-L0)*i/FINE;long long acc=4096;
    for(int k=0;k<4;k++){int d=(Lx-(Lp+pm[k]))*4096/48,d2=(int)((long long)d*d/4096);int dip=(int)(4096LL*4096/(4096+d2));
     acc=acc*(4096-dip*9/10)/4096;
@@ -105,13 +105,10 @@ static void modfx_picture(void *surf,u32 type,int amount,int rate,int fb,int dis
    m=(int)(acc*3/4);}
   if(m<0)m=0;if(m>4096)m=4096;
   int y=base-m*hh/4096;
-  if(i){int x=PIC_X+(i-1)*2;box(surf,x,y<prev?y:prev,2,base-(y<prev?y:prev),0x12u);seg1(surf,x,prev,y,15u*77u/100u);}
+  if(i){int x=PIC_X+(i-1)*2;seg1(surf,x,prev,y,15u*77u/100u);}   /* exp3s (9 Dec): no grey fill under the curve */
   prev=y;f=(u32)(((unsigned long long)f*66495u)>>16);}
- box(surf,PIC_X,base,PIC_W,1,0x52u);
- /* notch ticks */
- if(type==2){int L=lg2(500000u)-lg2((u32)tau);for(u32 k=0;k<NL;k++){int fq=lg2(2u*k+1u)+L;if(fq>L1)break;if(fq<L0)continue;
-   box(surf,PIC_X+(fq-L0)*PIC_W/(L1-L0)-1,base+4,2,7,(k==0?11u:7u)<<4|2u);}}
- else for(int k=0;k<4;k++){int fq=Lp+pm[k];if(fq<L0||fq>L1)continue;box(surf,PIC_X+(fq-L0)*PIC_W/(L1-L0)-1,base+4,2,7,7u<<4|2u);}
+ /* exp3s (9 Dec): no base line - the curve alone in the black */
+ /* exp3s (9 Dec): no notch ticks either - only the curve */
 }
 /* ---- Run 17: Send FX v3 pictures (FINAL 13 Nov; design/native/native_sendfx.png, design/native/mk10.py =
  * the reference maths), live from the native cell values; integer only, tables instead of libm.
@@ -155,7 +152,7 @@ static void rings(void *surf,int cx,int cy,int rmax,u8 *b){
 /* Reverb styles: tail length (% of the area), kind, early reflections, tone (0 plain, 1 bright, 2 dark). */
 enum{K_EXP,K_SLAP,K_NOTCH,K_RESO,K_GATE,K_BLOOM,K_HEAVY,K_GRAIN};
 static const u8 styles[15][4]={{22,K_EXP,3,0},{40,K_EXP,4,1},{60,K_EXP,5,0},{35,K_SLAP,2,0},{40,K_NOTCH,3,0},{50,K_RESO,4,0},{85,K_EXP,6,1},
- {50,K_EXP,6,0},{85,K_EXP,5,2},{55,K_EXP,5,0}, /* Small Hall 55 (mk10: same as Large Room; : a shape per style) */{60,K_GATE,4,0},{100,K_EXP,7,0},{100,K_BLOOM,4,1},{100,K_HEAVY,5,0},{85,K_GRAIN,0,0}};
+ {50,K_EXP,6,0},{85,K_EXP,5,2},{55,K_EXP,5,0}, /* Small Hall 55 (mk10: same as Large Room; maintainer: a shape per style) */{60,K_GATE,4,0},{100,K_EXP,7,0},{100,K_BLOOM,4,1},{100,K_HEAVY,5,0},{85,K_GRAIN,0,0}};
 /* envelopes over the tail (33 points, /255): exp(-3.2x); bloom 0.25+0.75 sin(pi x)^1.2 (1-0.4x); slap exp(-5(x-0.15)) */
 static const u8 env_exp[33]={255,231,209,189,171,155,140,127,115,104,94,85,77,69,63,57,51,47,42,38,35,31,28,26,23,21,19,17,16,14,13,11,10};
 static const u8 env_bloom[33]={64,75,90,105,121,136,151,165,177,188,198,206,212,216,218,218,217,213,209,202,194,185,175,164,152,140,128,115,103,91,81,71,64};

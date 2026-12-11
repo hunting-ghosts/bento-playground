@@ -153,8 +153,8 @@ __attribute__((used,retain)) void device_header_prepare(void *out){
  header_remove_undo(out);
  /* P17: Projects / Settings / Date-Time live only in the Performance page burger. */
  extern int burger_mode(void);unsigned page=*(volatile uint8_t*)((uint8_t*)model+0x12c);
- int mode=burger_mode();
- if(mode==2&&page==0x1a){((uint8_t*)out)[NOFF_HDR(0x194)]=0xf9;((uint8_t*)out)[NOFF_HDR(0x195)]=0;}
+ int mode=burger_mode();{extern int fx_screen_active(void);if(fx_screen_active())mode=3;} /* exp3r: Track FX */
+ if(mode>=2&&page==0x1a){((uint8_t*)out)[NOFF_HDR(0x194)]=mode==3?0xf2u:(uint8_t)EV171(0xf9u); /* exp3r (9 Dec): Track FX (mode 3) = the stock Tracks menu (1.7.1 F2) */ /* exp3r (burger audit 2): 1.7.1 numbers its menus +2 - F9 is the Multisample menu there */((uint8_t*)out)[NOFF_HDR(0x195)]=0;}
  extern void seq_nav_menus(int);seq_nav_menus(mode);header_sync(out);
 }
 

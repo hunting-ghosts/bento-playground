@@ -20,7 +20,7 @@
 #define F_READ NFN(0x081226c8,u32(*)(void*,void*,u32,u32*))
 #define GD_MAX 120u
 #define GD_POOL 6144u
-#define GD_AGAIN_MS 3000u   /* the green "erledigt": a second combination in this time = geht nicht (s17: 2 s -> 3 s, hardware exp3j: the came 2.3 s late) */
+#define GD_AGAIN_MS 3000u   /* the green "erledigt": a second combination in this time = geht nicht (s17: 2 s -> 3 s, hardware exp3j: the owner came 2.3 s late) */
 #define GD_FLASH_MS 1200u
 /* .bss (SDRAM; filled at boot, read by the overlay) */
 u16 gd_off_b[107];u32 gd_col_b[1367];   /* = gd_font.h GD_NGLYPH+1, GD_NCOL (checked in gd_boot) */

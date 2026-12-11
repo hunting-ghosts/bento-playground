@@ -729,13 +729,21 @@ int drum_macro_value(u32 handle,u32 key,int *value,int set){
 static const char *const attrs[7]={"bento_kick_v1_tune","bento_kick_v1_decay","bento_kick_v1_tone","bento_kick_v1_impact","bento_kick_v1_sweep","bento_kick_v1_sweep_decay","bento_kick_v1_dirt"};
 static void analog_save(void *object,void *params);
 static void analog_load(void *node,void *object);
+#ifdef BENTO_NO_ANALOG
+static void wt_save(void *object,void *params);
+static void wt_load(void *node,void *object);
+#endif
 extern void macro_save(void*,void*);extern void macro_load(void*,void*);extern int macro_increment(void*,int);
 __attribute__((used,retain)) void kick_ui_save(void *object,void *params){
  macro_save(object,params); /* P27 */
 #if BENTO_FW>=168
  {extern void xy_save(void*,void*) __attribute__((weak));if(xy_save)xy_save(object,params);} /* P168 exp8: XY send state on the Master track */
 #endif
+#ifdef BENTO_NO_ANALOG
+ if(object && params && B(object,4)==18){wt_save(object,params);return;} /* exp3n: no Analog mode; exp3p: the WT switches */
+#else
  if(object && params && B(object,4)==18){analog_save(object,params);return;}
+#endif
  if(!object || !params || (B(object,4)!=1 && B(object,4)!=2))return;
  init();u32 click,attack;KickKnob *e=drum_saved(W(object,0x10),&click,&attack);if(!e)return;
  void *a=NFN(0x08109cdc,void*(*)(void*,const char*))(params,"bento_kick_version");if(!a)return;
@@ -753,7 +761,11 @@ __attribute__((used,retain)) void kick_ui_load(void *node,void *object){
 #if BENTO_FW>=168
  {extern void xy_load(void*,void*) __attribute__((weak));if(xy_load)xy_load(node,object);} /* P168 exp8 */
 #endif
+#ifdef BENTO_NO_ANALOG
+ if(node && object && B(object,4)==18){wt_load(node,object);return;} /* exp3n: bento_analog* ignored; exp3p: the WT switches */
+#else
  if(node && object && B(object,4)==18){analog_load(node,object);return;}
+#endif
  if(!node || !object || (B(object,4)!=1 && B(object,4)!=2) || !W(object,0x10))return;
  init();void *params=NFN(0x08109268,void*(*)(void*,const char*))(node,"params");
  u32 version=0;void *a=params?NFN(0x08109c64,void*(*)(void*,const char*))(params,"bento_kick_version"):0;
@@ -904,16 +916,17 @@ __attribute__((used,retain)) u32 mod_edit(void *model,void *event){
  * before exp9). Saved on the track's params as bento_analog /
  * bento_analog_sync / bento_analog_glide and bento_analog_osc (the Analog
  * oscillators, 0..3; missing = 3). Stock firmware sees a Wavetable track. */
-#define ANALOG 13u
-void analog_registry(void);
-const char analog_label[] __attribute__((used,retain))="Virtual Analog"; /* run 21 item 11b: both oscillators Analog read "Virtual Analog" */
-static KickKnob *analog_entry(u32 handle){KickKnob *e=existing(handle);return e && MOD_ENGINE(e->reserved)==ANALOG?e:0;}
-static u32 analog_mask(KickKnob *e){return e?(~(u32)e->values[2])&3u:0;} /* the Analog oscillators */
 static __attribute__((noinline,section(".stepdraw"))) void knob_clear(KickKnob *e){
  u32 serial=(KNOBS->serial+2u)&~1u;if(!serial)serial=2;
  e->sequence=serial|1u;__asm__ volatile("dsb" ::: "memory");e->handle=0;e->reserved=0;
  __asm__ volatile("dsb" ::: "memory");e->sequence=0;KNOBS->serial=serial;__asm__ volatile("dsb" ::: "memory");
 }
+#ifndef BENTO_NO_ANALOG
+#define ANALOG 13u
+void analog_registry(void);
+const char analog_label[] __attribute__((used,retain))="Virtual Analog"; /* run 21 item 11b: both oscillators Analog read "Virtual Analog" */
+static KickKnob *analog_entry(u32 handle){KickKnob *e=existing(handle);return e && MOD_ENGINE(e->reserved)==ANALOG?e:0;}
+static u32 analog_mask(KickKnob *e){return e?(~(u32)e->values[2])&3u:0;} /* the Analog oscillators */
 static void analog_clear(u32 handle){KickKnob *e=analog_entry(handle);if(e)knob_clear(e);}
 static void analog_mark(u32 handle,u32 sync){if(!handle)return;init();KickKnob *e=entry(handle,ANALOG);if(e->values[0]!=(sync?1:0))update(e,0,sync?1:0);}
 __attribute__((used,retain)) int analog_track(u32 handle){return analog_mask(analog_entry(handle))==3u;} /* both oscillators Analog */
@@ -942,14 +955,19 @@ static void analog_load(void *node,void *object){
  u32 osc=3;a=NFN(0x08109c64,void*(*)(void*,const char*))(params,"bento_analog_osc");if(a && NFN(0x08109566,int(*)(void*,void*))(a,&osc))osc=3;
  if(e){u32 v=(~osc)&3u;if(e->values[2]!=v)update(e,2,v);} /* pre-exp9 projects: both Analog */
 }
+#else
+__attribute__((used,retain)) int analog_track(u32 handle){(void)handle;return 0;} /* exp3n: no Analog mode */
+#endif
 #define current_track ui_current_track
 __attribute__((weak,noinline,section(".text.sls"))) u32 ui_current_track(void){u32 t=0;return ui_owner(&t)?t:0;}
+#ifndef BENTO_NO_ANALOG
 /* Instrument menu handler (view vtable 0819E52C, native 0814ECD4): choosing
  * Wavetable again starts with two Wavetable oscillators (exp9: no menu entry). */
 __attribute__((used,retain)) u32 analog_menu_event(void *view,void *event){
  if(H(event,0)==NUI(0x102a)){u32 t=current_track();if(t)analog_clear(t);}
  return NFN(0x0814ecd4,u32(*)(void*,void*))(view,event);
 }
+#endif
 
 /* D1: drum synths without files to copy (2026-10-24).
  * The firmware writes the five synth marker WAVs itself (only when missing)
@@ -1050,7 +1068,7 @@ __attribute__((used,retain)) int drum_assign(u32 pad,u32 *cell,u32 engine){
  /* Native project path join (08127D7C uses it for "Projects" + name). */
  NFN(0x08104648,void(*)(char*,void*,const char*,const char*))(path,(void*)0x300010f4u,drum_dir,drum_files[engine]);
  u32 n=0;if(path[0]!='\\'&&path[0]!='/')fs[n++]='\\';for(u32 i=0;path[i]&&n<259;i++)fs[n++]=path[i];fs[n]=0;
- u32 index=0,track=0;ui_get((void*)0x30030164u,0x131,&index);
+ u32 index=NFN(0x0812dc74,u32(*)(void*,u32))((u8*)MODEL+4,0x131),track=0;
  if(!NFN(0x08133960,int(*)(void*,u32,u32*))(MODEL,index,&track)||!track)return 0;
  u32 type=ui_type(&track);
  if(type!=14)return 0; /* run 14: one-shot tracks only (melodic Syncussion retired) */
@@ -1132,9 +1150,12 @@ __attribute__((used,retain)) void file_tick(void *watchdog){
 #if BENTO_FW>=168
  {extern void ext_poll(void);ext_poll();} /* ext loader: once per boot, then hook 4 (port/ext_ui.c) */
 #endif
+#ifdef BENTO_NO_ANALOG
+ {extern void wt_probe_tick(void);wt_probe_tick();} /* exp3p: init wavetable present? (once, on the card's thread) */
+#endif
  NFN(0x081082e8,void(*)(void*))(watchdog);
 }
-/* exp26 (crackle analysis: stock repaints the whole screen into the SDRAM frame buffer, and pages that
+/* exp26 (approved, crackle analysis: stock repaints the whole screen into the SDRAM frame buffer, and pages that
  * follow live values - e.g. the Wavetable INST wave position - repaint on every frame; prime suspect for crackles and
  * the Snare tearing through SDRAM/AXI contention with the M7): the app's frame paint (1.6.1 08163560: query 0816E010
  * "anything to paint?" into two flags, then clear + paint all + swap) asks here. Sequencer pages (Steps/Seq/Euclid/
@@ -1169,6 +1190,7 @@ __attribute__((used,retain)) u32 drum_view_event(void *view,void *event){
 }
 
 
+#ifndef BENTO_NO_ANALOG
 /* P4: Analog oscillator display. The Wavetable page (view class 0819E894)
  * shows WT1/WT2 in two wave panes (class 081B3A18, view +3550 and +36C8 =
  * oscillator index 0 and 1; label child at pane +104). P6: P4 hooked class
@@ -1210,7 +1232,7 @@ __attribute__((used,retain)) int analog_wave_value(u32 shape,u32 q){
 static void wave_draw(void *w,u32 shape,u32 surface){
  int x=(int)W(w,4),y=(int)W(w,8),wd=(int)W(w,12),ht=(int)W(w,16);if(wd<40||ht<20)return;
  /* P7: the pane's own colours (+174 line, +175 background), as native waveforms. */
- u32 track_index=0;ui_get((void*)0x30030164u,0x131,&track_index);
+ u32 track_index=NFN(0x0812dc74,u32(*)(void*,u32))((u8*)MODEL+4,0x131);
  u32 line=NFN(0x08140ebc,u32(*)(u32))(track_index),bg=B(w,NOFF_WAVE(0x175))?B(w,NOFF_WAVE(0x175)):0xf1u;
  int r[4]={x,y,wd,ht};WFILL(r,bg,surface);
  int cy=y+ht/2,amp=ht*3/8,left=x+12,span=wd-24,prev=0;
@@ -1235,7 +1257,7 @@ __attribute__((used,retain)) void analog_wave_tick(void *w,void *flags){
   NFN(0x081822a4,void(*)(void*,void*))(w,flags);return;
  }
  if(!B(label,0x30)){B(label,0x30)=1;WAVE_STATE[2]|=(u8)((4u<<idx)|(1u<<idx));} /* hidden by us; redraw */
- u32 ti=0;ui_get((void*)0x30030164u,0x131,&ti);
+ u32 ti=NFN(0x0812dc74,u32(*)(void*,u32))((u8*)MODEL+4,0x131);
  u32 colour=NFN(0x08140ebc,u32(*)(u32))(ti);if(B(w,NOFF_WAVE(0x174))!=colour){B(w,NOFF_WAVE(0x174))=(u8)colour;WAVE_STATE[2]|=(u8)(1u<<idx);}
  u32 now=W((void*)0x3001fe2cu,0),s=wave_shape(w,idx);
  volatile unsigned short *last=(volatile unsigned short*)0x24043d38u; /* per pane, ms (16 bit) */
@@ -1310,6 +1332,107 @@ u32 key=W(event,8);if(H(event,0)!=EV171(0xcf) || !analog_key(key))return 0;
  }
  return 1;
 }
+#else
+/* exp3p (8 Dec, Wavetable synth): an On/Off switch as the FIRST control of the WT1, WT2 and Sub (Osc + Config)
+ * header rows; the other controls of these rows move one place to the right. Off = the oscillator is silent (the M7
+ * multiplies its level by 0 in kick.cpp wt_gain; the stored Level stays), On = exactly the sound before. State per
+ * Wavetable track (type 18) in a KickKnob entry with engine 13 (the former Analog marker, so native Save/Undo copies
+ * keep it: capture_body), values[0] = Off mask (bit 0 WT1, bit 1 WT2, bit 2 Sub), values[1] = WT_MARK; no entry = all
+ * On (every older project). Saved as bento_wt_off on the track's params only when the track has an entry. Keys BF / DD /
+ * 1D1 (1.6.1 numbering; the Analog keys, free in the 1.7.1 registry); reads go through fx_get, edits (CF) stay private. */
+#define WT_ENGINE 13u
+#define WT_MARK 0x57u
+#define WT1_KEY NKEY(0xbfu)
+#define WT2_KEY NKEY(0xddu)
+#define SUB_KEY NKEY(0x1d1u)
+static const char wt_names[3][4]={"WT1","WT2","Sub"};
+static u32 wt_bit(u32 key){return key==WT1_KEY?1u:key==WT2_KEY?2u:key==SUB_KEY?4u:0u;}
+__attribute__((used,retain,noinline)) int wt_switch_key(u32 key){return wt_bit(key)!=0;}
+static __attribute__((noinline)) void wt_registry(void){
+ u32 r=*(volatile u32*)0x30031484u;if(!r)return;
+ for(u32 i=0;i<3;i++){u32 key=i==0?WT1_KEY:i==1?WT2_KEY:SUB_KEY;void *d=(void*)(r+key*32);
+  if(H(d,0)==key&&W(d,4)==(u32)wt_names[i])continue;if(H(d,0))continue; /* someone else owns it */
+  zero(d,32);H(d,0)=(unsigned short)key;B(d,2)=6;W(d,4)=(u32)wt_names[i];W(d,20)=1;} /* type 6 = switch (as WTOscReset), 0..1 */
+}
+static __attribute__((noinline)) KickKnob *wt_entry(u32 handle){KickKnob *e=existing(handle);return e&&MOD_ENGINE(e->reserved)==WT_ENGINE&&e->values[1]==WT_MARK?e:0;}
+__attribute__((used,retain,noinline)) u32 wt_off(u32 handle){KickKnob *e=wt_entry(handle);return e?e->values[0]&7u:0u;}
+__attribute__((used,retain,noinline)) void wt_set(u32 handle,u32 off){
+ if(!handle)return;init();KickKnob *e=wt_entry(handle);
+ if(!e){if(!off)return;e=entry(handle,WT_ENGINE);update(e,0,0);update(e,1,WT_MARK);}
+ if(e->values[0]!=off)update(e,0,off&7u);
+}
+__attribute__((used,retain)) int analog_get(u32 key,void *out){ /* fx_ui.c fx_get */
+ u32 b=wt_bit(key);if(!b||!out)return 0;wt_registry();W(out,0)=(wt_off(current_track())&b)?0u:1u;return 1;
+}
+static __attribute__((noinline)) int wt_cf(void *event){
+ u32 b=wt_bit(W(event,8));if(H(event,0)!=EV171(0xcf)||!b||B((void*)0x30024b00u,0x12c)!=9)return 0;   /* exp3t: only the Wavetable INST page */
+ u32 t=current_track();if(t&&ui_type(&t)==18){u32 off=wt_off(t);wt_set(t,W(event,12)?off&~b:off|b);ui_commit();}
+ return 1;
+}
+/* Page keys: the native Wavetable page builder copies its key table (11 rows of 8; row 0 WT1, 1 WT2, 2 Osc + Config)
+ * with memcpy (1.7.1 0816838E). Each of the three rows gets its switch first and the rest one place right. The Osc row is
+ * full natively (Level Pitch Waveform PulseWidth PolyMode Detune PanSpread WTOscReset): its last key, WTOscReset (a
+ * Wavetable setting), moves to the free last place of the WT1 and WT2 rows. */
+__attribute__((used,retain)) void wt_page_keys(unsigned short *dst,const unsigned short *src,u32 bytes){
+ for(u32 i=0;i<bytes/2;i++)dst[i]=src[i];
+ wt_registry();unsigned short reset=dst[16+7];
+ for(u32 r=0;r<3;r++){unsigned short *row=dst+r*8;for(u32 i=7;i;i--)row[i]=row[i-1];row[0]=(unsigned short)(r==0?WT1_KEY:r==1?WT2_KEY:SUB_KEY);}
+ if(!dst[7]&&!dst[15]){dst[7]=reset;dst[15]=reset;}
+}
+static void wt_save(void *object,void *params){
+ u32 click,attack;KickKnob *e=drum_saved(W(object,0x10),&click,&attack);
+ if(!e||MOD_ENGINE(e->reserved)!=WT_ENGINE||e->values[1]!=WT_MARK)return;
+ void *a=NFN(0x08109cdc,void*(*)(void*,const char*))(params,"bento_wt_off");if(a)NFN(0x0810958e,void(*)(void*,u32))(a,e->values[0]&7u);
+}
+static void wt_load(void *node,void *object){
+ u32 h=W(object,0x10),off=0;if(!h)return;
+ void *params=NFN(0x08109268,void*(*)(void*,const char*))(node,"params");
+ void *a=params?NFN(0x08109c64,void*(*)(void*,const char*))(params,"bento_wt_off"):0;
+ if(a&&NFN(0x08109566,int(*)(void*,void*))(a,&off))off=0;
+ if(a||wt_entry(h))wt_set(h,off&7u);
+}
+/* Init wavetable (8 Dec; docs/design/INIT_WAVETABLE.md way B): a NEW Wavetable track (patch browser New ->
+ * Wavetable, also from the Tracks page "+") loads \Playground\Init\Wavetable.wav into WT1 and WT2 with the native
+ * "file onto cell" call the browser's Load uses (1.7.1 081422B4 via 0816B37A: model, track index, &cell, 0, path, 0;
+ * the cell = the track's first / second WT cell, as the browser passes them), and starts with WT1 On, WT2 and Sub Off
+ * (their Level stays 100 %). Without the file (or before the file thread found it) the track is exactly stock.
+ * Hook: the only native call of CreateTrack (1.7.1 08145976 bl 08141768 in the model message 0x44 case; message 0x44 is
+ * posted only by the browser's New menu 08157B0A), build171.py post_ui. The file thread checks the file once
+ * (wt_probe from file_tick): KNOBS->reserved[3] 0 = not yet, 1 = present (RIFF/WAVE, mono), 2 = absent/unusable. */
+#define WT_FILE_STATE (KNOBS->reserved[3])
+static const char wt_path[]="Playground\\Init\\Wavetable.wav";
+/* exp3t (coordinator, maintainer: the Wavetable picture jumps in steps of 16): the stock pane's position function (1.7.1
+   08190400, pane vt 081C5438: 16 pre-rendered rows at pane+0x38, stride 0x1C; +0x22C shown row) taken over by build171
+   post_ui (b.w at its entry). Its own logic first (row = pos >> 4, clamped), then the shown row loads the exact frame
+   (+0x10 frame, +0x19 reload, +0x14 retries 0, pane+0x32 redraw) - at most one reload per 40 ms (Position modulation
+   may call it every block). */
+__attribute__((used,retain,noinline)) void wt_pane_pos(u8 *pane,int pos){
+ int sel=pos<-15?0:pos>255?15:(pos<0?pos+15:pos)>>4;
+ if((int)W(pane,0x22c)!=sel){B(pane,0x32)=1;W(pane,0x22c)=(u32)sel;}
+ if(pos<0||pos>255)return;u8 *row=pane+0x38+(u32)sel*0x1cu;if(W(row,0x10)==(u32)pos)return;
+ u32 now=W((void*)0x3001fe2cu,0);if(KNOBS->magic==KNOBS_MAGIC){if(now-KNOBS->reserved[4]<40u)return;KNOBS->reserved[4]=now;}   /* no writable statics in flash code: the time in KNOBS->reserved[4] (free) */
+ W(row,0x10)=(u32)pos;W(row,0x14)=0;B(row,0x19)=1;B(pane,0x32)=1;
+}
+__attribute__((used,retain)) void wt_new_track(void *model,u32 type,u32 pos){
+ NFN(0x0813de80,void(*)(void*,u32,u32))(model,type,pos);
+ if(type!=6||KNOBS->magic!=KNOBS_MAGIC||WT_FILE_STATE!=1u)return;
+ u32 track=0,cell=0,cells[2],n=0;
+ if(!NFN(0x08133960,int(*)(void*,u32,u32*))(model,pos,&track)||!track||ui_type(&track)!=18)return;
+ for(u32 i=0;i<16&&n<2&&ui_child(&track,i,&cell);i++)if(ui_type(&cell)==6)cells[n++]=cell;
+ if(n!=2)return;
+ wt_set(track,6u);
+ for(u32 i=0;i<2;i++){u32 target=cells[i];NFN(0x08139de0,void(*)(void*,u32,u32*,u32,const char*,u32))(model,pos,&target,0,wt_path,0);}
+ ui_commit();
+}
+__attribute__((used,retain,noinline)) void wt_probe_tick(void){
+ if(KNOBS->magic!=KNOBS_MAGIC||WT_FILE_STATE)return; /* until known (FatFs: 12 not mounted yet / 3 not ready -> again) */
+ u32 f[22];u8 h[44];u32 got=0;fs_zero(f);
+ u32 r=NFN(0x08120148,u32(*)(void*,const char*,u32))(f,"\\Playground\\Init\\Wavetable.wav",1);
+ if(r){if(r==4||r==5)WT_FILE_STATE=2;return;} /* no file / no folder: final; card not mounted yet: again later */
+ r=NFN(0x08120464,u32(*)(void*,void*,u32,u32*))(f,h,44,&got);NFN(0x08120974,u32(*)(void*))(f);
+ WT_FILE_STATE=!r&&got==44&&W(h,0)==0x46464952u&&W(h,8)==0x45564157u&&(W(h,12)!=0x20746d66u||H(h,22)==1)?1u:2u;
+}
+#endif
 __attribute__((used,retain,section(".text.bank1c"))) int analog_model_event(void *model,void *event){ /* R6.14: in a bank-1 cave */
  /* R6.10 (Seq burger on the Proj page): native 0813430C opens the menu
     whose id is the event code (F0..100); set this page's burger right before. */
@@ -1320,8 +1443,14 @@ __attribute__((used,retain,section(".text.bank1c"))) int analog_model_event(void
  extern int perf_ratchet_event(void*);if(perf_ratchet_event(event))return 1; /* R6.14 Ratchet amount (macro target) */
  extern int seq_nav_global(void*,void*);if(seq_nav_global(model,event))return 1;
  if(drum_menu_event(event))return 1;
- (void)model;return analog_cf(event);
+ (void)model;
+#ifdef BENTO_NO_ANALOG
+ return wt_cf(event);
+#else
+ return analog_cf(event);
+#endif
 }
+#ifndef BENTO_NO_ANALOG
 /* A1 page details, applied when the native synth page builder (0815F52C)
  * copies its control-key table (memcpy at 0815F5AE granular, 0815F68E
  * wavetable). An Analog track gets Glide in WT1's empty fourth slot and Sync
@@ -1340,3 +1469,4 @@ __attribute__((used,retain)) void analog_page_keys(unsigned short *dst,const uns
  if(t){analog_registry();dst[3]=ANALOG_TYPE1_KEY;dst[4]=ANALOG_GLIDE_KEY;dst[8+3]=ANALOG_TYPE2_KEY;dst[8+4]=ANALOG_SYNC_KEY;}
  analog_position_name(t?analog_mask(analog_entry(t)):0);
 }
+#endif

@@ -89,6 +89,10 @@ if os.environ.get('M7CORE'):
   def post(uc,a,s,d):
     if cnt[0]>=at and not post.done:
       post.done=1;uc.mem_write(0x2404a700,struct.pack('<4I',0x4c44374d,1,0xc1000000,len(core)));print('mailbox posted at insn',cnt[0])
+      if os.environ.get('LADDER'): # Playground 1.1: Track FX mail (all sections off) + Ladder mail with the Ladder ON on all 8 tracks, as fx_ui.c posts them
+        fx=[0,120,0,1000,0,100,6000,0,0,-18,3,10,120,1,0,100,4,1]
+        uc.mem_write(0x24041440,struct.pack('<10I',0x324d5846,2,*[0x100+t for t in range(8)])+b''.join(struct.pack('<18i',*fx) for _ in range(8))+struct.pack('<I',8))
+        uc.mem_write(0x2404a400,struct.pack('<2I',0x3244414c,2)+b''.join(struct.pack("<8h",1,300+200*t,600,400,500,200,500,100) for t in range(8)));print('ladder mail posted')
   post.done=0
   u.hook_add(UC_HOOK_CODE,post,begin=0x080df000,end=0x080dffff)
 if os.environ.get('DMA'):
@@ -109,6 +113,7 @@ if os.environ.get('REGCHK'):
     now=[uc.reg_read(r) for r in RR]
     if saved[0] and now!=saved[0] and len(bad)<5:bad.append((cnt[0],[hex(x) for x in saved[0]],[hex(x) for x in now]))
   u.hook_add(UC_HOOK_CODE,chk,begin=a1,end=a1)
+if os.environ.get('SAFE'):u.mem_write(0x3800fff0,struct.pack('<I',0x50474153))   # cpu2: Audio Buffer Safe request word 'PGAS'
 err=None
 try:u.emu_start(pc|1,0,count=N)
 except UcError as e:err=e
@@ -135,6 +140,7 @@ print('ORDER',[(i,n,k) for i,(n,k,s,l) in enumerate(allocs)][:80])
 print('FMC writes',FMCW[:12])
 if os.environ.get('M7CORE'):print('M7ST',[hex(x) for x in struct.unpack('<8I',u.mem_read(0x2404a720,32))],'T',[hex(x) for x in struct.unpack('<8I',u.mem_read(0x2404a740,32))])
 if os.environ.get('DMA'):print('dma halves',dma[0])
+print('TX %08x %08x desc %08x %08x txlen %08x'%tuple(struct.unpack('<I',u.mem_read(x,4))[0] for x in (0x2401c4dc+0x448,0x2401c4dc+0x44c,0x2401f008,0x2401f00c,0x2404a884)))   # cpu2
 if os.environ.get('WATCH'):print('WATCH',wl)
 if os.environ.get('REGCHK'):print('REGCHK',bad)
 r7=u.reg_read(UC_ARM_REG_R7);print('r7',hex(r7),'[r7]',hex(struct.unpack('<I',u.mem_read(r7,4))[0]) if 0x24000000<=r7<0x24080000 else '?','r4..r11',[hex(u.reg_read(r)) for r in (UC_ARM_REG_R4,UC_ARM_REG_R5,UC_ARM_REG_R6,UC_ARM_REG_R8,UC_ARM_REG_R9,UC_ARM_REG_R10,UC_ARM_REG_R11)])

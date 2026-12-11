@@ -127,7 +127,7 @@ class Tests(unittest.TestCase):
  def raw(self,step,length,lock,ident=11,vel=90,pad=2):
   return struct.pack('<BBHIIIHHI',1,0,pad,step*960,length,ident,0,vel,lock)
  def test_span_is_the_note_length_but_never_less_than_one_step(self):
-  # R6.14: span = max(note length, one step), hits = span / count.
+  # R6.14 maintainer: span = max(note length, one step), hits = span / count.
   for length,n,want in [(3840,4,[6000,12000,18000,24000]),(1920,4,[6000,9000,12000,15000]),(480,2,[6000,9000]),(960,2,[6000,9000])]:
    with self.subTest(length=length,count=n):
     p=Play();r=p.rt(n);tok=p.token(0x5101030c,r);p.notes=[self.raw(1,length,tok)];self.load(p);p.play(6000*7)

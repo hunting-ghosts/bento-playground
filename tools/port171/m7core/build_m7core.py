@@ -101,12 +101,13 @@ def build(image,out,sources=DEFAULT,corrupt=None,multi=False,includes=(),defines
    _,stinc=stage(t,[],allinc,tree) if tree else (None,allinc);imap=dict(zip(allinc,stinc))
    per={str(srcmap[k]):([imap[i] for i in v[0]],v[1],*v[2:]) for k,v in per.items()};sources=[srcmap[x] for x in sources]
   elif tree:sources,includes=stage(t,sources,includes,tree)
-  sources=[translate(s,t) for s in sources]
+  pre=list(sources);sources=[translate(s,t) for s in sources]
+  if per:per.update({str(n):per[str(o)] for o,n in zip(pre,sources) if str(o) in per and str(n)!=str(o)})   # cpu3: translated m7ext sources keep their module's flags (filters itcm=True was silently ignored)
   if multi:sources=[gen_header(t)]+sources
   tok=set()
   for s in sources:tok|=set(re.findall(r'(?<![A-Za-z0-9_])NFN\((0x[0-9a-fA-F]{8}u?),',Path(s).read_text()))
   sys.path.insert(0,str(H.parent));import m7core171
-  _,rs=m7core171.build_resident(fw)   # resident part of THIS image: stock replays the modules may call
+  _,rs,_=m7core171.resident_of(fw)   # resident part of THIS image (matched byte for byte): stock replays the modules may call
   res=''.join('PROVIDE(RES_%s = %#x);\n'%(n,rs[n]|1) for n in m7core171.REPLAYS)
   ld.write_text(res+''.join('PROVIDE(NAT_%s = 0x%08x);\n'%(x,int(x.rstrip('uU'),16)|1) for x in sorted(tok))+'INCLUDE "%s"\n'%(H/'m7core.ld'))
   e=t/'m7.elf';objs=[]
@@ -115,7 +116,15 @@ def build(image,out,sources=DEFAULT,corrupt=None,multi=False,includes=(),defines
    cxx=str(src).endswith('.cpp')
    inc_i,def_i,*prv=per.get(str(src),([],[])) if per else (includes,defines)
    extra=(['-DM7C_MULTI'] if multi else [])+['-D'+d for d in def_i]+sum((['-I',str(i)] for i in inc_i),[])
-   subprocess.run([sys.executable,'-m','ziglang','c++' if cxx else 'cc',*CFLAGS,*(CXXFLAGS if cxx else []),'-I',str(H),*extra,'-c',str(src),'-o',str(o)],check=True)
+   hot=((len(prv)>1 and prv[1]) or (os.environ.get('M7CORE_ITCM_ALL') and not str(src).endswith(('rt.c','mprof.c')))) and not os.environ.get('M7CORE_NO_ITCM')   # ITCM_ALL: tests (Unicorn identity check)   # cpu1: modules.py itcm=True - code into ITCM 00008000
+   # out-of-range calls (ITCM <-> SDRAM / flash) get lld range-extension thunks; calls inside ITCM stay direct BL
+   opt=[f for n,f in (x.split('=',1) for x in (os.environ.get('M7CORE_OPT') or '').split(',') if '=' in x) if Path(str(src)).name==n]   # cpu1 experiments: M7CORE_OPT=ladder.c=-O2
+   subprocess.run([sys.executable,'-m','ziglang','c++' if cxx else 'cc',*CFLAGS,*opt,*(CXXFLAGS if cxx else []),'-I',str(H),*extra,'-c',str(src),'-o',str(o)],check=True)
+   if hot:
+    secs=re.findall(r'\]\s+(\.text\S*)\s',subprocess.run(['llvm-readelf','-S','--wide',str(o)],capture_output=True,text=True,check=True).stdout)
+    cold=set(getattr(__import__('modules'),'MODULES',{}).get(prv[0][0] if prv else '',{}).get('cold',[]))   # cpu4: cold entries of an ITCM module stay in SDRAM
+    secs=[x for x in secs if x[len('.text.'):] not in cold]
+    if secs:subprocess.run(['llvm-objcopy',*sum((['--rename-section','%s=.itcm%s'%(x,x)] for x in secs),[]),str(o)],check=True)
    if prv and prv[0][1]:   # module-private runtime names (modules.py 'private')
     subprocess.run(['llvm-objcopy',*sum((['--redefine-sym','%s=%s__%s'%(x,prv[0][0],x)] for x in prv[0][1]),[]),str(o)],check=True)
   subprocess.run(['ld.lld','--gc-sections','--no-undefined','--entry=m7_header','-u','m7_header','--script='+str(ld),*objs,'-o',str(e)],check=True)

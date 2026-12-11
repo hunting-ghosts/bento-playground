@@ -280,7 +280,7 @@ index 31368b9..7fe1ec6 100644
   . = 0x080d3190; .bank1f : { *(.text.bank1f*) }
 - . = 0x080d5960; .bank1a : { *(.text.bank1a*) }
   . = 0x080da520; .bank1n : { *(.text.bank1n*) } /* drum-eco: tail of the Kick reservation */
-  . = 0x080f8a00; .bank1t : { *(.text.bank1t*) } /* exp13: zero tail of the disk-mode program sector (e12ab tail=3cc71ed1) */
+  . = 0x080f8a00; .bank1t : { *(.text.bank1t*) } /* exp13: zero tail of the disk-mode program sector (approved, e12ab tail=3cc71ed1) */
   . = 0x080dbcd0; .bank1b : { *(.text.bank1b*) }
   . = 0x081b6ed0; .pad6 : { *(.pad6) }
 - . = 0x081b7910; .panel : { *(.panel) }
@@ -295,7 +295,7 @@ index 55ef70a..db0c2ef 100644
 @@ -30,7 +30,7 @@ static int touch(void *slot,int twice){return kit_seq_touch(slot,twice)||locks_t
  void nav_tick(void);
  /* R6.11 bank-1 proof: runs on every UI header tick from boot, so an M4 that
-    cannot execute flash bank 1 faults at once. */
+    cannot execute flash bank 1 faults at once (hardware check). */
 -__attribute__((section(".text.bank1a"))) void workflow_periodic(void){
 +void workflow_periodic(void){
   kit_seq_periodic();nav_tick();

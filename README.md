@@ -8,7 +8,7 @@ An unofficial community mod for the **1010music Bento**. The idea is to make mor
 
 ## What it adds
 
-- Six drum synths and a virtual analogue workhorse synth with PWM and oscillator sync.
+- Six drum synths.
 - Quick modulation setup directly on the synth page, inspired by Serum and Pigments.
 - **Stepper**: a Berlin-School step sequencer with eight lanes, each with its own length and direction, including two parameter-lock lanes.
 - **Drummer**: writes drum clips from real grooves, with controls for feel, fills and variation.
@@ -19,12 +19,12 @@ An unofficial community mod for the **1010music Bento**. The idea is to make mor
 - Record supported instrument knob movements into the clip’s existing automation lanes.
 - A Perform page with chord mode, an arpeggiator (now with Hold), live transpose and a live display of the notes and chords you play.
 - Eight macros, each controlling up to three parameters with their own ranges.
-- Per-track EQ, compression and saturation.
-- A redesigned Multisample page with a wider sample view.
+- Per-track Track FX: a ladder filter with its own envelope, EQ, compression and saturation.
+- A Wavetable synth that starts on its own init wavetable (sine → saw → square → pulse), with on/off switches for both wavetables and the sub oscillator.
 - Choose which tracks go through the XY performance effects.
-- Every page button cycles through its views, the arrows follow one table, and shortcuts jump straight to a track’s instrument or sequencer.
-- Hold MIXER or LAUNCH for quick mute/solo and clip control; release to return.
-- Mute individual drum slots on track 1 with PLAY + pad during playback.
+- Every page button cycles through its views, and the arrows follow one table.
+- A second job for the 16 pads on most pages: hold the page button for steps, mutes, solo, clip start/stop or routing, or latch it with the right arrow.
+- Burger menus tidied up per view, with Duplicate to a new clip and Shift for whole patterns.
 - A visual overhaul based on some obvious inspirations and my personal preferences.
 
 [**Illustrated user guide**](docs/USER_GUIDE.md) — page explanations, controls and limitations. [Status](docs/STATUS.md) says what’s still in progress.

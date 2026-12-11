@@ -356,7 +356,7 @@ class Tests(unittest.TestCase):
         top, left, right, bottom = outline(3)
         self.assertEqual(top, [r == 3 for r in range(9) for _ in range(3)])          # top edge on row 4 only
         self.assertEqual(bottom, [r == 4 for r in range(8) for _ in range(3)])       # bottom edge under row 5
-        # run 21 (exp8b): thin white lines above and below, open sides (no left/right edges)
+        # run 21 (decision, exp8b): thin white lines above and below, open sides (no left/right edges)
         self.assertEqual(left, [False] * 8); self.assertEqual(right, left)
         top, left, right, bottom = outline(0)                                        # the rows moved: old outline gone
         self.assertEqual(top, [r == 0 for r in range(9) for _ in range(3)])

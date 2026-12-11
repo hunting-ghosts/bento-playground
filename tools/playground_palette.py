@@ -5,7 +5,7 @@ Changes, all reversible with --revert:
   stock at 081B3E38; found by its exact stock contents):
   [0]+[1] background (index 0: unset icon pixels), [2] white/text, [3] lines, [4] record red, [6] dim text.
   Index 5 stays unchanged. The eight track colours (7..14) become the Playground
-  track colours (design), mapped by track number; --native-tracks keeps them.
+  track colours (owner's design), mapped by track number; --native-tracks keeps them.
 - the LTDC background colour (BCCR), written once by HAL_LTDC_Init on the M7 core
   (080446BA/C2/CC load Backcolor Green/Red/Blue from the zeroed handle). The three
   loads become immediates. CLUT[1] and BCCR must match, otherwise glyph edges
@@ -32,7 +32,7 @@ PLAYGROUND={0:0xff000000,1:0xff000000,2:0xffe9eeea,3:0xff3b4142,4:0xfff27979,6:0
 TRACK_INDEX=[7,8,9,10,11,14,13,12]
 # Maintainer choice C (26 Oct): hue wheel with even brightness, opal-inspired hues, starting with blue:
 # sky, perano, lovecloud, rose, amber, sun beam, mint, teal.
-# R6.9 tried the list rotated one track left; maintainer reverted it (8 Nov).
+# R6.9 tried the list rotated one track left; owner reverted it (8 Nov).
 # R6.15 (9 Nov): palette 3C "Electric pastel" - tracks 1-3 new, 4-8 unchanged.
 PLAYGROUND_TRACKS=[0xff699fd8,0xffab9bf0,0xffd49ee0,0xffeca4ac,0xffe3ae83,0xffc9bc7b,0xff93ca9e,0xff75ccc8]
 TRACKS=dict(zip(TRACK_INDEX,PLAYGROUND_TRACKS))
@@ -73,9 +73,9 @@ _rgb=lambda c:(c[0]<<16)|(c[1]<<8)|c[2]
 PAD_OVERRIDE={0:(0x12,0x34,0xD0),1:(0x44,0x18,0xD0)}
 # P168 exp3, run 5 (11 Nov: all tracks should feel evenly bright, pure blue must not stick out).
 # No measurement exists, so this is a rule, not a calibration: drive = R + 1.3 G + B (the green LED is
-# the strong one, maintainer R6.16); a track whose drive is more than 7 % above 450 (the level of tracks 4
+# the strong one, owner R6.16); a track whose drive is more than 7 % above 450 (the level of tracks 4
 # and 5) is scaled down to it, same hue; nothing is made brighter, so tracks 1 and 2 (242 and 304: one
-# or two LEDs only) stay as the maintainer last judged them and the blue is not pushed.
+# or two LEDs only) stay as the owner last judged them and the blue is not pushed.
 # Result (bright): 3 E1 5A FF -> AA 44 C0, 6 FF DB 25 -> C7 AB 1D, 7 66 FF 85 -> 51 CB 6A,
 # 8 10 FF F4 -> 0C C2 BA; tracks 4 (FF 54 67) and 5 (FF 7C 12) unchanged. Maintainer-judged on hardware.
 PAD_LEVEL=450
@@ -91,7 +91,7 @@ PAD_BRIGHT=[PAD_OVERRIDE.get(i) or balanced(led(c)) for i,c in enumerate(PLAYGRO
 # (grey), tracks 1 and 8 lost their red. pad_out() is that native arithmetic; PAD_DIM is now chosen ON that grid: about
 # 2/3 of the bright level (lvl 7 for the lvl-11 tracks, 9 for the lvl-14 ones) with every channel at the step closest
 # to the bright mix. Hue stays, only the level changes. Not a measurement of the LEDs: the bright values stay as the
-# maintainer last judged them.
+# owner last judged them.
 def pad_out(c,brightness=14):
     m=max(c)
     if not m:return (0,0,0)

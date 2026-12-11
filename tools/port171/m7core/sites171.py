@@ -153,13 +153,18 @@ SITES=[
                              ('buffer',0x080a6746,0x080a0566,'mov r0,r6','mov r0,r4','meter the post-level, post-Track-FX buffer'),
                              ('type2',0x080a67a0,0x080a05c0,'vldr s16,[r5,#0x28]','b 0x080a673c; nop','other track type: same zero offset'),
                              ('type3',0x080a67c0,0x080a05e0,'vldr s16,[r5,#0x40]','b 0x080a673c; nop','other track type: same zero offset')]],
- # --- Wavetable Analog (A1) ---------------------------------------------------------------------------------------
- S('analog_enter','vt',0x080b54a0,stock=0x080a0341,
-   body='push {r0,r1,r2,r3,r12,lr}; bl kick_analog_enter; pop {r0,r1,r2,r3,r12,lr}; JMP(STOCK)',
-   note='A1 Wavetable voice render (1.6.1 vtable 080AC798 slot 18 -> 080B5458 slot 18, all 22 slots map; 080A0340 60/60)'),
- S('analog_osc','vt',0x080b50a4,stock=0x08084981,
-   body='push {r0,r1,r2,r3,r4,lr}; bl kick_analog_osc; cmp r0,#0; pop {r0,r1,r2,r3,r4,lr}; beq @n; bx lr; @n: JMP(STOCK)',
-   note='A1 WT oscillator (1.6.1 vtable 080AC3E4 slot 0 -> 080B50A4, 8 slots map; 08084980 60/60)'),
+ # exp3n (8 Dec): the Wavetable Analog (A1) sites analog_enter / analog_osc (vtables 080B54A0 / 080B50A4) are gone:
+ # the 1.7.1 Playground plays Wavetable as 1010 ships it
+ # --- exp3p Wavetable On/Off (WT1 / WT2 / Sub; kick.cpp wt_enter / wt_gain, UI kick_ui.c wt_set) --------------------
+ S('wt_enter','vt',0x080b54a0,stock=0x080a0341,
+   body='push {r0,r1,r2,r3,r12,lr}; bl wt_enter; pop {r0,r1,r2,r3,r12,lr}; JMP(STOCK)',
+   note='exp3p Wavetable voice render (vtable 080B54A0 slot 0 = 080A0340, the former analog_enter site): voice and Off mask of its track'),
+ S('wt_gain_osc','bl',0x08084a4a,stock=0x08050180,
+   body='push {r4,lr}; CALL(0x08050180); mov r0,r4; bl wt_gain; pop {r4,pc}',
+   note='exp3p WT oscillator render 08084980: level -> gain (bl 08050180 after the level evaluate 080A5F60 of osc+B0), r4 = oscillator; gain 0 when Off (stock Level-0 path)'),
+ S('wt_gain_sub','bl',0x080a63cc,stock=0x08050180,
+   body='push {r4,lr}; CALL(0x08050180); mov r0,r4; bl wt_gain; pop {r4,pc}',
+   note='exp3p sub oscillator render 080A63A0 (vtable 080B56EC slot 0): level -> gain (bl 08050180 after the evaluate of sub+44), r4 = sub (voice+4C); gain 0 when Off'),
 ]
 W22=('push.w {r0-r12,lr}; sub sp,#24; mov r11,r4; ldr r8,=0x24048ca0; ldr r0,[r8]; ldr r1,=0x31534d42; cmp r0,r1; bne @done; '
  'movs r6,#0; ldrb r0,[r8,#12]; cmp r0,#1; bne @state; add.w r0,r11,#0x2000; ldrh r0,[r0,#0x410]; cmp r0,#1; bne @state; '
@@ -202,6 +207,14 @@ def input_body(tree):
   else:x=re.sub(r'\b(native|fresh|request|full|consumed)\b',r'@ks_\1',x) if x.split()[0] in ('b','beq','bne','bhi','bhs','blo','bls') else x
   out.append(x);k+=1
  assert not any('0x080d' in x or '0x338' in x for x in out),out
+ # exp3m nav2 (8 Dec, NAV_V2.md "A - offen"): gate byte +14 = 2 is the 2:8 second level of the M4 (ext nav2.c):
+ # the pads are silent and go to the M4 as the Kit/Seq records (press 12 / release 13, tail byte +15 = nav2's tag), also
+ # while a page button (a K16 modifier) is held - the modifier check is skipped for it. Byte +14 = 1 (Kit/Seq) unchanged.
+ g=[x.replace(' ','') for x in out]
+ i=next(k for k in range(len(g)-5) if g[k:k+6]==['ldrbr0,[r8,#14]','cmpr0,#1','bne@ks_native','ldrhr0,[r8,#4]','tstr0,r10','bne@ks_native'])
+ assert out[i+6]==MASK_NEW and g[i+7:i+9]==['cmpr0,#0','bne@ks_native'],out[i:i+9]
+ out[i:i+9]=['ldrb r0,[r8,#14]','subs r0,#1','cmp r0,#1','bhi @ks_native','ldrh r1,[r8,#4]','tst r1,r10','bne @ks_native',
+             'cbnz r0,@ks_level',MASK_NEW,'cmp r0,#0','bne @ks_native','@ks_level:']
  # 2. input.s with the W21 branch at its fresh-press modifier load
  src=(T/'k16_work/bento_controls/input.s').read_text()
  lines=[l.split('//')[0].strip() for l in src.splitlines()];lines=[l for l in lines if l]

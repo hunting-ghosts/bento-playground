@@ -426,6 +426,9 @@ __attribute__((used,retain)) int seq_select_event(void *v,void *event){
  if(code==NEV(0xcf)&&W(event,8)==0x88&&toolbar_supported(v)&&B(v,0x113e0)){
   seq_follow(W(event,12)!=0);NFN(0x0815bde2,void(*)(void*,int))(v,(int)W(v,0x11408));NFN(0x0815c27c,void(*)(void*))(v);return 1;
  }
+ /* exp3m (8 Dec): the Euclid tab tapped again in the one-shot Euclid view = the Seq view (piano roll) of the clip
+    (workflow_ui.c nav_event 1083 = V_PIANO); the tab brings the Euclid view back */
+ if(code==0x1055&&seq_eu_mode(v)){extern int nav_event(void*);unsigned short e[8]={0x1083u,0,0,0,0,0,0,0};seq_eu_leave(v);nav_event(e);return 1;}
  if(code==0x1055)return seq_eu_tab(v);
  if(code==NEV(0x49)||code==NEV(0x4a)){seq_eu_leave(v);return 0;}
  if(code==NUI(0x102c)&&supported(v)){ /* P20: Clear with selected steps clears only those (plan) */
@@ -446,7 +449,7 @@ __attribute__((used,retain)) int seq_select_event(void *v,void *event){
  /* R6.10: with a step selected (held/inspected or picked in Select
     mode and kept after Select mode is off) the button reads Deselect and only
     clears that selection. Select ON still just switches the mode off. */
- if(!U->select_mode&&steps_selected(v)){W((void*)0x24048d80u,20)=0;for(u32 i=0;i<32;i++)W(v,0x11420+i*4)=0;for(u32 i=0;i<8;i++)U->selected[i]=0;refresh(v);return 1;}
+ /* exp3t (9 Dec): the button no longer deselects (Deselect is in the burger); it only switches Select mode */
  U->select_mode^=1;
  if(U->select_mode){W((void*)0x24048d80u,20)=0;for(u32 i=0;i<32;i++)W(v,0x11420+i*4)=0;}
  /* FA native menu descriptor #1, beside Undo. Native renderer owns the hitbox. */
@@ -505,7 +508,6 @@ void seq_location(void *v,void *out){
   NFN(0x0817e85e,void(*)(void*,const char*))((void*)0x30034f84u,title);
  }
 }
-static const char deselect_label[]="Deselect";
 __attribute__((noinline,section(".steptext"))) int steps_selected(void *v){
  if(W((void*)0x24048d80u,20))return 1;for(u32 i=0;i<32;i++)if(W(v,0x11420+i*4))return 1;
  for(u32 i=0;i<8;i++)if(U->selected[i])return 1;return 0;
@@ -518,7 +520,7 @@ static int drum_seq_layout(void *out){
 #if BENTO_FW>=168
  {extern int ext_drum(u32,u32,u32);const char *d=(const char*)ext_drum(12,0,0);if(d){int c=nav_footer(out,1,nav_view(),0x27,0,d);u8 *r=(u8*)out+NOFF_HDR(0x74)+5*48;if(B(r,0x22)!=1){B(r,0x22)=1;c=1;}return c;}} /* exp29: Drummer memory Store / Back; exp31: drawn as a plain unlit button (the tab look without its lines), not as the boxed action that read as lit */
 #endif
- return nav_footer(out,1,nav_view(),0x27,U->select_mode!=0,U->select_mode?select_on:any?deselect_label:select_label);
+ (void)any;return nav_footer(out,1,nav_view(),0x27,U->select_mode!=0,U->select_mode?select_on:select_label);   /* exp3t: never "Deselect" */
 }
 /* W14 HW3: a native light request for Step/Sequence that contradicts the drum view's tab state. */
 __attribute__((section(".pad2"))) int drum_tab_mismatch(u32 id){if(B(MODEL,0x12c)!=0x27||U->magic!=MAGIC||!U->view||(id!=0x49&&id!=0x4a)||seq_eu_mode((void*)U->view))return 0;
@@ -561,15 +563,28 @@ __attribute__((used,retain)) int seq_toolbar(void *model,void *out,int native_ch
 
 int melodic_lock_registry(int limited){
  if(!registry(0))return 0;
+ #if BENTO_FW>=171
+ static const char *const choices[]={"Remove lock","Level","Pan","Filter","Resonance","Filter 2","Resonance 2","Env 1 Decay","Env 1 Release","Delay Send","Reverb Send","Ladder Cutoff","Ladder Env","Ladder Decay"};   /* exp3n: + the Ladder */
+#define LIM_N 14
+#else
  static const char *const choices[]={"Remove lock","Level","Pan","Filter","Resonance","Filter 2","Resonance 2","Env 1 Decay","Env 1 Release","Delay Send","Reverb Send"};
+#define LIM_N 11
+#endif
  if(limited){
   static const u32 keys[]={0xb4u,0xb5u};static const u8 types[]={12,10};
   static const char *const titles[]={"Filter 2","Resonance 2"};
   u32 r=W((void*)0x30031484u,0);
   for(u32 i=0;i<2;i++){void *d=(void*)(r+keys[i]*32);if(H(d,0)&&W(d,4)!=(u32)titles[i])return 0;}
   for(u32 i=0;i<2;i++){void *d=(void*)(r+keys[i]*32);for(u32 j=0;j<8;j++)W(d,j*4)=0;H(d,0)=keys[i];B(d,2)=types[i];W(d,4)=(u32)titles[i];W(d,16)=0;W(d,20)=1000;}
-  for(u32 i=0;i<2;i++){void *d=(void*)(r+picker(i)*32);W(d,8)=(u32)choices;W(d,12)=11;}
+  for(u32 i=0;i<2;i++){void *d=(void*)(r+picker(i)*32);W(d,8)=(u32)choices;W(d,12)=LIM_N;}
  }
+#if BENTO_FW>=171
+ else{static const char *const all[]={"Remove lock","Level","Pitch","Pan","Filter","Resonance","Attack","Env 1 Decay","Sustain","Env 1 Release","Delay Send","Reverb Send","Ladder Cutoff","Ladder Env","Ladder Decay"};
+  u32 r=W((void*)0x30031484u,0);for(u32 i=0;i<2;i++){void *d=(void*)(r+picker(i)*32);W(d,8)=(u32)all;W(d,12)=15;}}   /* exp3n: Multisample: + the Ladder */
+#endif
+#if BENTO_FW>=171
+ {extern int ld_registry(u32);ld_registry(W((void*)0x30031484u,0));}   /* exp3n: the Ladder keys' ranges (Hz, +-100, ms) for a Ladder lock's value cell, also before Track FX was ever shown */
+#endif
  return 1;
 }
 u32 melodic_lock_pack(u32 previous,u32 a,u32 b){u32 p=pack_locks(a,b);return p==0xffffffffu?p:conditional(p,lc_meta(previous));}

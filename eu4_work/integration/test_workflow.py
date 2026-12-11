@@ -208,7 +208,7 @@ class Tests(unittest.TestCase):
             self.assertGreaterEqual(rect[1], 50)   # above the footer (top 430)
             self.assertLessEqual(rect[1] + rect[3], 480)
         self.assertEqual(len(set(r[1] for r in rects)), 3)
-        # Run 21 (final layout): Chord row top 5, Arp row top 77 (70 px each, bottom-up y 405 / 333), the
+        # Run 21 (owner's final layout): Chord row top 5, Arp row top 77 (70 px each, bottom-up y 405 / 333), the
         # key / piano / track strip area 147..428 (bottom-up 51, 282 px) under them, above the footer.
         self.assertEqual([r[1] for r in rects], [52, 405, 333])  # exp17: Play row + piano 149..428
         self.assertEqual([r[3] for r in rects], [279, 70, 70])  # exp17

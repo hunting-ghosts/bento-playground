@@ -2,6 +2,7 @@
  * page overlays (tools/ext/port/trackfx.c, drumsyn.c, compiled against the 1.6.8 build's translated copy of this file)
  * use the same layout. GPL-3.0-or-later. */
 #pragma once
+#include "fx_shared.h" /* Playground 1.1: TF_LADDER decides the PG layout - the image and the extension must agree */
 #ifndef LABEL_BYTES
 #define LABEL_BYTES 0x80u
 #endif
@@ -62,5 +63,11 @@ typedef struct {
 #if BENTO_FW>=168
  u32 eq_key,eq_ok;short eq_y[554],eq_mark[3]; /* run 20: the EQ response as last computed (recomputed only when v1..v7 change) */
  u32 pool_view,settings_pool; /* run 20: the native Tracks view (its sample pool count, shown on Settings) and the count as painted */
+#endif
+#ifdef TF_LADDER
+ u32 ld_key,ld_ok;short ld_y[554]; /* Playground 1.1: the Ladder's own response (tenths of a dB) as last computed */
+#endif
+#if BENTO_FW>=168
+ int fx_type_acc; /* exp3n: encoder 1 on the Mod FX view, turned units not yet a type step (fxv_ui.c, Chorus first) */
 #endif
 } PG;

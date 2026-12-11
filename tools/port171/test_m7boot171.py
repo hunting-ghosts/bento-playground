@@ -26,4 +26,21 @@ class M7Boot(unittest.TestCase):
   o=run(45_000_000,DMA='3',M7CORE=str(OUT/'m7core.bin'),M7CORE_AT='12000000')
   s.assertIn("M7ST ['0x5453374d', '0x2'",o,o[-800:]);s.assertNotIn('err Invalid',o,o[-800:])
   s.assertGreater(int(re.search(r'dma halves (\d+)',o)[1]),1000,o[-800:])
+ def test_boot_with_m7core_ladder_on(s):
+  """Playground 1.1: the same start with the Track FX and Ladder mails posted (Ladder ON on all 8 tracks)."""
+  o=run(45_000_000,DMA='3',M7CORE=str(OUT/'m7core.bin'),M7CORE_AT='12000000',LADDER='1')
+  s.assertIn('ladder mail posted',o);s.assertIn("M7ST ['0x5453374d', '0x2'",o,o[-800:]);s.assertNotIn('err Invalid',o,o[-800:])
+  s.assertGreater(int(re.search(r'dma halves (\d+)',o)[1]),1000,o[-800:])
+class AudioSafe(unittest.TestCase):
+ """cpu2 (9 Dec 2026): Audio Buffer Safe +2.7 ms. Normal: stock TX buffers/length; Safe (request word 'PGAS' in
+ SRAM4 3800FFF0): TX rings 24050000 / 24053000 of 0xC00 words, the loop descriptor follows, the M7 module loads and the
+ loop keeps rendering."""
+ def test_normal_tx_stock(s):
+  o=run(30_000_000,DMA='3');s.assertIn('TX 3003c000 3003e000 desc 3003c000 3003e000 txlen 00000800',o,o[-800:])
+ def test_safe_with_m7core(s):
+  o=run(45_000_000,DMA='3',SAFE='1',M7CORE=str(OUT/'m7core.bin'),M7CORE_AT='12000000')
+  s.assertIn('TX 24050000 24053000 desc 24050000 24053000 txlen 00000c00',o,o[-800:])
+  s.assertIn("M7ST ['0x5453374d', '0x2'",o,o[-800:]);s.assertNotIn('err Invalid',o,o[-800:])
+  s.assertGreater(int(re.search(r'dma halves (\d+)',o)[1]),1000,o[-800:])
+
 if __name__=='__main__':unittest.main()

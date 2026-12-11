@@ -18,9 +18,18 @@ static MelUI *state(int create){void **slot=melodic_lock_state_slot();if(!slot)r
  u32 n=(sizeof(MelUI)+31)&~31u,p=ui_alloc(n,n+32);if(!p)return 0;zero((void*)p,n);*slot=(void*)p;return *slot;}
 static u32 type(u32 owner){return ui_type(&owner);}
 static int limited(MelUI *s){return s->track_type!=15;}
+#if BENTO_FW>=171
+/* exp3n: the Ladder's Cutoff / Env / Decay (kinds 32..34) on every pitched track, last in both lists */
+static int allowed(MelUI *s,u32 k){return k&&((k<=11&&(!limited(s)||k==1||k==3||k==4||k==5||k==7||k>=9))||(limited(s)&&(k==30||k==31))||(k>=32&&k<=34));}
+static u32 to_kind(MelUI *s,u32 pick){static const u8 ks[14]={0,1,3,4,5,30,31,7,9,10,11,32,33,34};return limited(s)?ks[pick<14?pick:0]:pick<12?pick:pick<15?pick+20u:0;}
+static u32 to_pick(MelUI *s,u32 k){if(!limited(s))return k>=32?k-20u:k;for(u32 i=0;i<14;i++)if(to_kind(s,i)==k)return i;return 0;}
+static u32 ld_kind(u32 key){return key==0x20du?32u:key==0x210u?33u:key==0x211u?34u:0u;}   /* the Track FX page's Ladder encoders (tap-to-map) */
+#else
 static int allowed(MelUI *s,u32 k){return k&&((k<=11&&(!limited(s)||k==1||k==3||k==4||k==5||k==7||k>=9))||(limited(s)&&(k==30||k==31)));}
 static u32 to_kind(MelUI *s,u32 pick){static const u8 ks[11]={0,1,3,4,5,30,31,7,9,10,11};return limited(s)?ks[pick<11?pick:0]:pick<12?pick:0;}
 static u32 to_pick(MelUI *s,u32 k){if(!limited(s))return k;for(u32 i=0;i<11;i++)if(to_kind(s,i)==k)return i;return 0;}
+#define ld_kind(key) 0u
+#endif
 /* R6.7b: seq=1 also accepts the Seq view (native Sequence tab 1) of pitched tracks, for transpose. */
 static int ctx(MelUI *s,void *v,int seq){
  u32 owner=W(v,0x11cd08),current=0,t=type(owner),tab=B(v,0x125dac);
@@ -49,7 +58,7 @@ static void edit(MelUI *s,void *v,u32 which,u32 word){
  W(MODEL,NOFF_MODEL_CHANGED)=1;u32 ev[5]={EV171(0xc7),s->seq,0,0,0};NFN(0x08173272,void(*)(void*,void*))((u8*)MODEL+0x160,ev);
 }
 static const char *const titles[12]={"Target","Level","Pitch","Pan","Filter","Resonance","Attack","Env 1 Decay","Sustain","Env 1 Release","Delay Send","Reverb Send"};
-static const char *target_title(u32 k){return k==30?"Filter 2":k==31?"Resonance 2":k<=11?titles[k]:titles[0];}
+static const char *target_title(u32 k){return k==30?"Filter 2":k==31?"Resonance 2":k==32?"Ladder Cut":k==33?"Ladder Env":k==34?"Ladder Dec":k<=11?titles[k]:titles[0];}
 static __attribute__((noinline,section(".pad"))) void parameter(MelUI *s,void *v,u32 i,u32 key,int value){
  H(v,0x11bcc0+2*i)=key;W(v,0x11bcd0+4*i)=(u32)value;W(v,0x11bca0+4*i)=s->seq;
  void *bar=(u8*)v+0x55f0,*slot=(u8*)bar+0x38+i*0x468;
@@ -149,7 +158,7 @@ void melodic_locks_proj(void *model,u32 down){
 extern void *piano_current_view(void);
 static int touch_slot(MelUI *s,void *slot){
  {extern int seq_merged_length_slot(void*,void*);void *pv=piano_current_view();if(seq_merged_length_slot(pv,slot))return 4;} /* exp30: merged Seq view Length; exp37: also a drum clip's (no melodic state, pv 0: the extension takes the page's view) */
- if(!s||!s->view||!context(s,(void*)s->view))return -1;void *v=(void*)s->view;
+ if(!s||!s->view||!ctx(s,(void*)s->view,1))return -1;void *v=(void*)s->view;   /* exp3u: also the merged Seq view's note row (tab 1) - tap-to-map from there */
  if(B(v,0x30)||B(v,0x55f0+0x30))return -1;
  if(s->track_type!=14&&!B(slot,0x30)){u32 e[6];u32 k=H(slot,0x9c); /* exp30: Prob and Ratchet switch on a tap (a note selected) */
   if(slot==(u8*)v+0x55f0+0x38+2*0x468&&H(v,0x11bcc0)!=H(v,0x11bcc0+4)&&H(v,0x11bcc0+10)==(((s->hs>>2)&1u)?RT_KEY_SHAPE:RT_KEY_COUNT)&&first(s,v,e))return 2;
@@ -197,7 +206,7 @@ void melodic_register_tracks(void){
 /* exp16: the armed melodic lock takes the tapped parameter (step_lock_ui.c locks_map_tap). */
 int melodic_locks_map(u32 j,u32 key){
  extern u32 locks_arm(int);extern u32 locks_direct_kind(u32,u32);MelUI *s=state(0);if(!s||j>1){locks_arm(0);return 0;}
- u32 k=locks_direct_kind(key,0);if(!k)k=key==0xb4?30u:key==0xb5?31u:0u;
+ u32 k=locks_direct_kind(key,0);if(!k)k=key==0xb4?30u:key==0xb5?31u:ld_kind(key);
  if(!k||!allowed(s,k)){NFN(0x08104c00,void(*)(const char*))("Lock: not lockable");return 1;}
  if(k==s->kind[1-j]){NFN(0x08104c00,void(*)(const char*))("Lock: target already used");return 1;}
  {extern void locks_mapped(u32,u32);locks_mapped(k,1);} /* exp25 item 2c: footer */
@@ -205,7 +214,7 @@ int melodic_locks_map(u32 j,u32 key){
  return 1;
 }
 
-int melodic_locks_lockable(u32 key){extern u32 locks_direct_kind(u32,u32);MelUI *s=state(0);if(!s)return 0;u32 k=locks_direct_kind(key,0);if(!k)k=key==0xb4?30u:key==0xb5?31u:0u;return k&&allowed(s,k);} /* exp24 item 11 */
+int melodic_locks_lockable(u32 key){extern u32 locks_direct_kind(u32,u32);MelUI *s=state(0);if(!s)return 0;u32 k=locks_direct_kind(key,0);if(!k)k=key==0xb4?30u:key==0xb5?31u:ld_kind(key);return k&&allowed(s,k);} /* exp24 item 11 */
 void melodic_locks_cancel(void){MelUI *s=state(0);if(s)s->shift&=~3u;} /* exp23: leaving for another main page while armed */
 const char *melodic_lock_title(u32 k){return target_title(k);} /* exp25 item 2c: footer "Step 5: Env 1 Decay" */
 /* exp26 item 1: the track (1..8) whose melodic locks the mapping sets (kinds are per track), 0 = not known. */
@@ -216,8 +225,8 @@ u32 melodic_locks_track(void){MelUI *s=state(0);if(!s||!s->owner)return 0;for(u3
    view as the 0xCF record the page posts for the other encoders. */
 int melodic_note_turn(u32 index,int delta){
  if(!delta||B(MODEL,0x12c)!=0x17||index>7)return 0;void *v=piano_current_view();if(!v||B(v,0x55f0+0x30))return 0;
- if(index==0&&B(v,0x125dac)==1&&seq_merged(v)){extern int seq_merged_event_turn(void*,int);seq_merged_event_turn(v,delta);return 1;} /* exp30: Lane Off Event = the next / previous note; exp33: one per native list unit (seqview.c) */
- if(index==0){MelUI *s=state(0);if(!s||(void*)s->view!=v||s->track_type==14||B(v,0x125dac)||B(v,0x125dae)||s->seq!=W(v,0x11cd00))return 0;
+ if(index==0&&B(v,0x125dac)==1&&seq_merged(v)){extern int seq_merged_event_turn(void*,int);if(seq_merged_event_turn(v,delta))return 1;} /* exp30: Lane Off Event = the next / previous note; exp33: one per native list unit (seqview.c); exp3p: 0 = the note row shows (Note: the slot below) */
+ else if(index==0){MelUI *s=state(0);if(!s||(void*)s->view!=v||s->track_type==14||B(v,0x125dac)||B(v,0x125dae)||s->seq!=W(v,0x11cd00))return 0;
   u32 k=H(v,0x11bcc0+10);if(k!=RT_KEY_COUNT&&k!=RT_KEY_SHAPE)return 0;}
  else if(!((index==4||index==5)&&B(v,0x125dac)==2&&seq_merged(v)))return 0; /* exp30: Length / Quant under the native Auto tab's Targets area */
  void *sl=(u8*)v+0x55f0+0x38+index*0x468;u32 before=W(sl,0xa0);NFN(0x08171e44,void(*)(void*,int))(sl,delta);u32 after=W(sl,0xa0);

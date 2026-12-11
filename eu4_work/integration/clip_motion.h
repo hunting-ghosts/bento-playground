@@ -11,7 +11,7 @@ typedef struct {
  u32 latch_pos;int latch; /* exp12: the lane value the audio engine took at the start of this step (before our write) */
 } ClipMotionTarget;
 typedef struct {u32 handle,key,code;int base;} ClipMotionRestore;
-/* exp11/exp12 (17 Nov:exp11 still "much less"):
+/* exp11/exp12 (17 Nov: "I don't hear the value change while Motion is on"; exp11 still "much less"):
  * while a take runs the turn also moves the base live, in every pass. The lane value the engine already took
  * for the current step is subtracted from that live base, so what sounds is the knob, not knob + automation.
  * A take ends 300 ms after the last turn (and at another parameter, Motion off): the bases go back (queued,
@@ -33,7 +33,7 @@ static int cm_property(u32 h,u32 k,u32 *out){
 __attribute__((noinline,section(".pad"))) static int cm_selected(u32 *owner,u32 *sequence,u32 *row,u32 *track,u32 *steps){
  *owner=*sequence=0;
  if(!NFN(0x08133cfc,int(*)(void*,u32*))(MODEL,owner)||
-    !NFN(0x08133614,int(*)(void*,void*,u32,u32*))(MODEL,(void*)0x30030164u,0x131,track)||
+    ((*track=NFN(0x0812dc74,u32(*)(void*,u32))((u8*)MODEL+4,0x131)),0)|| /* exp3n: the model's selected track (the 1.6.8 project object is not it on 1.7.1) */
     *track>=8||!cm_property(*owner,0x133,row)||*row>=16)return 0;
  for(u32 i=0;i<512;i++){
   u32 h=0,r=16;

@@ -39,6 +39,41 @@ typedef unsigned int u32;typedef unsigned char u8;typedef unsigned short u16;typ
 #define M7C_KEYS 0x2404a100u         /* M7 -> M4, 256 B */
 #define M7C_PADS 0x2404a200u         /* M4 -> M7, 256 B */
 #define M7C_MUTES 0x2404a300u        /* M4 -> M7, 256 B */
+/* exp3o (performance): per-module M7 time (mods/mprof.c). Each wrapped module entry adds its DWT cycles to its slot;
+   arp_block (once per audio block) closes the block. About once a second (375 blocks) the M7 publishes per slot the sum
+   of the window and the heaviest single block, cleaned to memory: M7C_MPROF {magic "MPR1", serial, blocks, sum[MP_N],
+   peak[MP_N]} (M7 writes, the M4 ext reads: tools/ext/port/mprof.c). 2404A600..2404A700 was unused. */
+#define M7C_MPROF 0x2404a600u
+#define M7C_MPROF_MAGIC 0x3152504du
+enum {MP_TF,MP_LADDER,MP_DRUMS,MP_MELLOCK,MP_MELSEND,MP_ARP,MP_LIVE,MP_RATCHET,MP_DRN,MP_N};   /* cpu4: MP_DRN = native postprocessing of our drum voices */
+static inline u32 mp_now(void){return *(volatile u32*)0xe0001004u;}
+#ifdef __cplusplus
+extern "C" {
+#endif
+void mp_add(u32 id,u32 cycles) __attribute__((weak));
+void mp_block(void) __attribute__((weak));
+#ifdef __cplusplus
+}
+#endif
+#define MP_WRAP(id,call) do{u32 mp_t0_=mp_now();call;if(mp_add)mp_add((id),mp_now()-mp_t0_);}while(0)
+/* M7 bus-fault guard (port/171-m7bus, docs/port-1.7.1/STATUS.md "M7-Busfehler"): resident HardFault pre-hook. Two blocks
+   of 32 words in our RAM (not cleared at reset, no stock literal): BF = this boot (M7 writes + cleans the lines, M4 reads),
+   BF_PREV = the BF block of the previous boot (m7c_boot copies it there; the M4 logs it once and sets magic "M7Bf").
+   Word 1 = check (rotate-xor of words 2..31 from 0x5A5AA5A5). Layout: enum M7C_BF_* below. */
+#define M7C_BF 0x2404a900u
+#define M7C_BF_PREV 0x2404a980u
+#define M7C_BF_MAGIC 0x4642374du     /* "M7BF" */
+#define M7C_BF_LOGGED 0x6642374du    /* "M7Bf" (M4: PREV logged) */
+#define M7C_BF_STREAK_MAX 16u        /* consecutive faults at the same pc/address (< 1 ms apart) before giving up */
+#define M7C_BF_EVENTS_MAX 4096u      /* resumes per boot before giving up */
+enum {M7C_BF_MAGICW,M7C_BF_CHECK,M7C_BF_EVENTS,M7C_BF_RESUMED,M7C_BF_STATE /* streak | max streak<<8 | gave up<<16 */,
+      M7C_BF_MPUBOOT /* MPU region hash at boot */,M7C_BF_F_CFSR,M7C_BF_F_FAR,M7C_BF_F_PC,M7C_BF_F_CYC /* first event */,
+      M7C_BF_CFSR,M7C_BF_HFSR,M7C_BF_FAR /* BFAR if BFARVALID, else MMFAR if MMARVALID, else 0 */,M7C_BF_ABFSR,
+      M7C_BF_PC,M7C_BF_LR,M7C_BF_XPSR,M7C_BF_EXCRET,M7C_BF_CYC /* DWT CYCCNT */,M7C_BF_MPUCTRL,M7C_BF_MPUNOW,
+      M7C_BF_RGN /* MPU region of FAR (or of pc for IBUSERR): number | 0x100 found */,M7C_BF_RASR /* its RASR */,
+      M7C_BF_BCR1,M7C_BF_SDCR1,M7C_BF_SDTR1,M7C_BF_SDSR,M7C_BF_SDRTR /* FMC; all ~0 if RCC FMCEN = 0 */,
+      M7C_BF_AHB3ENR,M7C_BF_D1CCIPR,M7C_BF_SDSTA,M7C_BF_SDIDMA /* SDMMC1 STA / IDMABASE0, ~0 if SDMMC1EN = 0 */,
+      M7C_BF_WORDS};
 #define NFN(a,t) ((t)({extern char NAT_##a[];(void*)NAT_##a;}))
 typedef struct {u32 magic,format,size,sum,fw_len,fw_crc,load,bss,count;void *init;u32 itcm_off,itcm_size,crc;void *hooks[];} M7CoreHeader;
 #define M7C_HDR_WORDS 13u
@@ -90,8 +125,10 @@ enum {M7C_HOOK_SYNTH_FILTER=0, /* void process(void *filter, void *buffer): synt
       M7C_HOOK_P15_PREPARE=42, /* bl 080a66ec: P15 track gain snapshot (1.6.1 080A050C bl 0805BC40 -> 0805D800 30/30) */
       M7C_HOOK_P15_DUCK=43, /* bl 080a6706: P15 duck snapshot (1.6.1 080A0526 bl 080635E0 -> 08065880 30/30) */
       M7C_HOOK_P15_MIX=44, /* bl 080a6712: P15 per-note send bus mix (1.6.1 080A0532) */
-      M7C_HOOK_ANALOG_ENTER=45, /* vt 080b54a0: A1 Wavetable voice render (1.6.1 vtable 080AC798 slot 18 -> 080B5458 s */
-      M7C_HOOK_ANALOG_OSC=46, /* vt 080b50a4: A1 WT oscillator (1.6.1 vtable 080AC3E4 slot 0 -> 080B50A4, 8 slots ma */
+      /* exp3n: 45/46 ANALOG_ENTER / ANALOG_OSC removed (no Analog mode on 1.7.1) */
+      M7C_HOOK_WT_ENTER=45, /* vt 080b54a0: exp3p Wavetable voice render (080A0340): voice + Off mask (kick.cpp wt_enter) */
+      M7C_HOOK_WT_GAIN_OSC=46, /* bl 08084a4a: exp3p WT oscillator level -> gain (bl 08050180), r4 = oscillator */
+      M7C_HOOK_WT_GAIN_SUB=47, /* bl 080a63cc: exp3p sub oscillator level -> gain (bl 08050180), r4 = sub */
       M7C_HOOKS};
 #define M7C_SAMPLER_ROOT (*(volatile u32*)(M7C_CTX+0))
 #define M7C_HEADER(init,...) __attribute__((section(".m7_header"),used)) const struct {u32 w[M7C_HDR_WORDS];void *hooks[M7C_HOOKS];} m7_header= \

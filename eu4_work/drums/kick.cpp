@@ -7,7 +7,9 @@
 #include "clap.h"
 #include "snare909.h"
 #include "drum_transition.h"
+#ifndef BENTO_NO_ANALOG
 #include "analog.h"
+#endif
 #ifdef BENTO_SYNCUSSION
 #include "syncussion.h"
 #ifdef BENTO_SYNCUSSION
@@ -26,6 +28,9 @@ struct Armed {u32 root,handle,ticket;};
 struct State {u32 magic,random,starts,blocks;Slot slots[16];u32 serial;Armed armed[128];u32 ui_serial;u32 a_voice,a_now,a_root,a_serial,a_mode,a_glide,a_last_root,a_last_note;u32 a_pub[2];};
 #define K ((State*)0x24042000u)
 #define MAGIC 0x474b5342u
+#ifdef M7C_MPROF
+static u8 kick_quiet[16];   /* cpu4: consecutive blocks below -80 dB per slot (m7core bss) */
+#endif
 /* K14 uses ONLY gaps in K7's already-reserved RAM. S ends at 45810;
  * A ends at 47420. Native send/lock layouts and capacities are unchanged. */
 static_assert(sizeof(daisysp::SyntheticSnareDrum)==288,"Snare state size changed");
@@ -58,7 +63,7 @@ static __attribute__((noinline)) float wide_pitch(Slot *s,float ratio){
  return ratio>0 && ratio<=64.f && drum_sync(model(s))?ratio:1.f;
 }
 static const u8 snare_defaults[7]={10,45,50,65,70,0,0};
-/* P10.
+/* P10 ("punch for the kick, weight for the snare").
  * Kick: knob 7 is Punch (was Dirt; the engine's own dirt is off on the Kick):
  * a fast extra pitch dive (6 ms) on top of Sweep, then warm saturation.
  * Snare: the 909 model (snare909.h); knob 3 is Tone (was FM).
@@ -359,6 +364,9 @@ extern "C" __attribute__((used)) void kick_voice(void *voice,void *root){
  /* Monophonic per sound. Only touch old voice if still in this native root. */
  if(s->root==(u32)root && s->voice!=(u32)voice && W(root,0x60)<=16)
   for(u32 i=0;i<W(root,0x60);i++)if(W(root,0x20+i*4)==s->voice && s->voice)B((void*)s->voice,0)=0;
+#ifdef M7C_MPROF
+ kick_quiet[s-K->slots]=0;
+#endif
  memset((void*)s,0,sizeof(Slot));s->root=(u32)root;s->handle=W(root,12);s->descriptor=(u32)d;s->provider=W(d,0);s->file=W(d,4);s->voice=(u32)voice;s->left=drum_sync(engine)?480000u:KICK_FRAMES+engine-1;s->last=now();MODELS[s-K->slots]=engine;
  // Accepted-note payload is snapshotted per voice; no pad/background mutation.
  u32 packed=W((void*)0x24046000u,0)==0x374c5042u && W((void*)0x24046000u,8)==(u32)root?W((void*)0x24046000u,12):0;
@@ -436,6 +444,10 @@ static __attribute__((noinline)) void render_tail(Slot *s,const Extra &ex,u32 en
  }
  kt->random=K->random;K->random=saved;
 }
+/* cpu4 (10 Dec: drums may get cheaper, but an end must never click): a voice's last KICK_FADE samples (10 ms) fade
+   with a raised-cosine-like smoothstep (was a 256-sample linear ramp); used for the natural end and for the early end below. */
+#define KICK_FADE 480u
+static inline float kick_fade(u32 l){float u=(float)l*(1.f/KICK_FADE);return u*u*(3.f-2.f*u);}
 /* P10 Kick Punch, out of the plain engines' hot loop. */
 static __attribute__((noinline)) u32 render_weight(Slot *s,const Extra &ex,u32 n,float *samples,float velocity,u32 block_peak){
  float g=1.f+3.f*ex.punch;
@@ -443,7 +455,7 @@ static __attribute__((noinline)) u32 render_weight(Slot *s,const Extra &ex,u32 n
  s->kick.SetFmEnvelopeAmountRaw(ex.sweep);s->kick.ProcessBlock(samples,live,K->random,punch_env(s),ex.punch*2.f);
  for(u32 i=0;i<n;i++){
   float x=0;
-  if(i<live){x=warm(samples[i],g)*eg;if(!(x==x))x=0;x=__builtin_fminf(__builtin_fmaxf(x,-1.f),1.f);u32 l=left-i;if(l<256)x*=l*(1.f/256);}
+  if(i<live){x=warm(samples[i],g)*eg;if(!(x==x))x=0;x=__builtin_fminf(__builtin_fmaxf(x,-1.f),1.f);u32 l=left-i;if(l<KICK_FADE)x*=kick_fade(l);}
   samples[i]=x*velocity;union {float f;u32 u;} peak={x};peak.u&=0x7fffffffu;if(peak.u>block_peak)block_peak=peak.u;
  }
  s->left=left-live;
@@ -497,7 +509,7 @@ extern "C" __attribute__((used)) int kick_render(void *root,void *voice,void *te
  const float g=engine_gain(engine);
  for(u32 i=0;i<n;i++){
   float x=0;
-  if(i<live){x=samples[i]*g;if(!(x==x))x=0;x=__builtin_fminf(__builtin_fmaxf(x,-1.f),1.f);u32 l=left-i;if(l<256)x*=l*(1.f/256);}
+  if(i<live){x=samples[i]*g;if(!(x==x))x=0;x=__builtin_fminf(__builtin_fmaxf(x,-1.f),1.f);u32 l=left-i;if(l<KICK_FADE)x*=kick_fade(l);}
   samples[i]=x*velocity;union {float f;u32 u;} peak={x};peak.u&=0x7fffffffu;if(peak.u>block_peak)block_peak=peak.u;
  }
  s->left=left-live;
@@ -526,7 +538,14 @@ extern "C" __attribute__((used)) int kick_render(void *root,void *voice,void *te
  /* perf1 (17 Nov): a synth voice ends once it is inaudible instead of after its fixed 3 s / 8 s: after the
     first 20 ms, a whole block whose synth output (before velocity) stays below 1e-5 (-100 dB) switches it off.
     Velocity 0 never ends a voice (its level can still be raised). Metal keeps its own end. */
+ /* cpu4 (10 Dec, hardware: the drum synths are the largest M7 load): below -80 dB (1e-4, was -100 dB and an immediate
+    end) the voice starts its 10 ms smoothstep fade instead of rendering its inaudible tail for seconds. */
+ #ifdef M7C_MPROF   /* m7core build (has bss): quiet must hold for 24 blocks (64 ms, two periods of a 30 Hz kick - one block can sit on a zero crossing) */
+ if(!drum_sync(engine)&&s->left>KICK_FADE&&duration(s)-s->left>960u){float m=0;for(u32 i=0;i<n;i++){float a=fabsf(samples[i]);if(a>m)m=a;}u8 *q=&kick_quiet[s-K->slots];
+  if(m>=1e-4f*velocity)*q=0;else if(++*q>=24u)s->left=KICK_FADE;} /* velocity 0: threshold 0, never true */
+ #else
  if(!drum_sync(engine)&&s->left&&duration(s)-s->left>960u){float m=0;for(u32 i=0;i<n;i++){float a=fabsf(samples[i]);if(a>m)m=a;}if(!(m>=1e-5f*velocity))s->left=0;} /* velocity 0: threshold 0, never true */
+ #endif
  D[24]=block_peak;
  u32 elapsed=duration(s)-s->left;
  // Keep the native carrier cursor alive while the longer synthesized hat rings.
@@ -542,7 +561,11 @@ extern "C" __attribute__((used)) int kick_render(void *root,void *voice,void *te
   *(float*)((u8*)voice+0xa4)=t->pan_right;
   t->pending=0;
  }
- FN(0x08092d00,void(*)(void*,void*,void*,void*))(root,voice,temp,output);
+ /* cpu4: the native per-voice postprocessor (level / pan / envelopes / filter / mix) is timed apart (mprof dn=) */
+#ifndef KICK_NATIVE_POST
+#define KICK_NATIVE_POST(call) call
+#endif
+ KICK_NATIVE_POST(FN(0x08092d00,void(*)(void*,void*,void*,void*))(root,voice,temp,output));
  t->gain=*(float*)((u8*)voice+0xcc);
  t->pan_left=*(float*)((u8*)voice+0x94);
  t->pan_right=*(float*)((u8*)voice+0xa4);
@@ -550,6 +573,7 @@ extern "C" __attribute__((used)) int kick_render(void *root,void *voice,void *te
  if(!s->left)B(voice,0)=0;s->last=now();K->blocks++;D[19]++;D[17]=0;publish();return 1;
 }
 
+#ifndef BENTO_NO_ANALOG /* exp3n (8 Dec): the Analog mode is gone from the 1.7.1 Playground (m7core drums.cpp defines it); Wavetable stays 1010's */
 /* A1 "Analog" Wavetable tracks. The UI marks a Wavetable instrument as analog
  * with a KickKnob entry (engine 13) keyed by the instrument's handle; values[0]
  * is Sync (0 off). Two vtable hooks: the Wavetable root's per-voice render
@@ -656,3 +680,38 @@ extern "C" __attribute__((used)) int kick_analog_osc(void *osc,void *scratch,voi
  FN(0x080526c0,void(*)(void*,void*))(out,scratch);
  return 1;
 }
+#else /* BENTO_NO_ANALOG */
+/* exp3p (8 Dec): WT1 / WT2 / Sub On-Off on 1.7.1 Wavetable tracks. The UI keeps the Off mask in a KickKnob entry
+ * (engine 13, the former Analog marker) keyed by the instrument's handle: values[0] bit 0 WT1, bit 1 WT2, bit 2 Sub,
+ * values[1] = 0x57 (kick_ui.c wt_set); no entry = all On. Hooks (m7core sites171): the Wavetable voice render (vtable
+ * 080B54A0 slot 0, stock 080A0340, the former analog_enter site) notes the voice and its track's mask; the two level
+ * conversions (bl 08050180 at 08084A4A in the WT oscillator render 08084980, r4 = oscillator; at 080A63CC in the sub
+ * render 080A63A0, r4 = sub) return gain 0 for an Off oscillator. Stock then does what it does at Level 0 (WT: ramps the
+ * gain to 0 and stops rendering; sub: ramps to 0), and On gives the stored Level again (ramp from 0). */
+#define WT_SW_ENGINE 13u
+static u32 wt_mask(void *root){
+ invalidate(0x24043500u,0x24043520u);
+ if(KNOBS->magic!=KNOBS_MAGIC)return 0;
+ u32 serial=KNOBS->serial,handle=W(root,12);
+ if(serial && K->a_root==(u32)root && K->a_serial==serial)return K->a_mode;
+ if(!K->ui_serial || K->ui_serial!=serial){invalidate(0x24043520u,0x24043d20u);K->ui_serial=serial;}
+ u32 mask=0;
+ for(u32 i=0;i<128;i++){
+  KickKnob *e=&KNOBS->entries[i];u32 seq=e->sequence;
+  if(!seq || (seq&1) || e->handle!=handle || MOD_ENGINE(e->reserved)!=WT_SW_ENGINE)continue;
+  u32 off=e->values[0],mark=e->values[1];__asm__ volatile("dmb" ::: "memory");
+  if(seq!=e->sequence)continue;
+  if(mark==0x57u)mask=off&7u;break;
+ }
+ K->a_root=(u32)root;K->a_serial=serial;K->a_mode=mask;return mask;
+}
+extern "C" __attribute__((used)) void wt_enter(void *root,void *voice){
+ init();K->a_voice=(u32)voice;K->a_now=root && voice?wt_mask(root):0;
+}
+extern "C" __attribute__((used)) float wt_gain(void *osc,float gain){
+ u32 m=K->a_now;u8 *v=(u8*)K->a_voice;
+ if(!m || !v || K->magic!=MAGIC)return gain;
+ u32 bit=(u8*)osc==v+0x7a4?1u:(u8*)osc==v+0x994?2u:(u8*)osc==v+0x4c?4u:0u; /* voice layout: 1.7.1 080A0412/080A0426 */
+ return (m&bit)?0.f:gain;
+}
+#endif /* BENTO_NO_ANALOG */

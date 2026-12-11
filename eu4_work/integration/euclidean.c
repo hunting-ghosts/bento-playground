@@ -58,7 +58,7 @@ static int scratch(Euclid *e){
  if(allocated!=p||!heap_span(allocated,allocated+BYTES))return 0;
  e->scratch=allocated;return 1;
 }
-/* P19 (on P18: melodic Euclid silent while inserted chords play).
+/* P19 (video on P18: melodic Euclid silent while inserted chords play).
    Melodic rows are played by the native sequencer like any clip notes: the
    row's cycle (Length) repeats across the whole clip, so a 16-step row in a
    32-step clip writes two cycles. Drum rows keep their own M7 clock. */

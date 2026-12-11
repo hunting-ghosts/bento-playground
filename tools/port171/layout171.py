@@ -5,7 +5,7 @@
 Every region is checked against stock 1.7.1 (exact zero, a 16-byte guard inside each end, no word / BL / literal of the
 image pointing into it); the plugin-cut pieces come from deadproof171.py over the REAL cut image (not the older A'
 estimate in PLUGIN_CUT.md, which still counted the kept project-save path 0817F4D4). Hard rules encoded here:
-application <= 081E0000; 080E0000..080FFFFF only inside the maintainer-approved 080F8A00..080FFFFC; bootloader untouched.
+application <= 081E0000; 080E0000..080FFFFF only inside the approved 080F8A00..080FFFFC; bootloader untouched.
 
 Regions (1.7.1):
   append  stock end 081C59B4 -> 081E0000 (1.6.8: 081B6E34, i.e. 61 KB less than 1.6.8)

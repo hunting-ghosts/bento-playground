@@ -1,4 +1,4 @@
-/* exp48 (2/3 Dec 2026; design design note Bento_Song_Arrange_Design_2026-12-02.md, online demo song46.js): the Song
+/* exp48 (2/3 Dec 2026; design note Bento_Song_Arrange_Design_2026-12-02.md, online demo song46.js): the Song
  * page's Arrange view. Tracks are lanes, clips are blocks on a bar ruler; one arrangement per project.
  *   - SONG opens the Song page on Arrange; the footer tabs Arrange | Scenes (or SONG again) switch to the native page.
  *   - Encoders: 1 Bar (cursor) | 2 Clip (turn below the first clip = delete the block) | 3 Length | 4 Gain (stored, not
@@ -98,7 +98,7 @@ typedef struct {
  int acc[8];u32 hist[8][17];
  u32 view,bar,hidden,info_at,load_at,pads_key;   /* the Song view seen in the last paint; its bar */
  u32 tdown,tx,ty,t0,nx,ny,menu,menu_x,menu_y,menu_b,menu_just;   /* touch, the block menu */
- u32 last_t_lo,t_at,playing,pbar,done_bar,rec_bar,abar,mutes;
+ u32 last_t_lo,t_at,playing,pbar,done_bar,rec_bar,abar,mutes,drive;   /* exp3o: drive = the transport started with Arrange on screen */
  u8 tpl[6][48];u32 sel_key;
  Trk t[8];
 } Arr;
@@ -117,10 +117,12 @@ void arr_tick(void){
 }
 int arr_hw(u32 a,u32 *rec){
  u32 code=a&0xffffu,index=a>>16;
- if(!(index==4u&&(code==0xafu||code==0xb0u))&&!(A.shown&&PAGE==SONG_PAGE&&A.view))return 0;
+ if((code==0x10c0u||code==0x10c1u)&&PAGE!=SONG_PAGE)return 0;   /* exp3m: the native footer post of our tabs (workflow_ui.c nav_event) */
+ if(!(index==4u&&(code==0xafu||code==0xb0u))&&!(code==0x10c0u||code==0x10c1u)&&!(A.shown&&PAGE==SONG_PAGE&&A.view))return 0;
  return ovl_use(OVL_ARR)&&arr_hw_o(code,index,rec);
 }
 int arr_paint(void *bar,void *ctx){return A.shown&&PAGE==SONG_PAGE&&ovl_use(OVL_ARP)&&arr_paint_o(bar,ctx);}
+int arr_shown(void){return A.shown&&PAGE==SONG_PAGE;}   /* exp3o: nav2's footer line "Select/Clip" */
 int arr_lights(u8 *pads){return A.shown&&PAGE==SONG_PAGE&&A.view&&ovl_use(OVL_ARR)&&arr_lights_o(pads);}
 __attribute__((used)) Arr *arr_state(void){return &A;}   /* tests */
 /* persistence (file thread: resident). Per block two words, bit 30 set: a = start | len-1 << 8 | row << 14 | gain+24 << 18,
@@ -170,7 +172,7 @@ static void info(void){
   if(k->handle!=h){k->drum=0;k->user=k->cur=0;}k->handle=h;
   {u32 hh=h;name_of(&hh,k->name);}k->colour=(u8)(COLOUR(t)&15u);{u32 hh=h;k->drum=KIND(MODEL,&hh)==14u;}
   for(u32 p=0;p<16;p++)k->pad[p]=0;
-  for(u32 i=0;i<128;i++){u32 hh=h,c=0;if(!CHILD(MODEL,&hh,i,&c)||!c)break;u32 cc=c,ty=KIND(MODEL,&cc),row=99;cc=c;GETP(MODEL,&cc,0x73,&row);
+  for(u32 i=0;i<256;i++){u32 hh=h,c=0;if(!CHILD(MODEL,&hh,i,&c)||!c)break;u32 cc=c,ty=KIND(MODEL,&cc),row=99;cc=c;GETP(MODEL,&cc,0x73,&row);
    if(ty==1u||ty==2u){if(k->drum&&row<16&&!k->pad[row])k->pad[row]=c;continue;}   /* exp49b: the FIRST match, as slope.c pad_cell (exp49 on hardware: a mute silenced the whole kit) */
    if(ty!=0x18u||row>15||k->n>=16)continue;
    u32 steps=16,j=k->n++;cc=c;GETP(MODEL,&cc,0x62,&steps);k->rows[j]=(u8)row;k->bars[j]=(u8)((steps+15u)/16u?(steps+15u)/16u:1u);cc=c;name_of(&cc,k->names[j]);}
@@ -188,7 +190,9 @@ static int raw(u32 t,u32 bar,u32 row,u32 len,u16 mute){
  if(A.nb>=NB||t>7||!A.t[t].handle)return -1;Blk *b=&A.b[A.nb];b->h=A.t[t].handle;b->track=(u8)t;b->start=(u16)bar;b->len=(u8)len;b->row=(u8)row;b->gain=0;b->mute=mute;return (int)A.nb++;}
 static int add(u32 t,u32 bar,u32 row,u32 len){
  if(block_at(t,bar)>=0)return -1;u32 r=room(t,bar,-1);if(len>r)len=r;if(len>64)len=64;if(!len)return -1;
- int i=raw(t,bar,row,len,0);if(i>=0){A.t[t].last_row=(u8)row;A.t[t].last_len=(u8)len;}return i;}
+ u32 empty=A.nb==0u;int i=raw(t,bar,row,len,0);if(i>=0){A.t[t].last_row=(u8)row;A.t[t].last_len=(u8)len;
+  if(empty){u32 l=0;while(l<5u&&(1u<<l)<len)l++;A.llen=l;A.lstart=bar;}}   /* exp3w: the first block sets the loop length (next power of two, 1..32 bars) and start */
+ return i;}
 /* cut block i at bar `at` (inside it): the part from `at` on becomes its own block (same clip, gain, mutes) */
 static int split(u32 i,u32 at){Blk *b=&A.b[i];if(at<=b->start||at>=(u32)b->start+b->len||A.nb>=NB)return -1;
  Blk c=*b;b->len=(u8)(at-b->start);c.len=(u8)(c.start+c.len-at);c.start=(u16)at;A.b[A.nb]=c;return (int)A.nb++;}
@@ -204,11 +208,15 @@ static void follow(void){u32 v=vis();if(A.cur_bar<A.first)A.first=A.cur_bar;if(A
 static void show_bar(u32 b){if(b<A.first||b>=A.first+vis()){A.first=b;if(A.first+vis()>MAXBAR)A.first=MAXBAR-vis();}}
 /* arrangement bar for transport bar n (Position, then the loop) */
 static u32 abar_of(u32 n){u32 a=A.pos+n;if(A.loop){u32 s=A.lstart,l=loop_len();if(A.pos<s+l&&a>=s+l)a=s+(a-s)%l;}return a;}
+void stp_log(u32 id,u32 a,u32 b,u32 c,u32 d);   /* berlin_view.c: BENTO_DIAG.log line 8 "arr a b c d" */
+static u32 alog;   /* exp3v (hardware exp3s: "Arranger On, PLAY, the clips do not play"): BENTO_DIAG.log lines for the first two bars */
 static void schedule(u32 a){
  for(u32 t=0;t<8;t++){u32 h=A.t[t].handle;if(!h)continue;int i=block_at(t,a),want=i<0?-1:(int)A.b[i].row;
-  if(want>=0&&clip_index(t,(u32)want)<0)want=-1;int row=-1,q=-1;int p=PLAYST(MODEL,t,&row,&q);
-  if(want>=0){if(q==want||(q<0&&p!=-1&&row==want))continue;u32 id=h;LAUNCH(MODEL,&id,(u32)want,0,1);}
-  else if(p!=-1||q>=0){if(SHM)STOP(SHM,h,0x64,0);}}
+  if(want>=0&&clip_index(t,(u32)want)<0)want=-1;int row=-1,q=-1;int p=PLAYST(MODEL,t,&row,&q);u32 act=0;
+  if(want>=0){if(!(q==want||(q<0&&p!=-1&&row==want))){u32 id=h;LAUNCH(MODEL,&id,(u32)want,0,1);act=1;}}
+  else if(p!=-1||q>=0){if(SHM)STOP(SHM,h,0x64,0);act=2;}
+  if(alog&&(act||want>=0))stp_log(8,a,t,(u32)want,act|(u32)(p!=-1)<<4|(u32)(row&0xff)<<8|(u32)(q&0xff)<<16);}
+ if(alog)alog--;
 }
 /* pad mutes (exp49c): the audio core silences the muted pads' voices (m7.bin, filters.c mute: table M7_MUTES 2404FF00,
    the pad cells as the 24 dB filter table uses them). No pad parameter changes (exp49 key 1DF and exp49b Level both
@@ -228,8 +236,12 @@ static void mutes_publish(void){
  __asm__ volatile("dmb":::"memory");t[1]=(s|1u)+1u;__asm__ volatile("dsb":::"memory");
 }
 static void mutes_begin(void){for(u32 t=0;t<8;t++)A.t[t].cur=0;A.mutes=1;}
+#if 0   /* exp3r */
 static void mutes_to(u32 t,u16 want){Trk *k=&A.t[t];if(!k->drum)want=0;if(k->cur!=want){k->cur=want;mutes_publish();}}
+#endif
+#if 0   /* exp3r: pad mutes removed for now */
 static void mutes_apply(u32 a){if(!A.mutes)return;for(u32 t=0;t<8;t++){int i=block_at(t,a);mutes_to(t,i>=0?A.b[i].mute:0);}}
+#endif
 static void mutes_end(void){if(!A.mutes)return;for(u32 t=0;t<8;t++)A.t[t].cur=0;mutes_publish();A.mutes=0;}
 /* the cursor's track and clip become the Bento's selected track and Seq (INST / SEQ then open them): the track
    as a tap on its strip (perf_ui.c perf_track_select, model post 37), the Seq through the track's selseqpos 133
@@ -245,7 +257,7 @@ static void record(u32 a){CHANGED();for(u32 t=0;t<8;t++){if(!A.t[t].handle)conti
    block plays the copy. The native slot call makes the clip (as a Launch tap on an empty slot); notes go in with the
    shared note commit (one native Undo snapshot), the length as model post D7, the lanes through the native lane writer. */
 static void *notes(u32 seq){void *root=(void*)W(MODEL,0),*node=0;return seq&&root&&N_NODE(root,seq,&node)&&node?(u8*)node+12:0;}
-static u32 seq_at(u32 t,u32 row){u32 h=A.t[t].handle;for(u32 i=0;i<128;i++){u32 hh=h,c=0;if(!CHILD(MODEL,&hh,i,&c)||!c)break;u32 cc=c,r=99;if(KIND(MODEL,&cc)!=0x18u)continue;cc=c;GETP(MODEL,&cc,0x73,&r);if(r==row)return c;}return 0;}
+static u32 seq_at(u32 t,u32 row){u32 h=A.t[t].handle;for(u32 i=0;i<256;i++){u32 hh=h,c=0;if(!CHILD(MODEL,&hh,i,&c)||!c)break;u32 cc=c,r=99;if(KIND(MODEL,&cc)!=0x18u)continue;cc=c;GETP(MODEL,&cc,0x73,&r);if(r==row)return c;}return 0;}
 static int unique(Blk *b){
  u32 t=b->track;if(t>7)return 0;u32 used=0;for(u32 j=0;j<A.t[t].n;j++)used|=1u<<A.t[t].rows[j];u32 row=0;while(row<8&&(used>>row&1u))row++;if(row>=8)return 0;
  u32 src=seq_at(t,b->row);if(!src)return 0;u32 page=PAGE;u32 h=A.t[t].handle;SLOT_MAKE(MODEL,&h,row,1);u32 dst=seq_at(t,row);
@@ -275,11 +287,15 @@ static u32 bar_at(int x){return x>=GRIDX?A.first+(u32)(x-GRIDX)*vis()/GRIDW:A.cu
 /* the 16 pad squares of a drum block: x of pad p (two rows of 8, 9 px apart) */
 static int sq_x(int bx,u32 p){return bx+6+(int)(p&7u)*9;}
 static int sq_y(int by,u32 p){return by+17+(int)(p>>3)*9;}
+#if 0   /* exp3r: pad mutes removed for now */
 static int pads_hit(int x,int y,u32 *tr,int *bi,u32 *pad){
  if(y<TOP+RULER)return 0;u32 t=(u32)(y-TOP-RULER)/LANE;if(t>7||!A.t[t].drum)return 0;int i=block_at(t,bar_at(x));if(i<0)return 0;Blk *b=&A.b[i];
  int pw=(int)(GRIDW/vis()),s=(int)b->start-(int)A.first;if(s<0)return 0;int bx=GRIDX+s*pw+1,by=TOP+RULER+(int)t*LANE+3;
  for(u32 p=0;p<16;p++){int px=sq_x(bx,p),py=sq_y(by,p);if(x>=px-2&&x<px+9&&y>=py-2&&y<py+9){*tr=t;*bi=i;*pad=p;return 1;}}return 0;}
+#endif
+#if 0   /* exp3r: pad mutes removed for now */
 static void toggle_mute(u32 bi,u32 p){Blk *b=&A.b[bi];b->mute^=(u16)(1u<<p);if(A.mutes&&A.playing&&block_at(b->track,A.abar)==(int)bi)mutes_to(b->track,b->mute);A.pads_key=0;A.dirty=1;}
+#endif
 /* the footer: Arranger | Scenes tabs in slots 2 / 3, in Arranger the buttons Arranger On / Rec in 4 / 5 (the native mini
    pad grid under slot 1 is hidden); Scenes shows Play Count / Song again (Play Count in slot 4). The template is copied from flash at every page change, so the
    native records are kept the first time ours are missing; a change re-arms the layout flag. */
@@ -291,7 +307,7 @@ static void footer(void){
  if(rid(REC(2))!=ID_ARR)for(u32 i=0;i<6;i++)for(u32 j=0;j<48;j++)A.tpl[i][j]=REC(i)[j];
  int ch=0;
  for(u32 i=0;i<6;i++){u8 w[48];for(u32 j=0;j<48;j++)w[j]=0;
-  if(i==2||i==3||(A.shown&&i>=4)){static const char L[4][12]={"Arranger","Scenes","Arranger On","Rec"};const char *l=L[i-2];u32 n=0;while(l[n]){w[n]=(u8)l[n];n++;}
+  if(i==2||i==3||(A.shown&&i>=4)){static const char L[5][14]={"Arranger","Scenes","Arranger: Off","Rec","Arranger: On"};const char *l=L[i==4&&A.mode==1u?4:i-2];   /* exp3u: the state in the text */u32 n=0;while(l[n]){w[n]=(u8)l[n];n++;}
    w[0x21]=(u8)(i==2?A.shown:i==3?!A.shown:i==4?A.mode==1u:A.mode==2u);w[0x22]=(u8)(i<4);u32 id=ID_ARR+i-2u;w[44]=(u8)id;w[45]=(u8)(id>>8);}
   else if(A.shown||i<2)w[0x20]=1;
   else for(u32 j=0;j<48;j++)w[j]=A.tpl[i==4?2:i][j];   /* Scenes: Play Count moves to slot 4, Song stays in 5 */
@@ -315,7 +331,7 @@ static void tap(int x,int y){
  if(y<TOP){if(x>=960&&x<1120){A.loop=!A.loop;A.dirty=1;}return;}   /* the Loop cell: On / Off (exp49c) */
  if(y<TOP+RULER){if(x>=GRIDX){A.lstart=bar_at(x);A.loop=1;A.dirty=1;}return;}
  if(y>=TOP+RULER+8*LANE)return;
- {u32 tr,p;int bi;if(pads_hit(x,y,&tr,&bi,&p)){toggle_mute((u32)bi,p);return;}}
+ /* exp3r: the pad squares of a drum block take no taps (pad mutes removed for now) */
  u32 tr=(u32)(y-TOP-RULER)/LANE,bar=bar_at(x);
  if(tr==A.cur_trk&&bar==A.cur_bar&&block_at(tr,bar)<0&&A.t[tr].n){Trk *k=&A.t[tr];u32 row=clip_index(tr,k->last_row)>=0?k->last_row:k->rows[0];add(tr,bar,row,k->last_len?k->last_len:4u);}
  A.cur_trk=tr;A.cur_bar=bar;A.dirty=1;
@@ -323,11 +339,16 @@ static void tap(int x,int y){
 __attribute__((used,noinline)) int arr_tick_o(void){
  info();
  u32 t=ttick();
- if(t!=A.last_t_lo){A.last_t_lo=t;A.t_at=NOW;if(!A.playing){A.playing=1;A.done_bar=A.rec_bar=0xffffffffu;if(A.mode==1u)mutes_begin();}}
+ if(t!=A.last_t_lo){A.last_t_lo=t;A.t_at=NOW;if(!A.playing){A.playing=1;A.done_bar=A.rec_bar=0xffffffffu;A.drive=1u;   /* exp3w: Arranger On = the arrangement plays on every transport start, from any page */
+ if(A.mode){stp_log(8,0xffffu,A.drive|A.mode<<4,A.pos,A.nb);alog=4;}if(A.mode==1u&&A.drive)mutes_begin();}}
  else if(A.playing&&NOW-A.t_at>300u){A.playing=0;A.dirty=1;mutes_end();}
- if(A.mode!=1u)mutes_end();
+ /* exp3o (hardware exp3n: clips stopped at their end, the Stepper's clip did not play): Arrange Play is a project
+    setting and drove EVERY transport start - it stopped the tracks without a block and launched its own clips. Now it
+    plays the arrangement only when PLAY was pressed with the Arrange view on screen; elsewhere the clips play natively.
+    exp3w (9 Dec): reverted - Arranger On drives every transport start (A.drive = 1). */
+ if(A.mode!=1u||!A.drive)mutes_end();
  if(A.playing){u32 n=t/3840u;   /* 960 ticks a beat, 4 beats a bar */
-  if(A.mode==1u&&n!=A.done_bar){if(!A.mutes)mutes_begin();if(A.done_bar==0xffffffffu)schedule(abar_of(n));schedule(abar_of(n+1u));mutes_apply(abar_of(n));A.done_bar=n;}
+  if(A.mode==1u&&A.drive&&n!=A.done_bar){if(!A.mutes)mutes_begin();if(A.done_bar==0xffffffffu)schedule(abar_of(n));schedule(abar_of(n+1u));/* exp3r: pad mutes off for now */A.done_bar=n;}
   if(A.mode==2u&&n!=A.rec_bar&&t-n*3840u>=240u){record(abar_of(n));A.rec_bar=n;}
   u32 ab=abar_of(n);if(ab!=A.abar){A.abar=ab;if(A.mode)show_bar(ab);A.dirty=1;}
   u32 beat=t/960u;if(beat!=A.pbar){A.pbar=beat;A.dirty=1;}}
@@ -346,7 +367,7 @@ __attribute__((used,noinline)) int arr_tick_o(void){
  if(!A.shown)return 0;
  select_native();
  /* the pads follow the cursor block (drum tracks) */
- {int bi=block_at(A.cur_trk,A.cur_bar);u32 key=bi>=0&&A.t[A.cur_trk].drum?(u32)bi<<20|A.b[bi].mute|0x80000000u:0x40000000u|A.cur_trk<<8|(bi<0?0xffu:A.b[bi].row)|(u32)A.t[A.cur_trk].n<<12;if(key!=A.pads_key){A.pads_key=key;PAD_FLUSH(PADS);}}
+ {int bi=block_at(A.cur_trk,A.cur_bar);u32 key=0x40000000u|A.cur_trk<<8|(bi<0?0xffu:A.b[bi].row)|(u32)A.t[A.cur_trk].n<<12;if(key!=A.pads_key){A.pads_key=key;PAD_FLUSH(PADS);}}
  if(A.dirty){A.dirty=0;B(ROOT,0x210)=1;}   /* a full repaint: the header strip's paint draws the page */
  return 0;
 }
@@ -357,20 +378,24 @@ __attribute__((used,noinline)) int arr_tick_o(void){
 static int steps(int i,int d){ACC_PUSH(A.hist[i],d,ACC_CLOCK);int f=ACC_FACTOR(A.hist[i]);if(f<1)f=1;if(f>6)f=6;
  int u=i==3?5000:12800;A.acc[i]+=d*f;int s=A.acc[i]/u;A.acc[i]-=s*u;return s;}
 __attribute__((used,noinline)) int arr_hw_o(u32 code,u32 index,u32 *rec){
+ /* exp3m (hardware exp3h: Arranger <> Scenes needed several taps): the native footer posts the tab's id (10C0 / 10C1)
+    to the model on every tap (emulator: always, also when the raw touch poll misses it) - the switch follows it */
+ if(code==0x10c0u||code==0x10c1u){set_shown(code==0x10c0u);return 1;}
  if(index==4u&&(code==0xafu||code==0xb0u)){
   if(PAGE!=SONG_PAGE){if(code==0xafu){A.shown=1;A.dirty=1;}return 0;}   /* SONG: the page opens on Arrange */
   if(code==0xb0u)return 1;
   set_shown(!A.shown);return 1;}
  info();
  if(code==0xacu&&index<16u){int bi=block_at(A.cur_trk,A.cur_bar);
-  if(bi>=0&&A.t[A.cur_trk].drum){toggle_mute((u32)bi,index);CHANGED();PAD_FLUSH(PADS);return 1;}   /* a drum block under the cursor: the pads = its pad mutes */
+  /* exp3r (9 Dec, exp3q hardware: muting pads here broke the loop): no pad mutes for now - the pads are the clip
+     palette on every track, one-shot kits included (top row Select, bottom row the clip at the cursor) */
   /* exp50 (3 Dec): the clip palette - top row = tracks 1-8, bottom row = Seq 1-8 of the cursor's track. A clip pad sets
      that clip at the cursor: on a block its clip is swapped; on an empty bar a block is added and the cursor moves to its
      end, so tapping again lays the next one behind it */
   if(index<8u){if(A.t[index].handle){A.cur_trk=index;A.menu=0;A.dirty=1;A.pads_key=0;}return 1;}
   u32 row=index-8u;Trk *k=&A.t[A.cur_trk];if(clip_index(A.cur_trk,row)<0)return 1;
   if(bi>=0){A.b[bi].row=(u8)row;k->last_row=(u8)row;}
-  else{int i=add(A.cur_trk,A.cur_bar,row,k->last_len?k->last_len:4u);if(i>=0){u32 e=A.b[i].start+A.b[i].len;if(e<MAXBAR)A.cur_bar=e;}}
+  else add(A.cur_trk,A.cur_bar,row,k->last_len?k->last_len:4u);   /* exp3o: the cursor stays - the next clip pad replaces this block (no appending) */
   A.menu=0;A.dirty=1;CHANGED();A.pads_key=0;return 1;}
  if(code==0xabu&&index<8u){int s=steps((int)index,(int)rec[4]);if(!s)return 1;A.dirty=1;A.menu=0;CHANGED();
   int bi=block_at(A.cur_trk,A.cur_bar);Blk *b=bi<0?0:&A.b[bi];Trk *k=&A.t[A.cur_trk];
@@ -393,9 +418,6 @@ __attribute__((used,noinline)) int arr_hw_o(u32 code,u32 index,u32 *rec){
 }
 __attribute__((used,noinline)) int arr_lights_o(u8 *pads){
  info();int bi=block_at(A.cur_trk,A.cur_bar);
- if(bi>=0&&A.t[A.cur_trk].drum){u32 br=PAD_BRIGHT(A.cur_trk),m=A.b[bi].mute;
-  for(u32 p=0;p<16;p++){u8 *r=pads+p*16;u32 on=!(m>>p&1u)&&A.t[A.cur_trk].pad[p];W(r,0)=on?br:0;W(r,4)=br;W(r,8)=on?br:0;W(r,12)=0;}
-  return 1;}
  /* the clip palette: the selected track and the clip under the cursor bright, the others dim, nothing where there is nothing */
  for(u32 p=0;p<16;p++){u8 *r=pads+p*16;u32 t=p<8u?p:A.cur_trk,lit=0,show=0;
   if(p<8u){show=A.t[p].handle!=0;lit=p==A.cur_trk;}else{show=clip_index(t,p-8u)>=0;lit=show&&bi>=0&&A.b[bi].row==p-8u;}
@@ -449,11 +471,12 @@ __attribute__((used,noinline)) int arr_paint_o(void *bar,void *ctx){
  /* ruler with the loop region (brighter while Loop is On) */
  int top=TOP;box(0,top,1280,480-50-top,BG);
  int pw=(int)(GRIDW/v);
+ u32 lg=A.loop?0x46u:RAISED;   /* exp3v ("black numbers through the loop bar look cheap"): the numbers sit on the loop band's own colour */
  {u32 s=A.lstart,l=p_llen();if(s+l>A.first&&s<A.first+v){int x0=GRIDX+((int)s-(int)A.first)*pw,x1=x0+(int)l*pw;if(x0<GRIDX)x0=GRIDX;if(x1>GRIDX+(int)GRIDW)x1=GRIDX+(int)GRIDW;
-   box(x0,top+2,x1-x0,RULER-6,A.loop?0x46u:RAISED);}}
+   box(x0,top+2,x1-x0,RULER-6,lg);}}
  u32 every=v<=16?1u:v==32?2u:4u;
  for(u32 i=0;i<v;i++){u32 bn=A.first+i;int x=GRIDX+(int)i*pw;box(x,top,1,RULER,RULE);
-  if(bn%every==0&&li<40){char s[6];num(s,(int)bn+1);text(ctx,li++,x+3,top+4,40,22,s,MUTED,BG,3,0);}}
+  if(bn%every==0&&li<40){char s[6];num(s,(int)bn+1);u32 in=bn>=A.lstart&&bn<A.lstart+p_llen();text(ctx,li++,x+3,top+4,40,22,s,in?TEXT:MUTED,in?lg:BG,3,0);}}
  /* lanes */
  int lt=top+RULER;
  for(u32 t=0;t<8;t++){Trk *k=&A.t[t];int y=lt+(int)t*LANE;u32 c=k->colour;
@@ -461,6 +484,7 @@ __attribute__((used,noinline)) int arr_paint_o(void *bar,void *ctx){
   box(0,y+LANE-1,1280,1,RULE);
   if(k->handle&&li<59)text(ctx,li++,8,y+8,NAMEW-12,26,k->name,0xf0u|c,t==A.cur_trk?RAISED:BG,0,0);
  }
+ for(u32 i=1;i<v;i++)box(GRIDX+(int)i*pw,lt,1,8*LANE-1,RULE);   /* exp3v (as the mockup): the bar lines run through the lanes */
  for(u32 i=0;i<A.nb;i++){Blk *bk=&A.b[i];if(bk->track>7||bk->start>=A.first+v||(u32)bk->start+bk->len<=A.first)continue;u32 c=A.t[bk->track].colour;
   int s=(int)bk->start-(int)A.first,e=s+(int)bk->len;int cut=s<0;if(s<0)s=0;if(e>(int)v)e=(int)v;
   int x=GRIDX+s*pw+1,w=(e-s)*pw-2,y=lt+(int)bk->track*LANE+3,h=LANE-7;
@@ -468,6 +492,7 @@ __attribute__((used,noinline)) int arr_paint_o(void *bar,void *ctx){
   int drum=A.t[bk->track].drum&&!cut&&w>=80;
   if(drum)for(u32 p=0;p<16;p++){int px=sq_xp(x,p),py=sq_yp(y,p);if(!A.t[bk->track].pad[p])continue;if(bk->mute>>p&1u)frame(px,py,7,7,TEXT);else box(px,py,7,7,TEXT);}
   if(w>40&&li<59&&!cut)text(ctx,li++,x+(drum?82:4),y+(drum?10:7),w-(drum?86:8),24,clip_name(bk->track,bk->row),TEXT,0x40u|c,3,0);}
+ for(u32 i=1;i<v;i++)if((A.first+i)%every==0u)box(GRIDX+(int)i*pw,lt,1,8*LANE-1,0x52u);   /* ... and through the blocks (at the numbered bars) */
  /* cursor */
  if(A.cur_bar>=A.first&&A.cur_bar<A.first+v){int x=GRIDX+(int)(A.cur_bar-A.first)*pw,y=lt+(int)A.cur_trk*LANE;
   box(x,y,pw,2,TEXT);box(x,y+LANE-3,pw,2,TEXT);box(x,y,2,LANE-1,TEXT);box(x+pw-2,y,2,LANE-1,TEXT);}

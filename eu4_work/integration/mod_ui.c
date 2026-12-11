@@ -195,7 +195,7 @@ static void off(Mod *s,void *v){s->on=0;s->sources=0;if(v){frames(s,v);for(u32 i
  * per-frame work runs from the header tick (seq_toolbar, every UI tick). */
 static void periodic(Mod *s,void *v){
  u32 track=W(v,0x2430);
- if(s->on&&(track!=s->track||!synth(track)))off(s,v); /* switching tracks turns mod mode off */
+ if(s->on&&(track!=s->track||!synth(track)))off(s,v); /* maintainer: switching tracks turns mod mode off */
  extern int macro_overlay(void);
  frames(s,v);if(!macro_overlay())encoders(s,v);s->track=track; /* P27: the macro strip owns the encoder texts */
 }

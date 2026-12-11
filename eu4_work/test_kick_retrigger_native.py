@@ -1,4 +1,4 @@
-"""R6.15: Kick retrigger on the REAL native sampler path (hardware 9 Nov
+"""R6.15: Kick retrigger on the REAL native sampler path (hardware 9 Nov:
 the Kick still clicked on a retrigger while the previous hit sounded, the same
 on R6.10 and R6.14).
 

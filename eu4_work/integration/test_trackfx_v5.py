@@ -170,7 +170,7 @@ class TrackFxView(unittest.TestCase):
         for x,y in ((a,b),(a,c),(a,d)):self.assertFalse(np.array_equal(x,y))
         p=self.page(values=base+[(KEYS[17],12),(MODE,1)]);col=self.colour(p,0);box=self.sat_box(p)
         rows=[r for r in range(box.shape[0]) if (box[r]==col).any()];amp=(248//2-8)*3//4;mid=248//2
-        # run 21 (exp8b): with the automatic compensation the
+        # run 21 (exp8b: "more Drive makes the curve smaller - wrong"): with the automatic compensation the
         # picture keeps the input's height and only gets squarer: Hard at Drive 12 = a square wave at full height
         self.assertAlmostEqual((mid-rows[0])/amp,1.0,delta=.03)
         flat=sum(1 for x in range(box.shape[1]) if box[rows[0],x]==col or box[rows[0]+1,x]==col);self.assertGreater(flat,60)

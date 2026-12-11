@@ -37,7 +37,7 @@ class Tests(unittest.TestCase):
  def test_header_action_toggles_euclid_bank_on_native_encoder_slots(self):
   p=PianoEu();self.assertEqual(p.event(0x1054),1);self.assertEqual(p.keys(),KEYS)
   for i,t in enumerate(TITLES):self.assertEqual(p.text(p.slot(i)+0x3c8+0x31),t)
-  self.assertEqual(p.values()[:3],[1,49,16]) # default C3 = MIDI 48 (Bento naming)
+  self.assertEqual(p.values()[:3],[1,49,16]) # maintainer: default C3 = MIDI 48 (Bento naming)
  def test_hits_write_real_c3_notes_from_the_start(self):
   # P9: Euclid steps are real clip notes, selectable and editable.
   p=PianoEu();p.event(0x1054);self.assertEqual(p.event(0xcf,N.NKEY(0x192),4),1)

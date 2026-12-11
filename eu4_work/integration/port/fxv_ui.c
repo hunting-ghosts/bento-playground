@@ -8,7 +8,7 @@
  * (view+9180) with the sections Mod FX (0), Delay (1), Reverb (2) and, in Shimmer mode, Shimmer (3); native Up/Down
  * move the active section (+39C). The views are projections of that one native page, no new parameters:
  *   Mod FX view  = the Mod FX section only: its native encoder row at the top in the thin frame, NO effect list
- *                  (13 Nov: Left/Right switch the type, shown only in encoder 1 and the picture),
+ *                  (correction 13 Nov: Left/Right switch the type, shown only in encoder 1 and the picture),
  *                  a full-width picture computed live from the native values (type, amount, rate, feedback,
  *                  distortion; see modfx_picture), 8 track toggles just above the footer that switch the native
  *                  track output "1" <-> "1 w/ Mod FX" (key 2D), with the track names at the native 24 px;
@@ -37,7 +37,7 @@
 #define HIDE(w,h) B((w),0x30)=(u8)(h)
 #define TABS ((u8*)0x300366e8u+0xa44u+0xceu) /* root tab widgets, +CE: left divider (fx_nav sets it back) */
 #define TRACK_HANDLE(t,h) NFN(0x08134dbc,u32(*)(void*,u32,u32*))(MODEL,t,h)
-#define PIC_X 256 /* run 21 (B): centred, 60 % of the width */
+#define PIC_X 256 /* run 21 (choice B): centred, 60 % of the width */
 #define PIC_W 768
 #define PIC_TOP 92
 #define PIC_H 216
@@ -112,7 +112,7 @@ __attribute__((used)) void fxv_tick(void *v,void *ctx){
 static void box(void *surf,int x,int top,int w,int h,u32 c){if(w>0&&h>0){int r[4]={x,480-top-h,w,h};NFN(0x08168d62,void(*)(void*,u32,void*))(r,c,surf);}}
 static void outline(void *surf,int x,int top,int w,int h,int t,u32 c){box(surf,x,top,w,t,c);box(surf,x,top+h-t,w,t,c);box(surf,x,top,t,h,c);box(surf,x+w-t,top,t,h,c);}
 /* Mod FX view extras: the 8 track toggles with their names (native 24 px). exp28: the live picture moved to the SD-card
-   extension (tools/ext/port/fxpic.c, hook 5) to make room for the Drummer hooks: without \\Playground\\ext.bin
+   extension (tools/ext/port/fxpic.c, hook 5) to make room for the Drummer hooks (approved): without \\Playground\\ext.bin
    the views show no pictures, everything else is unchanged. */
 static void modfx(u8 *g,void *ctx){
  void *surf=(void*)W(ctx,4);u32 bits=outputs();
@@ -136,8 +136,19 @@ __attribute__((used)) void fxv_paint(void *v,void *ctx){
    Mod FX view: Up/Down switch the type (exp13; before: Left/Right). Send FX view (exp8b): Up/Down move
    only between the send rows top to bottom - Delay, (Shimmer,) Reverb - no wrap and never into the hidden Mod FX
    section (native Up from Delay selected Mod FX). Everything else native. */
+/* exp3n: the Mod FX types in the order Chorus -> Flanger+Dist -> Phaser (native values 1, 0, 2), no wrap - for
+   Up / Down and encoder 1. A step = native encoder events AD of one value each (as Left / Right did, exp13), so the
+   model commits it as a turn; Chorus <-> Phaser is never a step. */
+static const u8 fx_pos[3]={1,0,2},fx_val[3]={1,0,2};
+static __attribute__((noinline)) void type_go(void *v,u8 *g,int dir){
+ int cur=CELL(BAR(g,0),0);if(cur<0||cur>2)return;int p=(int)fx_pos[cur]+dir;if(p<0||p>2)return;int n=(int)fx_val[p]-cur;u8 *cell=BAR(g,0)+0x38;
+ while(n){int s=n>0?1:-1;u32 e[5]={EV171(0xad),0,0,(u32)(s*12800),0};NFN(0x0817442c,void(*)(void*))(cell+0x38);NFN(0x08149390,void(*)(void*,void*))(v,e);n-=s;}
+}
+int *pg_fx_acc(void);
 __attribute__((used)) void fxv_arrows(void *v,void *event){
  u32 b=W(event,8),c=H(event,0);u8 *g=SG(v);
+ if(c==EV171(0xadu)&&b==0&&modview(g)&&W(event,12)){int *a=pg_fx_acc();if(!a)return;*a+=(int)W(event,12);
+  while(*a>=12800){*a-=12800;type_go(v,g,1);}while(*a<=-12800){*a+=12800;type_go(v,g,-1);}return;}   /* exp3n: encoder 1 = the Type, Chorus first */
  if(c==EV171(0xaeu)||c==EV171(0xaau)){ /* p171 s16: raw 1.6.8 numbers (1.7.1 B0/AC) - Up/Down fell through to native = Send FX */
   /* Left/Right = encoder 1 turned exactly one native step down/up: the view gets the native encoder event AD {0, 0,
      +-12800} (the encoder's own path: quantiser, model commit, the audio core's echo; a bare cell increment 08173FA4
@@ -146,9 +157,7 @@ __attribute__((used)) void fxv_arrows(void *v,void *event){
      Flanger+Dist (0), Chorus (1), Phaser (2), no wrap (the cell clamps). exp8 sent D4 from the view (ignored). */
   /* exp13 (18 Nov): Up/Down switch the type now (Up = previous, Down = next); Left/Right select tracks
      (fx_dispatch, before the view sees them). */
-  if((b==1||b==8)&&modview(g)){u8 *cell=BAR(g,0)+0x38;int cur=CELL(BAR(g,0),0);
-   if(b==8?cur<2:cur>0){u32 e[5]={EV171(0xad),0,0,(u32)(b==8?12800:-12800),0};NFN(0x0817442c,void(*)(void*))(cell+0x38);NFN(0x08149390,void(*)(void*,void*))(v,e);}
-   return;} /* exp13: not passed on - native Up/Down would move the active section away from Mod FX */
+  if((b==1||b==8)&&modview(g)){type_go(v,g,b==8?1:-1);return;} /* exp13: not passed on - native Up/Down would move the active section away from Mod FX */
   if((b==1||b==8)&&!modview(g)){
    u32 n=W(g,0x204),a=W(g,0x39c)&3u,rows[3]={1,2,3},k=n>3?3u:2u,p=0; /* exp25: top to bottom Delay, Reverb, Shimmer */
    for(u32 i=0;i<k;i++)if(rows[i]==a)p=i;
@@ -159,7 +168,7 @@ __attribute__((used)) void fxv_arrows(void *v,void *event){
  NFN(0x08149390,void(*)(void*,void*))(v,event);
 }
 __attribute__((used)) int fxv_accept(void){return 1;}
-/* Run 21 (exp8b): the track output is set exactly as the
+/* Run 21 (exp8b: "the toggles do not switch the output to w/ Mod FX"): the track output is set exactly as the
    native Config Track page sets it (Output cell, measured on stock 1.6.8 in the whole-UI emulation): event D3
    {handle, key 2D, value} into the native model post 08141EA4 on 30025300. Its M7 message goes to the mixer (node -2)
    with the track's index, which switches the audio route. exp8 posted CF through 081403EC: the model value (and our

@@ -171,7 +171,7 @@ def registered(d,key):r=d.r(H8('30032de4'));return d.text(d.r(r+key*32+4)) if d.
 
 @unittest.skipUnless(N.BENTO_FW>=168,'1.6.8 only')
 class PadEdit(unittest.TestCase):
- """exp26 item 3: the temporary Settings "Pad Edit" tool (removed in exp37); colours saved in pads.txt still load.
+ """exp26 item 3: the temporary Settings "Pad Edit" tool (removed in exp37, owner); colours saved in pads.txt still load.
  Without ext.bin: the built-in colours."""
  @classmethod
  def setUpClass(cls):cls.good=ext_bin()

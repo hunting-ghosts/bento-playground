@@ -33,8 +33,27 @@ static const char *const names[19]={"EQ","Low Hz","Low dB","Mid Hz","Mid dB","Mi
 #define zero ui_zero
 __attribute__((weak,noinline,section(".text.sls"))) void ui_zero(void *p,u32 n){for(u32 i=0;i<n;i++)((u8*)p)[i]=0;}
 static void defaults(Entry *e,u32 handle){e->handle=handle;for(u32 i=0;i<18;i++)e->values[i]=fx_default[i];}
-static void init(){if(U->magic!=0x33555845u){zero(U,sizeof(*U));for(u32 i=0;i<8;i++)defaults(&U->live[i],0);U->magic=0x33555845u;}}
-static void publish_request(u32 meter_track){u32 s=(U->serial+2u)&~1u;if(!s)s=2;MAIL->serial=s|1;__asm__ volatile("dmb" ::: "memory");MAIL->magic=MAIL_MAGIC;for(u32 t=0;t<8;t++){MAIL->handles[t]=U->live[t].handle;for(u32 i=0;i<18;i++)MAIL->values[t][i]=U->live[t].values[i];}MAIL->meter_track=meter_track;__asm__ volatile("dmb" ::: "memory");MAIL->serial=s;U->serial=s;}
+#ifdef TF_LADDER
+/* Playground 1.1 Ladder (fx_shared.h): values parallel to U->live[t] / U->pending[j] (same index, same moves). */
+typedef struct {short v[LD_N];} LdVals; /* 16 B = 4 words (copied / compared as words: flash room) */
+static int ld_clamp(int li,int v){return v<ld_lo_ui[li]?ld_lo_ui[li]:v>ld_hi_ui[li]?ld_hi_ui[li]:v;}
+typedef struct {u32 magic,ok;LdVals live[8],pending[8];} LdUi; /* ok: ld_registry owns the 8 keys (no writable globals in flash code) */
+#define LD ((LdUi*)LD_UI_ADDR)
+#define LD_UI_MAGIC 0x3255444cu /* "LDU2" (exp3y: tenths) */
+static void ld_defaults(LdVals *e){for(u32 i=0;i<LD_N;i++)e->v[i]=(short)ld_default[i];}
+#endif
+static void init(){
+#ifdef TF_LADDER
+ if(U->magic!=0x33555845u||LD->magic!=LD_UI_MAGIC){zero(LD,sizeof(*LD));LD->magic=LD_UI_MAGIC;U->magic=0;} /* renewed together with Ui (the store survives a warm reset, Ui does not); sync() fills the defaults */
+#endif
+ if(U->magic!=0x33555845u){zero(U,sizeof(*U));for(u32 i=0;i<8;i++)defaults(&U->live[i],0);U->magic=0x33555845u;}}
+static void publish_request(u32 meter_track){u32 s=(U->serial+2u)&~1u;if(!s)s=2;MAIL->serial=s|1;__asm__ volatile("dmb" ::: "memory");MAIL->magic=MAIL_MAGIC;for(u32 t=0;t<8;t++){MAIL->handles[t]=U->live[t].handle;for(u32 i=0;i<18;i++)MAIL->values[t][i]=U->live[t].values[i];}MAIL->meter_track=meter_track;__asm__ volatile("dmb" ::: "memory");MAIL->serial=s;U->serial=s;
+#ifdef TF_LADDER
+ LDMAIL->serial=s|1;__asm__ volatile("dmb" ::: "memory");LDMAIL->magic=LD_MAIL_MAGIC;
+ for(u32 i=0;i<32;i++)((volatile u32*)LDMAIL->v)[i]=((const u32*)LD->live)[i]; /* v[8][8] = live[8] */
+ __asm__ volatile("dmb" ::: "memory");LDMAIL->serial=s;
+#endif
+}
 static void publish(){publish_request(U->selected);}
 /* P168 exp3: see ui_key (kick_ui.c). A model track that is a copy takes over the settings kept under the
  * handle it was copied from (project load, Undo), unless that handle is itself still a model track
@@ -58,10 +77,21 @@ static __attribute__((noinline)) void track_adopt(void){
 }
 static void sync(){
  init();track_adopt();int changed=0;Entry prior[8];for(u32 j=0;j<8;j++)prior[j]=U->live[j];
+#ifdef TF_LADDER
+ LdVals lprior[8];for(u32 j=0;j<8;j++)lprior[j]=LD->live[j];
+#endif
  for(u32 t=0;t<8;t++){
   u32 h=0;NFN(0x08133960,u32(*)(void*,u32,u32*))(MODEL,t,&h);Entry e;defaults(&e,h);
+#ifdef TF_LADDER
+  LdVals le;ld_defaults(&le);
+  for(u32 j=0;j<8;j++)if(h&&prior[j].handle==h){e=prior[j];le=lprior[j];break;}
+  for(u32 j=0;j<U->pending_count;j++)if(h&&U->pending[j].handle==h){e=U->pending[j];le=LD->pending[j];}
+  for(u32 i=0;i<4;i++)if(((const u32*)&LD->live[t])[i]!=((const u32*)&le)[i])changed=1;
+  LD->live[t]=le;
+#else
   for(u32 j=0;j<8;j++)if(h&&prior[j].handle==h){e=prior[j];break;}
   for(u32 j=0;j<U->pending_count;j++)if(h&&U->pending[j].handle==h)e=U->pending[j];
+#endif
   if(U->live[t].handle!=e.handle)changed=1;
   for(u32 i=0;i<18;i++)if(U->live[t].values[i]!=e.values[i])changed=1;
   U->live[t]=e;
@@ -77,8 +107,19 @@ static int registry(){
   if(i==19){B(d,2)=7;W(d,8)=(u32)mode_names;W(d,12)=2;} /* Mode: Soft / Hard */
 #endif
   W(d,4)=(u32)names[i];W(d,16)=(u32)fx_lo[i];W(d,20)=(u32)fx_hi[i];
- }return 1;
+ }
+#ifdef TF_LADDER
+ {extern int ld_registry(u32);ld_registry(r);} /* the Ladder keys (never refuses Track FX itself) */
+#endif
+ return 1;
 }
+#ifdef TF_LADDER
+/* the Ladder's 8 descriptors: claimed by the overlay OVL_TFX (trackfx.c op 5, titles there too: the bar copies a title into
+   its cell when the header is built, which happens only while the Track FX page - and so its overlay - is shown) - free,
+   ours or the native "Param N" plugin parameter text, else the Ladder bank stays empty (fx_shared.h) */
+#define ld_ok (LD->ok)
+__attribute__((noinline)) int ld_registry(u32 r){return ld_ok=ext_pg(5,r,0,0,0)==1;}
+#endif
 static void refresh(){if(U->view)NFN(0x08145cf4,void(*)(void*))((void*)U->view);}
 #define TICK_NOW W((void*)0x3001fe2cu,0)
 static void tab_tick(void) __attribute__((noinline,section(".stepui")));static int tab_button(void*,u32,u32,u32);
@@ -99,6 +140,9 @@ int fx_screen_snapshot(u32 *bank,u32 *track,int *values){
  if(!fx_screen_active()||!bank||!track||!values)return 0;sync();
  *bank=fx_bank();*track=U->selected;
  for(u32 i=0;i<18;i++)values[i]=U->live[U->selected].values[i];
+#ifdef TF_LADDER
+ for(u32 i=0;i<LD_N;i++)values[18+i]=LD->live[U->selected].v[i];
+#endif
  return 1;
 }
 static __attribute__((noinline,section(".stepdraw"))) void meter_invalidate(void){
@@ -135,11 +179,19 @@ int fx_screen_hit(void *point,void **out){
 int fx_screen_select(void *bar,int x,int top){
  if(!fx_screen_active()||!bar||(u32)bar!=fx_screen_bar()||top<88||top>=428)return 0;
 #if BENTO_FW>=168
+ #ifdef TF_LADDER
+ /* Playground 1.1 (design): the shared Ladder+EQ picture x 4..636 - left half Ladder, right half EQ; a tap on an
+    EQ point (on the EQ's own line) always selects EQ. Then Compressor, Saturator as before. */
+ u32 bank=x>=4&&x<636?(x<FX_LD_MID?0:1):x>=636&&x<944?2:x>=944&&x<1276?3:4;
+ if(bank==0&&ext_pg(4,(u32)U->live[U->selected].values,(u32)x,(u32)top,0))bank=1; /* on an EQ point (overlay OVL_TFX, trackfx.c) */
+ if(bank>3)return 0;
+ #else
  u32 bank=x>=4&&x<632?0:x>=632&&x<940?1:x>=940&&x<1276?2:3; /* run 17: the v5 section boxes */
+ #endif
 #else
  u32 bank=x>=16&&x<626?0:x>=646&&x<1032?1:x>=1052&&x<1264?2:3;
 #endif
- if(bank>2)return 0;
+ if(bank>=FX_BANKS)return 0;
  if(fx_bank()!=bank){U->held=(U->held&0xffu)|(bank<<8);rebuild();ui_commit();}
  return 1;
 }
@@ -288,7 +340,7 @@ __attribute__((used)) int fx_dispatch(void *m,u32 code,u32 context,u32 index,con
  /* Run 17 (13 Nov): Left/Right select the Track FX section EQ / Compressor / Saturator (no wrap). Checked:
     the native GenericProperties event slot does nothing with arrow messages on this page (run 17 probe). */
  if((index==0||index==9)&&(code==0xaf||code==0xb0)&&fx_screen_active()&&!W((void*)0x24048d60u,8)){
-  if(code==0xaf){u32 b=fx_bank();if(index==0?b>0:b<2){U->held=(U->held&0xffu)|((index==0?b-1:b+1)<<8);rebuild();ui_commit();}}
+  if(code==0xaf){u32 b=fx_bank();if(index==0?b>0:b<FX_BANKS-1u){U->held=(U->held&0xffu)|((index==0?b-1:b+1)<<8);rebuild();ui_commit();}}
   return 1;
  }
 #endif
@@ -470,7 +522,7 @@ int oneshot_footer(void *out){
  return c;
 }
 #if BENTO_FW>=168
-/* exp12 (17 Nov): the Multisample
+/* exp12 (17 Nov: "I need a motion button in the multisample, and also a matrix button"): the Multisample
    instrument page (08: native Dashboard, WAV in slots 4, 5) gets the synth pages' order: tabs left, MATRIX, Motion.
    The selected track decides, as for the one-shot footer. MATRIX opens the native modulation page (0F). */
 static int multisample(void){u32 t=oneshot_track();return t&&ui_type(&t)==15;}
@@ -564,13 +616,22 @@ __attribute__((used)) int fx_header(void *m,void *handle,void *out,u32 mode,u32 
 
  if(!registry())return 0;sync();U->view=(u32)out-0x93c4;zero(out,0x54);B(out,0)=1;
  u32 bank=fx_bank();
+ #ifdef TF_LADDER
+ static const char *const suffix[4]={" / Ladder"," / EQ"," / Compressor"," / Saturator"};
+ #else
  static const char *const suffix[3]={" / EQ"," / Compressor",BENTO_FW>=168?" / Saturator":" / Soft Clip"};
+ #endif
  char *s=U->titles[0];s[0]='T';s[1]='r';s[2]='a';s[3]='c';s[4]='k';s[5]=' ';s[6]='1'+U->selected;u32 n=7;
- const char *p=suffix[bank<3?bank:0];while(*p)s[n++]=*p++;s[n]=0;W(out,4)=(u32)s;
+ const char *p=suffix[bank<FX_BANKS?bank:0];while(*p)s[n++]=*p++;s[n]=0;W(out,4)=(u32)s;
  for(u32 i=0;i<8;i++){
 #if BENTO_FW>=168
   static const u8 sat[8]={16,19,17,20,21,FX_NKEYS,FX_NKEYS,18}; /* Saturator | Mode | Drive | Level | Auto | ... | Track (run 21: Auto) */
+#ifdef TF_LADDER
+  if(bank==0){H(out,0x14+i*2)=ld_ok&&i<7u?ld_key(i):0;continue;} /* Ladder | Cutoff | Reso | Drive | Env | Decay | Key Trk | - (exp3l maintainer: no Mix) */
+  u32 at=bank==1?i:bank==2?i+8:sat[i];
+#else
   u32 at=bank==0?i:bank==1?i+8:sat[i];
+#endif
   H(out,0x14+i*2)=at<FX_NKEYS?fx_keys[at]:0;
 #else
   u32 at=bank==0?i:bank==1?i+8:i<3?(u32[]){16,17,18}[i]:19;
@@ -589,6 +650,9 @@ __attribute__((used)) int fx_get(void *m,void *handle,u32 key,void *out){
 #endif
  (void)m;(void)handle;init();if(U->active&&out&&key==0){W(out,0)=0;return 1;}
 
+ #ifdef TF_LADDER
+ {int li=ld_index(key);if(li>=0&&U->active&&out&&ld_ok){W(out,0)=(u32)(int)LD->live[U->selected].v[li];return 1;}}
+ #endif
  int i=key_index(key);if(i<0||!U->active||!out)return 0;
  W(out,0)=i==18?U->selected+1:(u32)fxv(&U->live[U->selected],i);return 1;
 }
@@ -606,9 +670,19 @@ __attribute__((used)) int fx_event(void *v,void *event){
  init();
  if(!U->active||U->view!=(u32)v||H(event,0)!=EV171(0xcf))return 0;
 
+ #ifdef TF_LADDER
+ int i=key_index(W(event,8)),value=(int)W(event,12);
+ int li=ld_ok?ld_index(W(event,8)):-1; /* Playground 1.1: a Ladder key (clamped like the Track FX values) */
+ if(li>=0)LD->live[U->selected].v[li]=(short)ld_clamp(li,value);
+ else{if(i<0)return 0;if(value<fx_lo[i])value=fx_lo[i];if(value>fx_hi[i])value=fx_hi[i];
+ if(i==18){U->selected=(u32)value-1;publish();NFN(0x0813bc3c,void(*)(void*,u32))(MODEL,U->selected);u32 h=W(v,0x93bc);NFN(0x08145efc,void(*)(void*,void*))(v,&h);return 1;}
+ fxs(&U->live[U->selected],i,value);}
+ publish();ui_commit();refresh();
+ #else
  int i=key_index(W(event,8));if(i<0)return 0;int value=(int)W(event,12);if(value<fx_lo[i])value=fx_lo[i];if(value>fx_hi[i])value=fx_hi[i];
  if(i==18){U->selected=(u32)value-1;publish();NFN(0x0813bc3c,void(*)(void*,u32))(MODEL,U->selected);u32 h=W(v,0x93bc);NFN(0x08145efc,void(*)(void*,void*))(v,&h);}
  else {fxs(&U->live[U->selected],i,value);publish();ui_commit();refresh();}
+ #endif
  return 1;
 }
 /* exp15 (Track FX parameters as macro targets). Track FX slots all carry the view's node (0xB in the emulator),
@@ -652,7 +726,16 @@ u32 h=ui_key(W(object,0x10));if(!h||!params)return;sync();
  /* Run 17: version 3 = version 2 + bento_fx_v1_19 Mode, _20 Level; _16 stays On/Off and _17 the ceiling (-Drive), so a
     version-2 reader (older Playground) still loads the On/Off switch and the clip level of a Soft saturator. */
  /* Run 21: version 4 = version 3 + _21 Auto, written only when Auto is Off (Auto On saves exactly as version 3). */
- for(u32 t=0;t<8;t++)if(U->live[t].handle==h){u32 ver=fxv(&U->live[t],21)?3:4;attr(params,"bento_fx_version",ver);for(u32 i=0;i<(ver==4?22u:21u);i++){if(i==18)continue;char name[16];attrname(name,i);int v=fxv(&U->live[t],(int)i);attr(params,name,(u32)(i==17?-v:v));}return;}
+ for(u32 t=0;t<8;t++)if(U->live[t].handle==h){u32 ver=fxv(&U->live[t],21)?3:4;attr(params,"bento_fx_version",ver);for(u32 i=0;i<(ver==4?22u:21u);i++){if(i==18)continue;char name[16];attrname(name,i);int v=fxv(&U->live[t],(int)i);attr(params,name,(u32)(i==17?-v:v));}
+#ifdef TF_LADDER
+  /* Playground 1.1: bento_fx_v1_30..37 = Ladder On, Cutoff, Reso, Drive, Env, Decay, Key Trk, Mix (older Playground
+     versions read only _00.._21 and ignore them), written only when the track's
+     Ladder differs from the defaults (a project without Ladder settings saves exactly as before). */
+  {int any=0;for(u32 i=0;i<LD_N;i++)if(LD->live[t].v[i]!=ld_default[i])any=1;
+   /* exp3y: Reso, Drive, Env, Key Trk (tenths of a %) as _42.._46 instead of _32.._36 (older firmware: their defaults) */
+   if(any)for(u32 i=0;i<LD_N;i++){char name[16];attrname(name,(LD_FINE(i)?40:30)+i);attr(params,name,(u32)(int)LD->live[t].v[i]);}}
+#endif
+  return;}
 #else
  for(u32 t=0;t<8;t++)if(U->live[t].handle==h){attr(params,"bento_fx_version",2);for(u32 i=0;i<18;i++){char name[16];attrname(name,i);attr(params,name,(u32)U->live[t].values[i]);}return;}
 #endif
@@ -668,7 +751,16 @@ __attribute__((used)) void fx_load(void *node,void *object){
 #endif
 if(!node||!object||B(object,4)<14||B(object,4)>22||!W(object,0x10))return;init();
  void *params=NFN(0x08109268,void*(*)(void*,const char*))(node,"params");u32 ver=0;int valid=read(params,"bento_fx_version",&ver)&&(ver==1||ver==2||(BENTO_FW>=168&&(ver==3||ver==4)));
- if(U->pending_count>=8){for(u32 i=1;i<8;i++)U->pending[i-1]=U->pending[i];U->pending_count=7;}
+ if(U->pending_count>=8){for(u32 i=1;i<8;i++)U->pending[i-1]=U->pending[i];
+#ifdef TF_LADDER
+  for(u32 i=1;i<8;i++)LD->pending[i-1]=LD->pending[i];
+#endif
+  U->pending_count=7;}
+#ifdef TF_LADDER
+ {LdVals *l=&LD->pending[U->pending_count];ld_defaults(l);
+  for(u32 i=0;i<LD_N;i++){char name[16];u32 raw,f=LD_FINE(i),m=1;attrname(name,40+i);   /* exp3y: tenths in _4x; whole % (_3x, older saves) x10 */
+   if(!f||!read(params,name,&raw)){attrname(name,30+i);m=f?10:1;if(!read(params,name,&raw))continue;}l->v[i]=(short)ld_clamp((int)i,(int)raw*(int)m);}}
+#endif
  Entry *e=&U->pending[U->pending_count++];defaults(e,W(object,0x10));
 #if BENTO_FW>=168
  /* Run 17: _17 is the ceiling in every version (-Drive); an old project's ceiling c dB becomes Drive -c dB, the
@@ -679,7 +771,7 @@ if(!node||!object||B(object,4)<14||B(object,4)>22||!W(object,0x10))return;init()
  if(valid)for(u32 i=0;i<18;i++){char name[16];attrname(name,i);u32 raw;int n=read(params,name,&raw)?(int)raw*(ver==1?FX_FINE(i):1):fx_default[i]; /* exp6: version 1 = whole dB / whole Q */if(n<fx_lo[i])n=fx_lo[i];if(n>fx_hi[i])n=fx_hi[i];e->values[i]=n;}
 #endif
 }
-/* P168 exp4 (exp3 hardware: Multisample silent and Wavetable without its wave after save, power cycle
+/* P168 exp4 (exp3 hardware: Multisample silent and Wavetable without its wave after save, power cycle,
  * load): the former "reload Multisample/Wavetable after project load" workaround is gone. Native load
  * completion (0813EF04) copies the load store into the model and then runs SessionMgr::FinalizeBankLoading
  * (0813E618), which already starts the native resource rebuild 0813CCB8 of every track (call at 0813E706).
@@ -725,9 +817,12 @@ __attribute__((used,retain,section(".pad2"))) int seq_eu_arrows(void *v,void *ev
   if(NFN(0x0815bcb4,int(*)(void*,u32))(v,(u32)i)){seq_selection_reset(v);S[0]=0x32495042u;S[1]=(u32)v;S[2]=W(v,0x113e4);S[3]=W(v,0x11400);S[4]=base+(u32)i;S[5]=1;break;}}
  NFN(0x0815c27c,void(*)(void*))(v);return 1;
 }
+static int seq_open_euclid(void *v);
+/* exp3t (9 Dec): a pad with its own steps keeps them on the switch to Euclid (eu_mode 2 = shown, pattern untouched);
+   the first Euclid encoder turn (Steps / Hits / Rotate / Dynamics) replaces them (seq_eu_encoder, one native Undo snapshot) */
 static int eu_enter(void *v){
  U->step_view=(u32)v;eu_capture(&U->eu,v);if(!live_begin(&U->eu)||!eu_registry())return 0;
- W((void*)0x24048d80u,20)=0;seq_selection_reset(v);U->eu_mode=1;live_generate(&U->eu,5,1);return 1;
+ W((void*)0x24048d80u,20)=0;seq_selection_reset(v);if(!seq_open_euclid(v)){U->eu_mode=2;return 1;}U->eu_mode=1;live_generate(&U->eu,5,1);return 1;
 }
 /* Euclidean tab pressed (from the native SEQ action dispatcher). */
 /* Like the former Right: also clears a held-step inspection so the generator
@@ -776,6 +871,8 @@ void seq_eu_header(void *v){
    if(U->eu.status==EU_FULL||U->eu.status==EU_MEMORY)NFN(0x08170656,void(*)(void*,u32,const char*))((u8*)v+0xebf0,5,U->eu.status==EU_FULL?"Clip note limit":"No edit memory");}
  }
 }
+/* exp3r (burger audit): the burger's Clear in the one-shot Euclid view = Hits 0 for the selected pad (seq_nav_ui.c) */
+int seq_eu_clear(void *v){if(!v||!seq_eu_mode(v)||!seq_eu_active(v))return 0;if(live_generate(&U->eu,2,0))NFN(0x0815c4b8,void(*)(void*))(v);NFN(0x0815c27c,void(*)(void*))(v);return 1;}
 int seq_eu_encoder(void *v,u32 key,int value){
  if(!seq_eu_mode(v)&&drum_view(v)&&key==0x62){
   eu_capture(&U->eu,v);
@@ -784,10 +881,8 @@ int seq_eu_encoder(void *v,u32 key,int value){
  }
  if(!seq_eu_active(v))return 0;int i=eu_index(key);if(i<0||i>5)return 0;
  if(i==0){u32 pad=value<1?0:value>16?15:(u32)value-1;W(v,0x11400)=pad;U->eu.pad=pad;U->eu.hits=0;NFN(0x0815c4b8,void(*)(void*))(v);}
- else if(i==4||i==5){live_dynamic(&U->eu,i==4?4:6,value);}
- else if(live_generate(&U->eu,(u32)i,value)){
-  NFN(0x0815c4b8,void(*)(void*))(v);
- }
+ else if(i==4||i==5){if(U->eu_mode==2){U->eu_mode=1;live_generate(&U->eu,5,1);}live_dynamic(&U->eu,i==4?4:6,value);}
+ else{U->eu_mode=1;if(live_generate(&U->eu,(u32)i,value))NFN(0x0815c4b8,void(*)(void*))(v);}   /* exp3t: also the first turn after a kept switch (eu_mode 2) */
  NFN(0x0815c27c,void(*)(void*))(v);return 1;
 }
 
@@ -868,3 +963,4 @@ __attribute__((used,retain)) void eu_glyph_paint(void *v,void *paint){
  if(!seq_eu_active(v)||step_editing(v)||H(v,0x113ac+8)!=NKEY(0x194))return;
  EuPad p=live_value(&U->eu);eu_velocity_glyph((u8*)v+0xebf0+0x38+4*0x468,paint,eu_mode(p));
 }
+

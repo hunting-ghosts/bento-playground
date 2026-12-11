@@ -44,7 +44,7 @@ while i<len(after):
  else:i+=1
 (out/'PALETTE_MANIFEST.json').write_text(json.dumps(dict(writes=pal),indent=2)+'\n')
 image=(out/'bento1.bin').read_bytes();base=baseline.read_bytes();original=stock.read_bytes()
-assert len(image)%4==0 and 0x08040000+len(image)<=0x081e0000,'P22: the application must end below the last flash sector 081E0000 (device: verify error 19)'
+assert len(image)%4==0 and 0x08040000+len(image)<=0x081e0000,'P22: the application must end below the last flash sector 081E0000 (verify error 19)'
 fm=json.loads((out/'baseline/FULL_MANIFEST.json').read_text());extra=json.loads((out/'manifest.json').read_text())
 merged=[]
 for w in fm['writes']:

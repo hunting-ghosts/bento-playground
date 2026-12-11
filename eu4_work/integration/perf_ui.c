@@ -21,7 +21,7 @@
 #include "encoder_speed.h"
 #include "clip_motion.h"
 #include "../../chord_work/chords.h"
-/* P7 (on 1.6P6):
+/* P7 (report on 1.6P6):
  * - BPM/Swing/Root/Scale live on the project settings node (08133E54), not on
  *   30030164 (the selection context); reads showed 0 and writes went nowhere.
  * - Voicing "Smooth": each chord takes the inversion/octave closest to the
@@ -113,6 +113,11 @@ typedef struct {
  PerfTrack undo;u32 undo_kind; /* exp14: Perform burger Undo - 1 = the Reset Chord/Arp before, 2 = Clear Motion (native Undo) */
  u32 md_tick,md_ok,md_seq,md_pos,md_owner; /* exp14: display follows Motion playback */
  u32 new_clip; /* exp25 item 8: Settings "New Clip", index into new_clip_names + 1 (0 = never set: the stock length; exp33: that is 1 bar = 16 steps at 1/16, it read "4 bars" because bars_ui.c counted a step as a quarter); session-wide like Mixer Opens */
+#if BENTO_FW==171
+ u8 alast[PERF_TRACKS]; /* exp3m: the Arp mode a tap switches back on (per entry) */
+ u32 macro_tgt; /* exp3r: the selected target (0..2) of the focused macro on the Macro view's main area */
+ u32 ttrack; /* exp3m (gesture 21): the track whose name the footer shows (+1), a change re-applies the footer */
+#endif
 } Perf;
 void **perf_state_slot(void);
 static const char tr_name[]="Transpose",trm_name[]="Mode";static const char *const trm_names[2]={"Chromatic","Diatonic"};
@@ -145,7 +150,7 @@ static const char *const encoder_speed_names[4]={"Default","Slow","Fast","Faster
 static const char mixer_opens_name[]="Mixer Opens",midi_port_name[]="MIDI In Port",midi_ch_name[]="MIDI In Ch";
 static const char *const mixer_opens_names[2]={"Track","Level"};
 static int mixer_opens_owned(void){u32 r=W((void*)0x30031484u,0);return r&&W((void*)(r+MIXER_OPENS_KEY*32),4)==(u32)mixer_opens_name;}
-/* exp25 item 8 (24 Nov): Settings row "Project", cell 4: the length of newly created clips.
+/* exp25 item 8 (24 Nov: "yes definitly"): Settings row "Project", cell 4: the length of newly created clips.
    Key BD: empty after the native registry construction (1.6.8 whole-UI emulation), used by no other code of ours. */
 #define NEW_CLIP_KEY 0xbdu
 static const char new_clip_name[]="New Clip";
@@ -239,14 +244,14 @@ static u32 fx_freq_at(int p){
  u32 hz=position_frequency((u32)((unsigned long long)frequency_position(20000)*(u32)p/200u));
  if(hz<20u+(u32)p)hz=20u+(u32)p;return hz>20000u?20000u:hz;
 }
-static int encoder_frequency_delta(void *slot,int delta){
+static int encoder_frequency_delta(void *slot,int delta,int per){
  Perf *s=perf(1);if(!s)return delta;
  u32 hz=W(slot,0xa0),quantum=W(slot,0x88);if(hz<20||hz>20000||!quantum||quantum>160000u)return delta;
  delta=encoder_native_accel(slot,delta);
  EncoderFraction *f=encoder_fraction(s,slot,H(slot,0x9c));
  int p=0,top=200;while(p<top){int m=(p+top)/2;if(fx_freq_at(m)<hz)p=m+1;else top=m;} /* first point >= hz */
  if(p&&hz-fx_freq_at(p-1)<fx_freq_at(p)-hz)p--; /* an older value off the grid counts from its nearest point */
- long long value=(long long)delta+f->remainder,steps=value/800;f->remainder=(int)(value-steps*800);
+ long long value=(long long)delta+f->remainder,steps=value/per;f->remainder=(int)(value-steps*per);
  long long n=p+steps;if(n<0)n=0;if(n>200)n=200;
  u32 next=fx_freq_at((int)n);
  encoder_no_acceleration(slot);
@@ -291,8 +296,16 @@ __attribute__((used,retain,section(".steptext"))) int encoder_fx_delta(void *slo
  if(!slot||!delta||B(slot,0x9e)!=2)return delta;
  u32 key=H(slot,0x9c);int index=key_index(key);
  int lo=(int)W(slot,0x450),hi=(int)W(slot,0x454),ok;
+#ifdef TF_LADDER
+ /* Playground 1.1 Ladder: Cutoff moves like the EQ frequencies, the other values like the Track FX numbers */
+ {int li=ld_index(key);if(fx_screen_active()&&li>0&&lo==ld_lo_ui[li]&&hi==ld_hi_ui[li])
+   /* exp3x (10 Dec: uneven, Cutoff slow): every Ladder cell sweeps its range in ~140000 units like the native filter
+      cells (bench: native Resonance 1 % per ~1400 units): Cutoff 700 per grid point (200 points), the % cells 1750 per % (bench vs native Resonance: slow 1400 units +0.7 %, fast 8x760 +6.4 %)
+      (Env -100..100 too, before 800), Decay 28 per ms. Stored values unchanged (whole %, Hz, ms). */
+   return li==1?encoder_frequency_delta(slot,delta,700):encoder_step_delta(slot,delta,&ok,li==5?28u:140u);}   /* exp3y: tenths of a % - 140 units per 0.1 % = native Resonance (1400 per %), no dead zone */
+#endif
  if(fx_screen_active()&&index>=0&&(index<PARAMS||(FX_NKEYS>20&&index==20))&&lo==fx_lo[index]&&hi==fx_hi[index]){ /* run 21: + the saturator Level (1.6.8) */
-  if(key==NKEY(0x1b2u)||key==NKEY(0x1b4u)||key==NKEY(0x1b7u))return encoder_frequency_delta(slot,delta);
+  if(key==NKEY(0x1b2u)||key==NKEY(0x1b4u)||key==NKEY(0x1b7u))return encoder_frequency_delta(slot,delta,800);
   /* exp6 (finer steps): EQ gains move 0.5 dB (5 tenths), Mid Q 0.05 (5 hundredths) per native
      whole-number step, so the even run-9 feel (one display step per slow detent) is kept. */
   /* Run 21 (exp8b): one 0.5 dB / 0.05 Q display step per 3200 / 1600 units, i.e. the whole range (+-12 dB =
@@ -508,7 +521,10 @@ static int registry(void){
 }
 #define current_track ui_current_track
 __attribute__((weak,noinline,section(".text.sls"))) u32 ui_current_track(void){u32 t=0;return ui_owner(&t)?t:0;}
-static u32 track_index(void){u32 i=0;ui_get(PROJECT,0x131,&i);return i;}
+/* exp3n (hardware exp3m: Perform always showed track 1, Left / Right seemed dead): PROJECT is the 1.6.8 project object
+   (1.7.1: handle 0x101 there), whose key 131 is not the selected track on 1.7.1 - read the model's selection as every
+   other view does (kick_ui.c c5cba1d8) */
+static u32 track_index(void){return NFN(0x0812dc74,u32(*)(void*,u32))((u8*)MODEL+4,0x131)&7u;}
 static void refresh(Perf *s);
 /* Run 18: select track t through the native model event 37 (the Tracks view posts it; 0813BC3C selects). */
 void perf_track_select(u32 t){
@@ -748,14 +764,18 @@ int perf_dispatch(void *m,u32 code,u32 index){
   if(code==0xb0&&(s->arrow_down&bit)){s->arrow_down&=~bit;return 1;}
   if(code==0xaf&&s->active&&s->mview==1){
    s->arrow_down|=bit;
-   if(index==1||index==8){
-    u32 edit=index==8;
-    if(s->macro_edit!=edit){s->macro_edit=edit;refresh(s);}
-   }else{
-    int focus=(int)perf_macro_focus(-1)+(index==9?1:-1);
+   /* exp3r (9 Dec): the main area selects a TARGET. Up = the macro header always; Down = from the header the
+      focused macro's first target, then the next target below; Left / Right in the main area = the neighbour column with
+      targets (the same row when it has one, else its last); in the header Left / Right = the macro as before */
+   u32 m=perf_macro_focus(-1);MacroDisplay d;macro_snapshot(m,&d);
+   if(index==1){if(s->macro_edit){s->macro_edit=0;refresh(s);}}
+   else if(index==8){if(!s->macro_edit){if(d.count){s->macro_edit=1;s->macro_tgt=0;refresh(s);}}else if(s->macro_tgt+1u<d.count){s->macro_tgt++;refresh(s);}}
+   else if(!s->macro_edit){
+    int focus=(int)m+(index==9?1:-1);
     if(focus<0)focus=0;if(focus>7)focus=7;
     macro_select((u32)focus);refresh(s);
-   }
+   }else for(int c=(int)m+(index==9?1:-1);c>=0&&c<8;c+=index==9?1:-1){MacroDisplay e;macro_snapshot((u32)c,&e);if(!e.count)continue;
+    macro_select((u32)c);if(s->macro_tgt>=e.count)s->macro_tgt=e.count-1u;refresh(s);break;}
    return 1;
   }
   if(code==0xaf&&s->active&&!s->mview&&s->view&&(index==0||index==9)){
@@ -782,7 +802,7 @@ int perf_dispatch(void *m,u32 code,u32 index){
  return 0;
 }
 void perf_nav(u32 page){(void)page;Perf *s=perf(0);if(s&&!s->nav){for(u32 i=0;i<5;i++)B(PROJ_TAB_WIDGETS,i*0xd0u)=1;s->active=0;s->view=0;if(s->mview){s->mview=0;macro_view_set(0);}}}
-/* Run 19 (exp8 hardware).
+/* Run 19 (exp8 hardware: "mixer hold + pad for soloing ... left me stranded on an old weird settings page").
    The K16 hold controls (drums/controls.c, state 24048CC0: magic, button, used, await, page, ..., generation +2C)
    go back to the PAGE NUMBER they saved when LAUNCH/MIXER went down. Perform, Macro, Settings, Projects and Track
    FX are views of ours over the native pages 1A/13, and the hold's navigation to the Mixer ends them: the return
@@ -809,6 +829,10 @@ void perf_hold_reopen(u32 view){ /* after perf_nav: the PROJ view as toggle() op
 int perf_macro_view(void){Perf *s=perf(0);return s&&s->active&&s->mview==1?1:0;} /* run 18: no macro row on Perform */
 int perf_macro_targets(void){Perf *s=perf(0);return s&&s->active&&s->mview==1&&s->macro_edit;}
 /* One focused macro for Perform and the Macro tab; set < 0 only reads it. */
+/* exp3r: the footer ink of "M3 \xb7 Param" (playground_ui.c footer_colour): the target's track colour, -1 = not shown */
+int perf_macro_ink(void){Perf *s=perf(0);if(!s||!s->active||s->mview!=1||!s->macro_edit)return -1;MacroDisplay d;macro_snapshot(s->macro_focus&7u,&d);
+ if(s->macro_tgt>=d.count||d.targets[s->macro_tgt].track>7)return -1;return (int)(NFN(0x08140ebc,u32(*)(u32))(d.targets[s->macro_tgt].track)&0xffu);}
+unsigned perf_macro_target(int set){Perf *s=perf(0);if(!s)return 0;if(set>=0&&set<3)s->macro_tgt=(u32)set;return s->macro_tgt<3u?s->macro_tgt:0u;}
 u32 perf_macro_focus(int set){
  Perf *s=perf(0);if(!s)return 0;
  if(set>=0&&set<8){s->macro_focus=(u32)set;if(s->mview==1)macro_title(s->titles[0]);}
@@ -821,7 +845,7 @@ __attribute__((used,retain)) int perf_toolbar(void *model,void *out){
     in slots 0..3 (the current one lit, native tab style; a tap switches like the PROJ cycle), the view's own
     actions in the free slots 4/5 beside them: Perform/Macro Motion; Settings Set Time (slot 5 empty, exp7); Projects Save,
     Load (native ids). The firmware label is plain text on the left of the Settings footer (the footer title
-    text, where the other views show the view name), no button. */
+    text, where the other views show the view name), no button ("left of the footer, plain text"). */
  static const u16 tabs[4]={PERF_TAB,MACRO_TAB,SETTINGS_TAB,PROJECT_TAB};
  static const char *const names[4]={"Perform","Macro","Settings","Projects"};
  /* No divider lines on these four tabs (exp5 photo: stray dividers in the Settings footer): the native
@@ -844,7 +868,19 @@ __attribute__((used,retain)) int perf_toolbar(void *model,void *out){
   return changed|header_fixed_action(out,5,EV171(0x36u),"Set Time",0);} /* p171 s16: native Set Time 0x38 in 1.7.1 */
  {u32 h=0;char name[32];name[0]=0;
   if(NFN(0x08133960,int(*)(void*,u32,u32*))(MODEL,track_index(),&h)&&h)ui_name(&h,name);
-  name[23]=0;copy(out,name,0);}
+  name[23]=0;
+#if BENTO_FW==171
+  /* exp3r (9 Dec): a target selected on the Macro view - "M3 \xb7 Param" (pg_footer_ink: the target's track colour) */
+  u32 key=track_index()+1u;
+  if(s->mview==1&&s->macro_edit){MacroDisplay d;u32 m=s->macro_focus&7u;macro_snapshot(m,&d);if(s->macro_tgt<d.count){
+   u32 k=0;name[k++]='M';name[k++]=(char)('1'+m);name[k++]=' ';name[k++]=(char)0xb7;name[k++]=' ';
+   for(u32 j=0;j<11&&d.targets[s->macro_tgt].name[j];j++)name[k++]=d.targets[s->macro_tgt].name[j];name[k]=0;key|=(0x80u|m<<4|s->macro_tgt)<<8;}}
+  copy(out,name,0);
+  if(s->ttrack!=key){s->ttrack=key;changed=1;} /* exp3m (gesture 21: Left/Right chose the track, the name stayed) */
+#else
+  copy(out,name,0);
+#endif
+ }
  if(!s->mview){void *r=(u8*)out+NOFF_HDR(0x74)+5*48;if(H(r,44)||!B(r,0x20)){zero(r,48);B(r,0x20)=1;changed=1;}return changed;}
  return changed|header_fixed_action(out,5,MOTION_TOGGLE,
 #if BENTO_FW>=168
@@ -894,7 +930,7 @@ int perf_header(void *out,u32 caller){
  W(out,4)=(u32)s->titles[3];W(out,8)=(u32)s->titles[1];W(out,12)=(u32)s->titles[2];
  /* Run 18 (native_perform.png): Chord | Type | Voicing | Inversion | - | Velocity | Fixed Vel | -, and
     Arp | Mode | Rate | Octaves | Gate | Ratchet | Swing | BPM (the native project swing/tempo). */
- /* exp17 (22 Nov): three rows, the track strip gone
+ /* exp17 (22 Nov: "three things in two rows. chord, arp and general stuff"): three rows, the track strip gone
     (the track name is the footer title, Left/Right still switch tracks). Row 0 (the bar that also draws the piano)
     = Play, drawn third: Octave | Velocity | Fixed Vel | Root | Scale | - | - | BPM. The arp row's Swing is the project
     swing, which the arp now follows too; Ratchet stays a macro target only. */
@@ -1112,7 +1148,11 @@ int perf_bar_up(void *bar,void *point){
    /* p171 s17 (exp3j: a tap on Rate did not show Gate): refresh() re-reads values only; the row's keys come from
       perf_header, which runs when the page is built - so the page is built again (same page, same row focus) */
    if(k==KEY_ARATE||k==KEY_AGATE||k==KEY_BPM||k==KEY_SWING){if(k==KEY_ARATE||k==KEY_AGATE)s->tap_rate^=1u;else s->tap_bpm^=1u;
-    s->tap_rebuild=1;refresh(s);return 1;}}   /* not inside the touch dispatch: perf_tick builds the page again */
+    s->tap_rebuild=1;refresh(s);return 1;}   /* not inside the touch dispatch: perf_tick builds the page again */
+  /* exp3m (8 Dec): a tap on the Arp cell = on / off (no stepping through the modes - it jumped Off -> Latch); off
+     remembers the mode, on brings it back (On the first time); the cell's encoder chooses the mode (Off / On / Latch / Hold) */
+  if(k==KEY_ARP&&s->mview!=2&&s->mview!=3){PerfTrack *e=entry(s,current_track(),1);if(e){u32 j=(u32)(e-s->tracks);
+    if(e->arp){s->alast[j]=(u8)e->arp;e->arp=0;}else e->arp=s->alast[j]?s->alast[j]:1u;perf_tick();ui_commit();refresh(s);}return 1;}}
 #else
    if(k==KEY_ARATE||k==KEY_AGATE){s->tap_rate^=1u;refresh(s);return 1;}if(k==KEY_BPM||k==KEY_SWING){s->tap_bpm^=1u;refresh(s);return 1;}}
 #endif
@@ -1126,6 +1166,9 @@ int perf_bar_up(void *bar,void *point){
   u32 i=(u32)(x-6)/159u;if(i>7)i=7;
   int top=480-y;if(top<8||top>=428)return 1;
   s->macro_edit=top>=MACRO_BODY_TOP;
+  /* exp3r (9 Dec): a tap on a target selects it (a column without targets: the header stays selected) */
+  if(s->macro_edit){MacroDisplay d;macro_snapshot(i,&d);u32 j=top>=MACRO_TARGET_TOP?(u32)(top-MACRO_TARGET_TOP)/MACRO_TARGET_PITCH:0u;
+   if(!d.count){s->macro_edit=0;macro_select(i);refresh(s);ui_commit();return 1;}s->macro_tgt=j<d.count?j:d.count-1u;}
   if(!s->macro_edit)macro_touch(i);else{macro_select(i);if(top>=MACRO_TARGET_TOP&&top<MACRO_TARGET_TOP+3*MACRO_TARGET_PITCH)macro_binding_tap(i,(u32)(top-MACRO_TARGET_TOP)/MACRO_TARGET_PITCH);}
   refresh(s);
   ui_commit();return 1;

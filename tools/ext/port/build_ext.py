@@ -19,7 +19,7 @@ OUTLINE='always' if os.environ.get('EXT_OUTLINE','1' if 'EXT_FW171' in os.enviro
 DEFS=['-D'+d for d in os.environ.get('EXT_DEFINES','').split()]+(['-DEXT_CHORD_OVL=1'] if os.environ.get('EXT_CHORD_OVL')=='1' else [])   # p171: EXT_DEFINES='M7X_CORE' (m7core.bin loader, M7CORE.md)   # exp38: link-time optimisation (zig's own lld for its bitcode)
 BASE=0x38000000;MAX=0x10000-16;HDR=0x24 # exp28: 3800FFF0.. stays outside (Undo gate word, port/ext_ui.c)
 PAGES={'trackfx.c','drumsyn.c','chordedit.c'}   # p171 session 9: + the chord editor (OVL_CHD)   # exp54: page code moved out of the image, compiled with the build's own headers (below)
-DEFAULT=[H/'playground.c',H/'m7x.c',H/'drummer_view.c',H/'seqview.c',H/'aeabi.c',H.parents[1]/'drummer/engine/drummer.c',H/'slope.c',H/'fonts.c',H/'clip_claim.c',H/'berlin_view.c',H/'fxpic.c',H/'eucview.c',H/'msteps.c',H/'chordview.c',H/'arrange.c',H/'msdash.c',H/'trackfx.c',H/'drumsyn.c',H/'ovl.c'] # exp39: fxpic.c back and ovl.c - FX pictures and Stepper's view code are code overlays (ext_ovl.bin); exp28; exp30 seqview.c; exp36 m7x.c, slope.c; exp37 fonts.c, clip_claim.c; exp38 berlin_view.c (Stepper v2; fits since the .bss moved to SDRAM) and fxpic.c OUT of the default set (FX view pictures, 4.8 KB: pending; --fxpic builds the other variant: FX pictures instead of Stepper)
+DEFAULT=[H/'playground.c',H/'m7x.c',H/'drummer_view.c',H/'seqview.c',H/'aeabi.c',H.parents[1]/'drummer/engine/drummer.c',H/'slope.c',H/'fonts.c',H/'clip_claim.c',H/'berlin_view.c',H/'fxpic.c',H/'eucview.c',H/'msteps.c',H/'chordview.c',H/'arrange.c',H/'msdash.c',H/'trackfx.c',H/'drumsyn.c',H/'nav2.c',H/'mprof.c',H/'ovl.c'] # exp39: fxpic.c back and ovl.c - FX pictures and Stepper's view code are code overlays (ext_ovl.bin); exp28; exp30 seqview.c; exp36 m7x.c, slope.c; exp37 fonts.c, clip_claim.c; exp38 berlin_view.c (Stepper v2; fits since the .bss moved to SDRAM) and fxpic.c OUT of the default set (FX view pictures, 4.8 KB: maintainer decision pending; --fxpic builds the other variant: FX pictures instead of Stepper)
 if 'TESTMODUS' in os.environ.get('EXT_DEFINES','').split():DEFAULT.insert(DEFAULT.index(H/'ovl.c'),H.parents[1]/'port171/testmodus/rec.c')   # p171 Testmodus (1.7.1 addresses, not translated)
 if os.environ.get('EXT_CHORD_OVL')=='1':DEFAULT.insert(DEFAULT.index(H/'chordview.c')+1,H/'chordedit.c')   # p171 session 9: the chord editor in OVL_CHD (firmware built with BENTO_CHORD_OVL)
 def elf_symbols(path):
@@ -32,9 +32,9 @@ SLOT_END=0x3800FFF0
 # exp39: overlay code calls out as long calls (target("long-calls") on the overlay regions of the sources): lld would
 # otherwise share a long-branch thunk placed in one overlay with the others (same addresses); check_slot_refs refuses
 # any thunk in the slot and any branch from an overlay past its own end
-OVL={'.ovl_fx':1,'.ovl_stp':2,'.ovl_drm':3,'.ovl_euc':4,'.ovl_chd':5,'.ovl_arr':6,'.ovl_arp':7,'.ovl_msd':8,'.ovl_mst':9,'.ovl_tfx':10,'.ovl_dsy':11,'.ovl_tst':12}   # section -> overlay id (ovl.h)
+OVL={'.ovl_fx':1,'.ovl_stp':2,'.ovl_drm':3,'.ovl_euc':4,'.ovl_chd':5,'.ovl_arr':6,'.ovl_arp':7,'.ovl_msd':8,'.ovl_mst':9,'.ovl_tfx':10,'.ovl_dsy':11,'.ovl_tst':12,'.ovl_nav':13}   # section -> overlay id (ovl.h)
 SLOTSECS=dict(OVL,**{'.ovl_boot':0})   # p171 Testmodus: + the boot-only code, part of ext.bin itself (loaded with it, run once by init)
-ENTRIES={'.ovl_fx':{'fx_picture','pg_rows_o','pg_get_o','pg_set_o','slope_paint_o','tst_strings_o'},'.ovl_stp':{'draw','hw','touch','pads','lights','menu','event','ctext','frame','cclear'},'.ovl_drm':{'draw_all','ctext','rframe','cclear','hw','touch','menu','drum_header_o'},'.ovl_euc':{'euc_draw','euc_row','seq_header_o','seq_event_o','nr_tick_o','seq_grid_o'},'.ovl_mst':{'mst_draw','mst_tick','mst_touch','mst_hw_o'},'.ovl_chd':{'ced_o','cv_draw','cv_tick','cv_touch','cv_pg_header','cv_pg_hw','cv_pg_toggle'},'.ovl_arr':{'arr_tick_o','arr_hw_o','arr_lights_o'},'.ovl_arp':{'arr_paint_o'},'.ovl_msd':{'msd_o'},'.ovl_tfx':{'tfx_o'},'.ovl_dsy':{'dsy_o'},'.ovl_tst':{'tst_frame_o'},'.ovl_boot':{'init'}}  # resident code may reach only these (after ovl_use)
+ENTRIES={'.ovl_fx':{'fx_picture','pg_rows_o','pg_get_o','pg_set_o','slope_paint_o','tst_strings_o'},'.ovl_stp':{'draw','hw','touch','pads','lights','menu','event','ctext','frame','cclear','hdr_tap'},'.ovl_drm':{'draw_all','ctext','rframe','cclear','hw','touch','menu','drum_header_o'},'.ovl_euc':{'euc_draw','euc_row','seq_header_o','seq_event_o','nr_tick_o','seq_grid_o'},'.ovl_mst':{'mst_draw','mst_tick','mst_touch','mst_hw_o','mst_pad_o'},'.ovl_chd':{'ced_o','cv_draw','cv_tick','cv_touch','cv_pg_header','cv_pg_hw','cv_pg_toggle'},'.ovl_arr':{'arr_tick_o','arr_hw_o','arr_lights_o'},'.ovl_arp':{'arr_paint_o'},'.ovl_msd':{'msd_o','sqb_o'},'.ovl_tfx':{'tfx_o'},'.ovl_nav':{'nav2_o'},'.ovl_dsy':{'dsy_o'},'.ovl_tst':{'tst_frame_o'},'.ovl_boot':{'init'}}  # resident code may reach only these (after ovl_use)
 def sections(path):
  out=subprocess.run(['llvm-readelf','-S','--wide',str(path)],capture_output=True,text=True,check=True).stdout;r={}
  for l in out.splitlines():
@@ -144,7 +144,7 @@ def build(build,out,sources,corrupt=None):
  end=sym['__ext_end']-BASE;bss=sym['__ext_bss_end']-sym['__ext_end']
  boot=sym['__boot_end']-slot if '__boot_end' in sym else 0
  if boot:end=slot+boot-BASE;assert bss==0,'bss with boot code'   # p171 Testmodus: the file reaches into the slot (boot-only code)
- xbss=sym['__xbss_end']-sym['__xbss_start'];assert sym['__xbss_start']==0xC7FD0000 and xbss<=0x30000,('SDRAM bss',hex(sym['__xbss_start']),xbss)   # exp38
+ xbss=sym['__xbss_end']-sym['__xbss_start'];assert sym['__xbss_start']==0xC7FC0000 and xbss<=0x40000,('SDRAM bss',hex(sym['__xbss_start']),xbss)   # exp38; exp3m: 256 KB at C7FC0000
  assert len(img)<=end,(len(img),end);img+=bytes(end-len(img))
  assert end+bss<=MAX or corrupt=='oversize',('extension too big',end,bss)
  magic,fmt,_,_,_,_,load,_,count=struct.unpack_from('<9I',img,0)
@@ -164,11 +164,11 @@ def build(build,out,sources,corrupt=None):
    d=ovls[i]+bytes(-len(ovls[i])%4);ent+=struct.pack('<4I',i,off+len(body),len(ovls[i]),zlib.crc32(ovls[i]));body+=d
   f=bytearray(struct.pack('<8I',0x314f4750,1,off+len(body),0,crc,slot,need,len(ids))+ent+body)
   struct.pack_into('<I',f,12,zlib.crc32(bytes(f[16:])));ovl_out.write_bytes(bytes(f));ovl_size=len(f)
-  assert len(f)<=0x16000,('ext_ovl.bin over the ovl.c buffer',len(f))   # exp48: ovl.c OVL_CAP (exp51: 0xF000, exp52d: 0x10000, exp54: 0x16000)
+  assert len(f)<=0x1a000,('ext_ovl.bin over the ovl.c buffer',len(f))   # exp48: ovl.c OVL_CAP (exp3l: 0x18000, exp51: 0xF000, exp52d: 0x10000, exp54: 0x16000)
  return dict(resident=sym['__ext_end']-BASE,boot=boot,slot=slot,slot_size=need,ovl={i:len(d) for i,d in ovls.items()},ovl_file=ovl_size,size=end,bss=bss,xbss=xbss,fw_len=len(fw),fw_crc=zlib.crc32(fw),crc=struct.unpack_from('<I',img,12)[0],hooks=count,symbols=sym) # exp36: symbols for tests
 if __name__=='__main__':
  p=argparse.ArgumentParser();p.add_argument('--build',type=Path,required=True);p.add_argument('--out',type=Path,required=True)
  p.add_argument('--source',action='append',type=Path);p.add_argument('--berlin',action='store_true',help='kept for old scripts: Stepper is in the default set since exp38');p.add_argument('--fxpic',action='store_true',help='kept for old scripts: since exp39 both are in the default set (overlays)');p.add_argument('--corrupt',choices=['crc','fw','magic','oversize'])
  a=p.parse_args();r=build(a.build,a.out,a.source or DEFAULT,a.corrupt)
  print('ext.bin %d bytes (+%d bss in SRAM4, %d bss in SDRAM), %d hooks, linked against bento1.bin %d bytes crc %08x'%(r['size'],r['bss'],r['xbss'],r['hooks'],r['fw_len'],r['fw_crc']))
- print('overlay slot %08x..%08x (%d B): %s; ext_ovl.bin %d bytes; free %d B'%(r['slot'],SLOT_END,r['slot_size'],', '.join('%s %d B'%({1:'FX',2:'Stepper',3:'Drummer',4:'Euclid+Seq',5:'Chord',6:'Arrange',7:'Arrange drawing',8:'Multisample',9:'Steps',10:'Track FX',11:'Drum synth',12:'Testmodus'}[i],n) for i,n in r['ovl'].items()),r['ovl_file'],r['slot']-BASE-r['resident'])+(' (boot-only code in the slot: %d B)'%r['boot'] if r['boot'] else ''))
+ print('overlay slot %08x..%08x (%d B): %s; ext_ovl.bin %d bytes; free %d B'%(r['slot'],SLOT_END,r['slot_size'],', '.join('%s %d B'%({1:'FX',2:'Stepper',3:'Drummer',4:'Euclid+Seq',5:'Chord',6:'Arrange',7:'Arrange drawing',8:'Multisample',9:'Steps',10:'Track FX',11:'Drum synth',12:'Testmodus',13:'nav2'}[i],n) for i,n in r['ovl'].items()),r['ovl_file'],r['slot']-BASE-r['resident'])+(' (boot-only code in the slot: %d B)'%r['boot'] if r['boot'] else ''))

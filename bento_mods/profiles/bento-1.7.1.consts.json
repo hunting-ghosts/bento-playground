@@ -25,7 +25,6 @@
   "0x468": "0x470"
  },
  "eu4_work/integration/clip_motion.h": {
-  "0x1032": "0x1034",
   "0x450": "0x458",
   "0x454": "0x45c"
  },
@@ -103,7 +102,6 @@
   "0xe04": "0xe5c"
  },
  "eu4_work/integration/kit_seq_ui.c": {
-  "0x1032": "0x1034",
   "0x113e4": "0x11424",
   "0x113e8": "0x11428",
   "0x11400": "0x11440",
@@ -138,7 +136,6 @@
   "0x468": "0x470"
  },
  "eu4_work/integration/melodic_lock_ui.c": {
-  "0x102d": "0x102f",
   "0x11bca0": "0x11bd50",
   "0x11bcc0": "0x11bd70",
   "0x11bcd0": "0x11bd80",
@@ -206,14 +203,6 @@
   "0x11cd00": "0x11cdb0"
  },
  "eu4_work/integration/seq_nav_ui.c": {
-  "0x1014": "0x1016",
-  "0x102d": "0x102f",
-  "0x102e": "0x1030",
-  "0x102f": "0x1031",
-  "0x1030": "0x1032",
-  "0x1032": "0x1034",
-  "0x1041": "0x1043",
-  "0x1042": "0x1044",
   "0x125dac": "0x125e5c"
  },
  "eu4_work/integration/step_lock_ui.c": {
@@ -400,7 +389,7 @@
   "0x7d64": "0x7da4",
   "0x7da0": "0x7de0",
   "0xebf0": "0xeea4",
-  "0xebf0@282": "0xebf0"
+  "0xebf0@cell27": "0xebf0"
  },
  "tools/ext/port/slope.c": {
   "0x468": "0x470",
@@ -436,5 +425,13 @@
   "0x6fbc": "0x707c"
  },
  "_s15_7dec": "Session 15 (exp3g): scan of compiled sources for view offsets that other files already translate but these did not (views171 stepview/pianoview/kickview give the same values): workflow_ui/header_actions/seq_nav_ui piano tab +125DAC -> +125E5C, workflow_ui/playground_ui step-view pad +11400 -> +11440, kit_seq_ui/synth_draw sample pad page (vt 0819E624) members. holdstep.c: native step press encodes the held-table index as i+0x4508 (1.6.8 0815F056 add #0x4500; adds #8) = i+0x4518 in 1.7.1 (08165FA2 add #0x4500; adds #0x18), so step_press computed i+16 and never remembered a physical step. Mixer: column stride MIXER_COLUMN 0x750 -> 0x7FC (views171 mixer: column i at +0x34+i*0x750 moves by i*0xAC for all 16 columns, fields +0x34/+0x1F5/+0x2A4 inside a column unchanged); with 0x750 every strip read its track handle from the wrong place (Mixer static on hardware exp3e).",
- "_s16_7dec": "playground_ui.c 0xe0b4 (step view's native 16-step frame child, hidden from the Playground cell paint) is NOT the mixer member 0xe0b4: the step view (vtable 081AFFB4) keeps it at +0xE0B4 in 1.7.1 (emulator child walk: box vtable 081C4810, rect 6,230,1270,176, colour F2; 1.6.8 exp52d same offset, hidden). The s9 'view mixer' translation to 0xebbc wrote +0xEBEC and left the frame visible (exp3h Steps/Euclid). | playground_ui.c MODEL+0x2540 (Launch pad window, 1.6.8 store 0813B4EC str [MODEL+0x2000,#0x540]) -> +0x255C (1.7.1 0813E312/0813E328 str [MODEL+0x2000,#0x55C]); STATUS.md's +2580 guess was wrong. Gesture test: Launch Down did not move the pad window."
+ "_s16_7dec": "playground_ui.c 0xe0b4 (step view's native 16-step frame child, hidden from the Playground cell paint) is NOT the mixer member 0xe0b4: the step view (vtable 081AFFB4) keeps it at +0xE0B4 in 1.7.1 (emulator child walk: box vtable 081C4810, rect 6,230,1270,176, colour F2; 1.6.8 exp52d same offset, hidden). The s9 'view mixer' translation to 0xebbc wrote +0xEBEC and left the frame visible (photo exp3h Steps/Euclid). | playground_ui.c MODEL+0x2540 (Launch pad window, 1.6.8 store 0813B4EC str [MODEL+0x2000,#0x540]) -> +0x255C (1.7.1 0813E312/0813E328 str [MODEL+0x2000,#0x55C]); STATUS.md's +2580 guess was wrong. Gesture test: Launch Down did not move the pad window.",
+ "tools/ext/port/nav2.c": {
+  "0x19d0": "0x19ec",
+  "0x125dac": "0x125e5c",
+  "0x11bca0": "0x11bd50",
+  "0x11bcc0": "0x11bd70",
+  "0x468": "0x470"
+ },
+ "_nav2_exp3m": "exp3m: nav2.c (2:8 level) offsets as in seqview.c / msteps.c (piano view tab +125DAC, header keys +11BCC0, cells +11BCA0, slot width 468) and the model pad records +19D0 (native_ids.h NOFF_MODEL_PADS 171: +19EC; the exp3l nav2 flushed the 1.6.8 address)."
 }

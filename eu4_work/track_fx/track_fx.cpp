@@ -3,6 +3,12 @@
 #include "vendor/DaisySP-LGPL/Source/Filters/biquad.h"
 #include <math.h>
 #include <new>
+/* cpu1 (9 Dec, crackles): the math runtime's own fabsf / fmaxf (arm_support/math_runtime.cpp) inlined here - the
+   same expressions, so the same bits; with -fno-builtin they were an out-of-line call per sample and channel. */
+static inline float tf_fabsf(float x){return x<0?-x:x;}
+static inline float tf_fmaxf(float a,float b){return a>b?a:b;}
+#define fabsf tf_fabsf
+#define fmaxf tf_fmaxf
 
 namespace {
 constexpr uint32_t MAGIC=0x31584654u;
@@ -109,6 +115,25 @@ float hard_clip(float x,float ceiling){
     if(y>1)y=1;else if(y<-1)y=-1;
     return y*ceiling;
 }
+/* cpu2 (9 Dec 2026: "ja" to ~1 ULP): the same curves with the ceiling division as a multiply by its reciprocal
+   (inv = 1/ceiling once per block, per sample only while the ceiling glides). Not bit-identical to soft_clip/hard_clip
+   (x*inv vs x/ceiling differs by <= 1 ULP before the curve); the SoftLimit division itself is kept. Only in the m7core
+   module (TF_RECIP, modules.py); the image's own copy keeps the divisions (its audio text has no room). */
+#ifdef TF_RECIP
+static inline float soft_clip_r(float x,float ceiling,float inv){
+    float y=daisysp::SoftClip(x*inv);
+    if(y>1)y=1;else if(y<-1)y=-1;
+    return y*ceiling;
+}
+static inline float hard_clip_r(float x,float ceiling,float inv){
+    float y=x*inv;
+    if(y>1)y=1;else if(y<-1)y=-1;
+    return y*ceiling;
+}
+#else
+#define soft_clip_r(x,c,inv) soft_clip(x,c)
+#define hard_clip_r(x,c,inv) hard_clip(x,c)
+#endif
 float level_gain(uint32_t clip){int db=TF_CLIP_LEVEL_DB(clip);return db?powf(10,float(db)*.05f):1.f;}
 #endif
 bool overlap(const float *l,const float *r,size_t n){
@@ -168,6 +193,9 @@ extern "C" __attribute__((used,retain)) int tf_process(void *p,unsigned track,fl
     bool clip_moving=t.clip_wet!=float(CLIP_ON(s)), ceiling_moving=t.ceiling!=t.ceiling_target;
     bool makeup_moving=t.makeup+(t.makeup_target-t.makeup)*b->smooth!=t.makeup;
     bool coeff_moving=false;
+#if defined(TF_SATURATOR)&&defined(TF_RECIP)
+    float inv_ceiling=1.f/t.ceiling;   /* cpu2 */
+#endif
     for(unsigned j=0;j<3;j++){
       const Coeff &x=t.now[j],&y=t.target[j];
       if(x.b0+(y.b0-x.b0)*coeff_alpha!=x.b0 || x.b1+(y.b1-x.b1)*coeff_alpha!=x.b1 ||
@@ -186,7 +214,11 @@ extern "C" __attribute__((used,retain)) int tf_process(void *p,unsigned track,fl
         if(clip_moving){t.clip_wet+=(float(CLIP_ON(s))-t.clip_wet)*b->smooth;
           if(fabsf(t.clip_wet-float(CLIP_ON(s)))<1e-4f){t.clip_wet=float(CLIP_ON(s));clip_moving=false;}}
         if(ceiling_moving){t.ceiling+=(t.ceiling_target-t.ceiling)*b->smooth;
-          if(fabsf(t.ceiling-t.ceiling_target)<1e-4f*t.ceiling_target){t.ceiling=t.ceiling_target;ceiling_moving=false;}}
+          if(fabsf(t.ceiling-t.ceiling_target)<1e-4f*t.ceiling_target){t.ceiling=t.ceiling_target;ceiling_moving=false;}
+#if defined(TF_SATURATOR)&&defined(TF_RECIP)
+          inv_ceiling=1.f/t.ceiling;   /* cpu2: only while the ceiling glides */
+#endif
+        }
 #ifdef TF_SATURATOR
         if(level_moving){t.level+=(level_target-t.level)*b->smooth;
           if(fabsf(t.level-level_target)<1e-4f*level_target){t.level=level_target;level_moving=false;}}
@@ -213,9 +245,13 @@ extern "C" __attribute__((used,retain)) int tf_process(void *p,unsigned track,fl
 #ifdef TF_SATURATOR
           // Run 17 saturator: Soft keeps the exact previous expression, Hard clamps; Level after the curve
           // (a Level of 0 dB is exactly 1 and skipped, so old settings stay bit-exact).
-          float a=hard?hard_clip(l,t.ceiling):soft_clip(l,t.ceiling),z=hard?hard_clip(r,t.ceiling):soft_clip(r,t.ceiling);
+          float a=hard?hard_clip_r(l,t.ceiling,inv_ceiling):soft_clip_r(l,t.ceiling,inv_ceiling),z=hard?hard_clip_r(r,t.ceiling,inv_ceiling):soft_clip_r(r,t.ceiling,inv_ceiling);   /* cpu2 */
           if(t.level!=1){a*=t.level;z*=t.level;}
-          if(TF_CLIP_RAW(s.clip_enabled)){a/=t.ceiling;z/=t.ceiling;} /* run 21: Auto Off */
+          #ifdef TF_RECIP
+          if(TF_CLIP_RAW(s.clip_enabled)){a*=inv_ceiling;z*=inv_ceiling;} /* cpu2 */
+#else
+          if(TF_CLIP_RAW(s.clip_enabled)){a/=t.ceiling;z/=t.ceiling;}
+#endif /* run 21: Auto Off */
           l=mix(l,a,t.clip_wet);
           r=mix(r,z,t.clip_wet);
 #else

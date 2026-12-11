@@ -1,5 +1,5 @@
 /* R6.6 Berlin-school transpose, audio core (M7). Maintainer decisions:
- * design note Bento_R6_6_Plan_2026-11-07.md.
+ * project doc design note Bento_R6_6_Plan_2026-11-07.md.
  *
  * - tr_press/tr_release sit between the CH6 pad-module post sites and
  *   chord_press/chord_release. While the selected track's Transpose is On

@@ -131,8 +131,12 @@ __attribute__((used,noinline)) void cv_draw(void *g,void *ctx){
  if(ps>=0&&(u32)ps*960u>=t0&&(u32)ps*960u<t1){int x=X((u32)ps*960u);box(x+4,246,X((u32)ps*960u+960u)-x-8,2,TEXT);}
  if(pm&&PG.sel<0)cur=PG.s;
  /* the cursor chord's notes on three octaves */
- u32 set[4]={0,0,0,0};int lo=48;
- for(u32 k=0;k<n;k++)if(!empty&&cs[k].s<=cur&&cur<cs[k].e){for(u32 j=0;j<4;j++)set[j]=cs[k].set[j];for(u32 p=0;p<128;p++)if(set[p>>5]>>(p&31)&1u){lo=(int)(p/12u*12u);break;}break;}
+ /* exp3w (Up / Down octave looked like nothing happened - the keyboard followed the chord): the 3-octave window
+    stays where it is and moves only when the chord leaves it, so an octave change visibly moves the lit keys */
+ static int kb_lo1;u32 set[4]={0,0,0,0};int lo=kb_lo1?kb_lo1-1:48;   /* .bss: 0 = not set yet */
+ for(u32 k=0;k<n;k++)if(!empty&&cs[k].s<=cur&&cur<cs[k].e){for(u32 j=0;j<4;j++)set[j]=cs[k].set[j];int mn=-1,mx=-1;
+  for(u32 p=0;p<128;p++)if(set[p>>5]>>(p&31)&1u){if(mn<0)mn=(int)p;mx=(int)p;}
+  if(mn>=0&&(mn<lo||mx>lo+35)){lo=mn/12*12;if(mx>lo+35)lo=mx/12*12-24;if(lo<0)lo=0;kb_lo1=lo+1;}break;}
  static const u8 wk[7]={0,2,4,5,7,9,11};int kw=1232/21,ky=316,kh=80;u32 nl2=0;
  for(int k=0;k<21;k++){int p=lo+12*(k/7)+wk[k%7],x=24+k*kw;u32 on=p<128&&(set[p>>5]>>(p&31)&1u);box(x,ky,kw-2,kh,on?0xf0u|tc:0x62u);
   if(on&&nl2<8u){char nm[6];u32 q=put(nm,nn[p%12]);nm[q++]=(char)('0'+(p/12-1<0?0:p/12-1));nm[q]=0;textl(clab[32+nl2],ctx,x,ky+kh-20,kw-2,16,nm,BG,0xf0u|tc,3,2);nl2++;}}
@@ -167,7 +171,7 @@ static u32 pg_pitches(u32 i,int *p){
  if(n<=0){c.inversion=0;n=chord_notes(&c,p);}return n>0?(u32)n:0u;}
 /* exp46 (2 Dec): a note belongs to a chord when another note starts at the same tick; single notes are the melody */
 __attribute__((noinline)) static int is_chord(void *nl,u32 cnt,u32 i,u32 t){u32 f[6];for(u32 j=0;j<cnt;j++)if(j!=i&&N_READ(nl,j,f)&&B(f,0)==1&&f[1]==t)return 1;return 0;}
-/* exp46 (2 Dec): a new clip length
+/* exp46 (2 Dec: "when i increase the length i want it to automatically multiply the content"): a new clip length
    (Bars in the Chord view, Prog Len in Progression mode) - the melody repeats to fill it (cut at the end; shorter = cut),
    the chords stretch / shrink in proportion (whole sixteenths), the Chord view's chord list and the progression too;
    one Undo step. Returns 1 when the length changed. */

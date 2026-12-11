@@ -105,7 +105,7 @@ class Pruefung(unittest.TestCase):
         T.drain(d2,120);r2=T.rows(T.csv(d2,2));s.assertEqual([x[1:2]+x[4:7] for x in r2 if x[1].startswith('task_')],
             [['task_list','%08x'%R.fnv(TASKS),'5','4'],['task_start','T4','4','5'],['task_done','T4','4','1'],['task_start','T5','5','5'],
              ['task_done','T5','5','2'],['task_end','','4','1']])
-        # the report (read_testlog) over both sessions, as the maintainer uploads them
+        # the report (read_testlog) over both sessions, as the owner uploads them
         tmp=Path(tempfile.mkdtemp());
         try:
             for sess,text,bm in (('0001',log1,bmp1),('0002',T.csv(d2,2),{n:T.read(d2,'Playground/Testlog/0002/'+n) for n in [x[4] for x in r2 if x[1]=='shot']})):

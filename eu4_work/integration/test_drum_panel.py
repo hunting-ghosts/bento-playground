@@ -238,7 +238,7 @@ class Tests(unittest.TestCase):
             self.assertTrue(np.array_equal(*glyphs), value)
 
     def test_readouts_use_large_white_values_and_native_size_dim_labels_on_black(self):
-        # Run 16 (OWNER RULE, design/native/native_settings_drum.png): every text at the native size (Rajdhani 24,
+        # Run 16 (MAINTAINER RULE, design/native/native_settings_drum.png): every text at the native size (Rajdhani 24,
         # font 0): values white, labels dim grey, section titles in the track colour (mixed case); never font 3.
         p = Drums()
         labels = []

@@ -16,7 +16,7 @@ M7 extension (code from \Playground\m7.bin in ITCM, port/m7x_audio.cpp):
 - Hook 1: sampler filter process 08082400 at all three callers, each with its owner object in the context word
   2404CE48 (then T[1]):
   0809389E in the sampler root's voice postprocess 08093800 (root r0 -> r7; root vtable 080ACE3C) -> m7x_s1 (r7);
-  08075822 in 08075600 (r0 -> r6 at 08075622; called by the generic instrument process 08074020 with its this
+  08075822 in 08075600 (r0 -> r6 at 08075622; called by the generic instrument process 08074020 with its this,
   vtable 080ACB00) and 0809876A in 080986C0 (r0 -> r6 at 080986E2; called by 080978A0 with its this, vtable
   080ACEC4, process 0809B781 at slot 2) -> m7x_s2 (r6). All three classes share the base slot 3 080545E1; handle +0C.
 A veneer jumps through the hook table (stock target until an extension installs its entry).

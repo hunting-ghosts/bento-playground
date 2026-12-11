@@ -17,7 +17,10 @@ from unicorn.arm_const import *
 H=Path(__file__).resolve().parent;sys.path.insert(0,str(H));sys.path.insert(0,str(H/'m7core'))
 import m7core171 as M,sites171 as S
 STOCK=Path(os.environ.get('STOCK171','fw171/bento1.bin')).read_bytes();B=0x08040000
-TREE=os.environ.get('TREE171','work/p171/tree')
+TREE=os.environ.get('TREE171')
+if not TREE:   # exp3m: the old default tree (work/p171/tree) is stale (no Ladder): translate this checkout once
+ import subprocess;TREE=tempfile.mkdtemp(prefix='tree171_')+'/t'
+ subprocess.run([sys.executable,str(H/'make_tree171.py'),'--profile','work/p171/profile171.json','--out',TREE,'--patch',str(H.parents[1]/'bento_mods/profiles/bento-1.7.1.patch'),'--layout',str(H/'tree_layout171.json'),'--experimental'],check=True,stdout=subprocess.DEVNULL)
 W=M.writes(STOCK,heap=True);IMG=bytes(M.apply(STOCK,W));_,SYM=M.build_resident(STOCK)
 IDX,DEF=M.hook_table(SYM)
 REGS=[UC_ARM_REG_R0+i for i in range(13)]
@@ -116,7 +119,7 @@ class Reset(unittest.TestCase):
   """full build: the M7 reset zeroes our RAM, publishes the K16 state, then runs the stock .data copy bounds"""
   w=M.writes(STOCK,full=True);img=bytes(M.apply(STOCK,w))
   s.assertEqual(bytes(M.revert(img,w)),STOCK,'exact revert')
-  u=dev(img);u.mem_write(0x24040000,b'\xa5'*0x8da0)
+  u=dev(img);u.mem_write(0x24040000,b'\xa5'*0xa890)   # exp3l: up to the heap flag 2404A880 (RESET_ZERO; the old 0x8DA0 window made its slice empty)
   for x in REGS:u.reg_write(x,0x11111111)
   u.reg_write(UC_ARM_REG_SP,0x2404d800)
   end=[]
@@ -126,7 +129,7 @@ class Reset(unittest.TestCase):
   s.assertEqual(end,[M.RESET+4])
   s.assertEqual((u.reg_read(UC_ARM_REG_R0),u.reg_read(UC_ARM_REG_R1)),(0x080adfbc,0x080ae00c),'stock literal loads replayed')
   s.assertEqual([u.reg_read(x) for x in REGS[2:]],[0x11111111]*11);s.assertEqual(u.reg_read(UC_ARM_REG_SP),0x2404d800)
-  m=bytes(u.mem_read(0x24040000,0x8da0))
+  m=bytes(u.mem_read(0x24040000,0xa890))
   st=m[0x8ca0:0x8cc0]
   s.assertEqual(st[:4],b'BMS1');s.assertEqual(st[12],1);s.assertEqual(st[16:32],bytes(range(16)))
   for a,n in M.RESET_ZERO:
@@ -144,13 +147,13 @@ class PadInput(unittest.TestCase):
  """the pad-input chain adapter (Kit/Seq -> K16 hold controls -> W21) on modelled state; ARMv8-AArch32 mode
  (Unicorn's M profile does not execute SDRAM)"""
  REC=0x24060000;Q=0x24070000
- def setup(s,magic=True,mask=0,running=0,held_bits=0,kitseq=0):
+ def setup(s,magic=True,mask=0,running=0,held_bits=0,kitseq=0,tag=0,kheld=0):
   img,r=module();u=Uc(UC_ARCH_ARM,UC_MODE_THUMB)
   u.mem_map(0x08000000,0x200000);u.mem_write(B,IMG)
   for a,n in ((0x24000000,0x80000),(0xc1000000,0x40000),(0x30000000,0x40000)):u.mem_map(a,n)
   u.mem_write(0xc1000000,img)
   st=0x24048ca0
-  if magic:u.mem_write(st,struct.pack('<IHH',0x31534d42,held_bits,0)+bytes([0,0,0,0,1,0,kitseq,0])+bytes(range(16)))
+  if magic:u.mem_write(st,struct.pack('<IHH',0x31534d42,held_bits,kheld)+bytes([0,0,0,0,1,0,kitseq,tag])+bytes(range(16)))
   rec=s.REC;u.mem_write(rec+0x2410,struct.pack('<H',mask))
   tr=0x24068000;u.mem_write(rec+0x8d0,struct.pack('<I',tr));u.mem_write(tr+0x40,bytes([running]))
   u.mem_write(0x2401c92c,struct.pack('<I',s.Q))   # producer: queue head/tail at +0x2180/+0x21A0 = 0 (room)
@@ -189,6 +192,22 @@ class PadInput(unittest.TestCase):
   u,r=s.setup(mask=0x400);end,_=s.press(u,r,pad=9);s.assertEqual(end,[0x08090f10]);s.assertEqual(s.posts[0][4],6,'MIXER stays')
  def test_no_modifier_native(s):
   u,r=s.setup(mask=0);end,_=s.press(u,r);s.assertEqual(end,[0x08090f22]);s.assertEqual(s.posts,[])
+ def test_nav2_level_owns_pads_under_modifiers(s):
+  """exp3m: gate byte +14 = 2 (nav2 second level): the pad is silent and goes to the M4 as a Kit/Seq record (12 press,
+  13 release, tail byte +15 = nav2's tag) - also while LAUNCH / TRACKS / FX / SEQ / INST is held (modifier skipped)"""
+  for m in (0,0x1000,0x2000,0x200,0x10,0x20,0x400):
+   u,r=s.setup(mask=m,kitseq=2,tag=0xa3);end,_=s.press(u,r,pad=9)
+   s.assertEqual(end,[0x08090f10],hex(m));s.assertEqual(len(s.posts),1,hex(m))
+   s.assertEqual(s.posts[0][1:],(0x314d5442,0x3151534b,9,12,0x315254a3),hex(m))
+  u,r=s.setup(mask=0x1000,kitseq=2,tag=0xa3,kheld=1<<9);end,_=s.press(u,r,new=0,old=1,pad=9)
+  s.assertEqual(end,[0x08090f10]);s.assertEqual(s.posts[0][3:5],(9,13),'release of an owned pad: action 13')
+  u,r=s.setup(mask=0x1000,kitseq=2,held_bits=1<<9);end,_=s.press(u,r,pad=9)
+  s.assertEqual(s.posts,[],'a pad K16 already holds is not taken')
+ def test_kitseq_gate_still_yields_to_modifiers(s):
+  u,r=s.setup(mask=0x2000,kitseq=1);end,_=s.press(u,r,pad=9)
+  s.assertNotEqual(s.posts[0][2],0x3151534b,'TRACKS held: K16, not Kit/Seq')
+  u,r=s.setup(mask=0,kitseq=1,tag=5);end,_=s.press(u,r,pad=4);s.assertEqual(s.posts[0][1:],(0x314d5442,0x3151534b,4,12,0x31525405))
+  u,r=s.setup(mask=0,kitseq=3);end,_=s.press(u,r,pad=4);s.assertEqual(end,[0x08090f22],'other gate values: native');s.assertEqual(s.posts,[])
 def run_with_T(img,start,seed,i,probe):
  u=dev(bytes(img));u.mem_write(0x2404a740+4*i,struct.pack('<I',probe|1))
  u.mem_write(probe,b'\x00\xbf'*8)   # nops (never executed: the hook stops on arrival)

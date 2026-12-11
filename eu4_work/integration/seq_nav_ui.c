@@ -4,10 +4,17 @@
 #include "kit_seq.h"
 #include "../../chord_work/device.h"
 int chord_view_visible(void);void chord_view_set(int);
-void piano_mode_set(void*,int);int piano_select_toggle(void*);int piano_selecting(void*);
+void piano_mode_set(void*,int);int piano_custom_view(void);int piano_select_toggle(void*);int piano_selecting(void*);
 #define PROJECTS 0x1062u
 #define SETTINGS 0x1063u
 #define DATETIME 0x1064u
+#define DELETE_SEL 0x108fu   /* exp3r: burger Delete = the selected steps / notes only (ours; no stock id) */
+#if BENTO_FW==171
+#define SDCARD (0x1000u|0x0au)   /* exp3r (burger audit): the stock 1.7.1 microSD Mode id 100A (NUI(101D) sent 1021); written so the
+                                    1.7.1 constant table does not shift it */
+#else
+#define SDCARD NUI(0x101d)
+#endif
 /* R6 burger actions, routed once from the model to the visible editor:
    1086 Clear (piano: the former footer Clear 4D; one-shot: Clear 102C, which
    clears only selected steps when there are any), 1085 Select None. */
@@ -16,16 +23,29 @@ static int nav_menu_action(u32 code){
 #if BENTO_FW>=168
  if(code==0x1088u){extern int ext_ui(u32,u32,u32,u32,u32);ext_ui(9,(u32)(B(MODEL,0x12c)==0x17?piano_current_view():step_current_view()),0,0,0);return 1;} /* exp30: burger Step Len (merged Seq view) */
 #endif
- if(code!=0x1085u&&code!=0x1086u)return 0;
  u32 page=B(MODEL,0x12c);
+ if(code>=0x10b0u&&code<=0x10b6u){extern int ext_ui(u32,u32,u32,u32,u32);ext_ui(17,code,page,0,0);return 1;}   /* exp3s: Duplicate, the Seq burger's pages, lane actions (seqview.c) */
+ if(code!=0x1085u&&code!=0x1086u&&code!=DELETE_SEL)return 0;
+ /* exp3r (burger audit: Clear emptied the Euclid row's notes, Hits still read 16): in Euclid, Clear = Hits 0 (the generator
+    removes the row's notes with Undo, and the header follows) */
+ if(code==0x1086u){extern int seq_eu_clear(void*);extern int piano_eu_clear(void);
+  if(page==0x27?seq_eu_clear(step_current_view()):piano_custom_view()&&!chord_view_visible()&&piano_eu_clear())return 1;}
+ /* exp3r (9 Dec): Clear = the whole clip whatever is selected (the selection is dropped first); Delete = the selected
+    steps / notes only, nothing without a selection */
  if(page==0x17){void *v=piano_current_view();if(!v)return 1;
-  if(code==0x1085u){extern int piano_select_none(void*);piano_select_none(v);return 1;}
-  u32 e[5]={NEV(0x4d),W(MODEL,0x144),0,0,0};NFN(0x0815a598,int(*)(void*,void*))(v,e);return 1;}
+  int sel=(int)W((u8*)v+0x38,0x1254)>0;if(code==DELETE_SEL&&!sel)return 1;
+  if(code==0x1085u){extern int piano_select_none(void*);if(sel)piano_select_none(v);return 1;}
+  /* Clear = the native Clear Seq (stock Launch menu 1030: every note of the clip, emulator); Delete = 4D (the selected notes) */
+  u32 e[5]={code==DELETE_SEL?NEV(0x4d):NUI(0x102cu),W(MODEL,0x144),0,0,0};NFN(0x0815a598,int(*)(void*,void*))(v,e);return 1;}
  if(page==0x27){void *v=step_current_view();if(!v)return 1;
-  u32 e[5]={code==0x1085u?0x1085u:NUI(0x102cu),0,0,0,0};NFN(0x0815d600,int(*)(void*,void*))(v,e);return 1;}
+  extern int seq_any_selected(void);int sel=seq_any_selected();if(code==DELETE_SEL&&!sel)return 1;
+  if(code!=DELETE_SEL&&sel){u32 n[5]={0x1085u,0,0,0,0};NFN(0x0815d600,int(*)(void*,void*))(v,n);}
+  if(code==0x1085u)return 1;
+  u32 e[5]={NUI(0x102cu),0,0,0,0};NFN(0x0815d600,int(*)(void*,void*))(v,e);return 1;}
  return 1;
 }
 __attribute__((section(".steptext"))) int seq_nav_global(void *model,void *event){
+ {extern int ext_ui(u32,u32,u32,u32,u32);if(H(event,0)==0x1051u&&ext_ui(18,0,0,0,0))return 1;} /* exp3s: the Select release after Select + Left / Right (Shift) */
  if(kit_seq_event(0,event))return 1;
  extern int native_fx_event(void*,void*);if(native_fx_event(model,event))return 1;
  extern int oneshot_event(void*);if(oneshot_event(event))return 1; /* run 18: one-shot Pad -> Kit */
@@ -39,6 +59,10 @@ __attribute__((section(".steptext"))) int seq_nav_global(void *model,void *event
  if(!page)return 0;
  NFN(0x081420ec,void(*)(void*,u32,u32,u32,u32))(model,page,0,0,1);return 1;
 }
+/* exp3m (8 Dec): the Euclid tab tapped again in the melodic Euclid view = the piano roll (Seq) of the same clip;
+   from there the tab brings the Euclid view back. Not in .pad3 (full). */
+static __attribute__((noinline)) int eu_retap(void *v){
+ if(!piano_custom_view()||chord_view_visible())return 0;u32 e[5]={NEV(0x4a),0,0,0,0};piano_mode_set(v,0);NFN(0x0815a598,int(*)(void*,void*))(v,e);return 1;}
 __attribute__((section(".pad3"))) int seq_nav_event(void *v,void *event){
  if(seq_nav_global(MODEL,event))return 1;
  u32 code=H(event,0);
@@ -52,6 +76,7 @@ __attribute__((section(".pad3"))) int seq_nav_event(void *v,void *event){
 #ifndef BENTO_NO_CHORD_EDITOR /* exp8 build switch: no Chord view */
  if(code==0x1060){if(!chord_view_visible()){piano_mode_set(v,0);chord_view_set(1);NFN(0x081599bc,void(*)(void*))(v);}return 1;}
 #endif
+ if(code==0x1061&&eu_retap(v))return 1;
  if(code==0x1061){chord_view_set(0);piano_mode_set(v,1);return 1;}
  {extern int chord_clear_current(void);if(code==NEV(0x4d)&&chord_view_visible()&&chord_clear_current())return 1;} /* P24: Clear in chord mode = the whole selected chord */
  if(code==0x1051)return piano_select_toggle(v);
@@ -61,7 +86,7 @@ __attribute__((section(".pad3"))) int seq_nav_event(void *v,void *event){
 }
 /* Rebuild F9 on every header apply. mode 0: native sequence actions;
  * 1: pitched SEQ (sequence actions, Automation, Chord Bank on the chord view);
- * 2 (P17, plan): the Performance page burger holds Projects, Settings and
+ * 2 (P17, owner plan): the Performance page burger holds Projects, Settings and
  * Date / Time, and nothing else does. At most 9 cells. */
 int chord_bank(void);
 static __attribute__((noinline,section(".steptext"))) void cells(u8 *menu,const u32 *keys,const char *const *names,u32 n){ /* R6.10: .text full */
@@ -71,10 +96,8 @@ void seq_nav_menus(int mode){
  /* R6 (spec): one burger for every sequencer, F9 (page 17) and FA
     (page 27): Double, Halve, Cut, Copy, Paste, Clear, Clear Auto,
     Select All / Select None, Undo. Chord view: Chord Bank replaces Clear Auto. */
- static const char *const seq_names[]={"Double Seq","Halve Seq","Cut Seq","Copy Seq","Paste Seq","Clear","Clear Auto","Select All","Undo"};
- static const u32 seq_keys[]={NUI(0x1041),NUI(0x1042),NUI(0x102f),NUI(0x102e),NUI(0x1030),0x1086,NUI(0x102d),0x1065,NUI(0x1032)};
  static const char *const perf_names[]={"Projects","Settings","SD-card mode"};
- static const u32 perf_keys[]={PROJECTS,SETTINGS,NUI(0x101d)}; /* R6.7: native SD-card menu key (stock menus 0814FC68/08150026/08150542); 100A was unhandled */
+ static const u32 perf_keys[]={PROJECTS,SETTINGS,SDCARD}; /* R6.7: native SD-card menu key (stock menus 0814FC68/08150026/08150542); 100A was unhandled */
  u32 page=B(MODEL,0x12c),id=page==0x27?EV171(0xfau):EV171(0xf9u); /* p171 s16: native menu ids +2 in 1.7.1 (FB/FC; menu table dump) */int any=0;
  if(mode==1){
   if(page==0x17){void *v=piano_current_view();any=v&&(int)W((u8*)v+0x38,0x1254)>0;} /* native selected-note count */
@@ -83,29 +106,21 @@ void seq_nav_menus(int mode){
  for(u32 m=0;m<20;m++){
   u8 *menu=(u8*)0x30030168u+m*0xe0;u32 n=B(menu,0xcc);if(n>10)continue;u32 mid=W(menu,0);
   if(mode==1&&mid==id){
-   cells(menu,seq_keys,seq_names,9);
-   if(any){W(menu,4+7*20)=0x1085;W(menu,8+7*20)=(u32)"Select None";}
-   if(page==0x17&&chord_view_visible()){W(menu,4+6*20)=0x1052;
-#if BENTO_FW>=168
-    {extern int ext_ui(u32,u32,u32,u32,u32);W(menu,8+6*20)=(u32)(ext_ui(33,0,0,0,0)?"View: Piano roll":"View: Chords");} /* exp44: the Chord view's look or the piano roll */
-#else
-    W(menu,8+6*20)=(u32)(chord_bank()?"Chord Bank 1":"Chord Bank 2");
-#endif
-   }
-#if BENTO_FW>=168
-   {extern int ext_ui(u32,u32,u32,u32,u32);if(!(page==0x17&&chord_view_visible()))ext_ui(8,(u32)(page==0x17?piano_current_view():step_current_view()),(u32)menu,0,0);} /* exp30: merged Seq view - Step Len / Clear Lane */
-#endif
-#if BENTO_FW>=168
-   {extern int ext_drum(u32,u32,u32);ext_drum(8,(u32)menu,0);} /* exp28: Drummer view burger (Freeze, Reroll) */
-#endif
+   /* exp3s (9 Dec): the Stepper (ext op 8) and the Drummer (drum op 8) fill the burger while shown; otherwise the
+      tables live in the extension (seqview.c sk_menu, op 16: Steps / Seq Notes+Auto pages / Chord / Euclid; the menu's
+      index rides along for the page switch's reopen) */
+   {extern int ext_ui(u32,u32,u32,u32,u32);extern int ext_drum(u32,u32,u32);
+    if(!ext_ui(8,(u32)(page==0x17?piano_current_view():step_current_view()),(u32)menu,0,0)&&!ext_drum(8,(u32)menu,0))ext_ui(16,(u32)menu,page|m<<8,(u32)any,0);}
    continue;
   }
   if(mid==EV171(0xf4u)&&n>2&&!W(menu,4+2*20)){W(menu,4+2*20)=EV171(0x3fu);W(menu,8+2*20)=(u32)"Load";W(menu,20+2*20)=1;continue;} /* run 18: bank burger Load (native 3F, the empty cell) */
   if(mid==EV171(0xf5u)&&mode==2){
    /* exp19: Load left the footer (only Save stays there); it is the first burger entry (native action 8B). */
-   static const u32 keys[]={EV171(0x8bu),NUI(0x1014),NUI(0x1013),NUI(0x1018),PROJECTS,SETTINGS,NUI(0x101d)};
-   static const char *const names[]={"Load","Save As","New","Delete","Projects","Settings","SD-card mode"};
-   cells(menu,keys,names,7);continue;
+   /* exp3r (burger audit 2): no "Projects" entry on the Projects view itself */
+   /* exp3r (9 Dec): Pack and Plugins back, stock 1.7.1 ids (menu F7: Pack 101A, Plugins 100C; native confirmations) */
+   static const u32 keys[]={EV171(0x8bu),NUI(0x1014),NUI(0x1013),NUI(0x1018),SETTINGS,SDCARD,(0x1000u|0x1au)};
+   static const char *const names[]={"Load","Save As","New","Delete","Settings","SD-card mode","Pack"};
+   cells(menu,keys,names,7);continue; /* exp3r: Plugins (100C) left again - the port cuts the plugin page (PLUGIN_CUT.md variant A: 100C runs the default branch) */
   }
   /* R6.10 (Seq burger on the Proj page): F9 is the stock burger of the
      Proj/Settings/Perform pages too; outside the sequencers it gets its stock
@@ -135,6 +150,7 @@ __attribute__((section(".stepnote"))) int burger_mode(void){
  * both firmware versions; nothing happens while a popup is open (binding runs on open). */
 __attribute__((section(".stepstrings"))) void seq_nav_menus_tick(void){
  seq_nav_menus(burger_mode());
+ {extern int ext_ui(u32,u32,u32,u32,u32);ext_ui(19,0,0,0,0);} /* exp3s: the Seq burger's page switch reopens it */
  if(W((void*)0x30034d48u,0)==0x081b3680u)H((void*)0x30034d48u,NOFF_ROOT(0xfe0u))=0xffffu;
 }
 void seq_nav_undo(void *model){

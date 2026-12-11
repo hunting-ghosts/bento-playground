@@ -3,7 +3,7 @@
    (playground.c xram_reserve) takes off the heap by lowering its end word (3000004C cursor, 30000048 end; the end is
    written only by the heap's own setup 08104D50 at boot and read only by the allocator 08104DB4). */
 MEMORY { sram4 (rwx) : ORIGIN = 0x38000000, LENGTH = 64K - 16  /* exp28: the last 16 bytes are the Drummer's Undo gate word (port/ext_ui.c undo_gate) */
-         xram (rw)   : ORIGIN = 0xC7FD0000, LENGTH = 192K   /* exp54: 192 KB (exp45: 128 KB at C7FE0000) for the growing overlay buffer */
+         xram (rw)   : ORIGIN = 0xC7FC0000, LENGTH = 256K   /* exp3m: 256 KB (nav2 overlay; exp54: 192 KB) (exp45: 128 KB at C7FE0000) for the growing overlay buffer */
          ovlvma (rx) : ORIGIN = 0x38000000, LENGTH = 2M }   /* exp39: the slot's addresses (inside sram4; checked by the ASSERT and build_ext.py) */
 SECTIONS {
  .header : { KEEP(*(.ext_header)) } > sram4
@@ -25,6 +25,7 @@ SECTIONS {
  .ovl_mst __slot : AT (0x60800000) { *(.ovl.mst) *(.ovl.mst.*) } > ovlvma   /* exp52: melodic Steps (msteps.c) */
  .ovl_tfx __slot : AT (0x60900000) { *(.ovl.tfx) *(.ovl.tfx.*) *_trackfx.o(.text .text.* .rodata .rodata.*) } > ovlvma   /* exp54: the Track FX page (trackfx.c) */
  .ovl_dsy __slot : AT (0x60a00000) { *(.ovl.dsy) *(.ovl.dsy.*) *_drumsyn.o(.text .text.* .rodata .rodata.*) } > ovlvma   /* exp54: the drum synth edit page (drumsyn.c) */
+ .ovl_nav __slot : AT (0x60c00000) { *(.ovl.nav) *(.ovl.nav.*) } > ovlvma   /* exp3m: nav2 (the 2:8 level, nav2.c) */
  .ovl_boot __slot : AT (__slot) { *(.ovl.boot) *(.ovl.boot.*) } > ovlvma   /* p171 Testmodus: boot-only code IN ext.bin at the slot (playground.c; empty without TESTMODUS) */
  __boot_end = __slot + SIZEOF(.ovl_boot);
  .ovl_tst __slot : AT (0x60b00000) { *(.ovl.tst) *(.ovl.tst.*) } > ovlvma   /* p171 Testmodus: the test recorder (tools/port171/testmodus/rec.c; empty without TESTMODUS) */

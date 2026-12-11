@@ -590,7 +590,7 @@ int drummer_next_bar(drummer_state *s, const drummer_file *f, const drummer_file
     /* 6. timing: swing, feel, humanize; keep tick inside the step window */
     for (i = 0; i < n; i++) {
         drummer_hit *h = &out[i];
-        /* Humanize (exp34): 0 = on the grid, 100 = exactly as recorded - never more (exp28..33 went up to 200 =
+        /* Humanize (exp34, owner): 0 = on the grid, 100 = exactly as recorded - never more (exp28..33 went up to 200 =
            recorded drift doubled plus random wobble, far off the grid); a larger stored value counts as 100 */
         int hz = s->humanize > 100 ? 100 : s->humanize;
         int tk = h->tick * hz / 100, st = h->step;

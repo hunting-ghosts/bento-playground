@@ -74,7 +74,7 @@ extern "C" __attribute__((used,retain)) u32 locks_native_filter(void *s,u32 w){
  if(!lc_address(w))return w;
  return locks_filter(s,w,loop_of(s));
 }
-/* P168 exp5 (12 Nov: 1ST/!1ST/PRE/!PRE on the note itself too). The note's own condition
+/* P168 exp5 (12 Nov: 1ST/!1ST/PRE/!PRE "especially on the note itself"). The note's own condition
    byte (T2): A:B (100..134) and 1ST..!PRE (135..138) are decided by the same M7 code as lock conditions
    and ratchet Prob (rt_cond: same counter, A:B rule and PRE state, so a note's A:B feeds a later PRE);
    0 skip, 1 play, 2 = not ours (native probability / Always). */
@@ -190,7 +190,7 @@ static void chord_send(void *router,const u32 *rec,u32 pitch,u32 vel=0){u32 r[6]
 static void chord_start(EuBank *b,void *router,u32 *rec,u32 pad,u32 slot){
  u32 root=rec[3];if(!b||root>127||slot>1){CHORD_POST(router,rec);return;}
  ChordOwn *o=&b->chord_own;u32 bit=1u<<(root&31),*held=&o->held[slot][root>>5];
- /* P21: every keyboard pad press publishes its pitch (Euclid row Note from a pad). */
+ /* P21: every keyboard pad press publishes its pitch (Euclid row Note from a pad, owner). */
  if(!slot&&pad<16){ChordPub *pp=&b->chord_pub;pp->pitch[pad]=(u8)(0x80|root);pp->serial+=2;__asm__ volatile("dsb" ::: "memory");W((void*)0xe000ef68u,0)=(u32)pp;__asm__ volatile("dsb" ::: "memory");}
 if(EC->reserved[2]==1u)return; /* R5: melodic Euclid pads only choose the pitch; perf_press refreshed this line */
  if(FN(ARP_PRESS,int(*)(void*,u32*,u32))(router,rec,slot))return; /* P28: the arp keeps held pads */
@@ -266,7 +266,7 @@ extern "C" __attribute__((used,retain)) void perf_press(u32 *rec){
  * order, same arguments, count re-read per node) and times every node's process call with the DWT cycle counter
  * (enabled by stock at boot), summed per node class (vtable). A dirty list (graph+0x2008) or no profiler block:
  * the native traversal, untouched. Nothing here changes what the engine computes. */
-/* exp12 (17 Nov): the whole audio block, native 0808C840 (messages, the render
+/* exp12 (17 Nov: "lets figure performance out"): the whole audio block, native 0808C840 (messages, the render
    with the graph, the output stage), timed by DWT CYCCNT around its one call (build_fx: 0808E15E). lr and the start
    time are kept in 240419E0.. (the end of the meta area, M7 only), so sp and r0-r3 reach the native untouched (stack
    arguments). Every 512 blocks: 240419C0+24 = max block cycles, +28 = average; that line is cleaned by audio_stats. */

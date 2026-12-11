@@ -255,7 +255,7 @@ class ProjCycle(unittest.TestCase):
 
     def test_one_footer_on_all_four_views_and_the_label_as_plain_footer_text(self):
         # exp6 (exp5 photos): Perform | Macro | Settings | Projects always in slots 0..3, the current one
-        # lit; the view's own actions beside them (exp7, 12 Nov: Settings has NO Motion, slot 5 empty); the firmware label is plain text on the LEFT OF THE SETTINGS
+        # lit; the view's own actions beside them (exp7, owner 12 Nov: Settings has NO Motion, slot 5 empty); the firmware label is plain text on the LEFT OF THE SETTINGS
         # FOOTER (the footer title text, no button) and no view shows the old label record 1073.
         from test_integration import IMAGE
         at = struct.unpack_from("<I", IMAGE, 0x08162ad8 - 0x08040000)[0]
@@ -282,7 +282,7 @@ class ProjCycle(unittest.TestCase):
         self.assertEqual(bytes(p.u.mem_read(title, 64)).split(b"\0")[0], b"Global Settings")
 
     def test_settings_clean_text_is_native_size_and_switches_are_style_a(self):
-        """Run 16 (OWNER RULE 13 Nov, design/native/native_settings_drum.png, design/switch_styles.png): the shared
+        """Run 16 (MAINTAINER RULE 13 Nov, design/native/native_settings_drum.png, design/switch_styles.png): the shared
         SectionGroup Clean look draws section titles and cell names at the native 24 px (font 0, never font 3), dim
         grey (F6); a two-state cell shows switch style A instead of On/Off: 1 px outline pill 45x21, 13 px knob, Off =
         grey (A6) with the knob left, On = white (F2) with the knob right, no fill."""
@@ -528,7 +528,7 @@ class Tests(unittest.TestCase):
             self.assertEqual(struct.unpack("<4i",p.u.mem_read(box+4,16)), (4,405-pos[row]*72,1272,70))
             pixels = p.pixels()
             on, off = tops[row], tops[1 if row != 1 else 2]
-            # run 21: thin white lines above and below the active row, open sides
+            # run 21 (decision): thin white lines above and below the active row, open sides
             self.assertTrue((pixels[on, 4:1276] == 0xf2).all()); self.assertTrue((pixels[on + 69, 4:1276] == 0xf2).all())
             self.assertFalse((pixels[off, 4:1276] == 0xf2).all()); self.assertNotEqual(int(pixels[on + 30, 4]), 0xf2)
         for button, row in ((8, 2), (8, 0), (8, 0), (1, 2), (1, 1), (1, 1)):   # Down / Up, no wrap
@@ -567,7 +567,7 @@ class Tests(unittest.TestCase):
         self.assertTrue(any(n.startswith("Key ") for n in names))
         self.assertEqual(p.e.r(VIEW+0x9018+0x204), 3)
         px=p.pixels()
-        # run 21 (final layout): Chord/Arp rows at the top (5 / 77, 70 px), piano 162..344 dimmed, strip below
+        # run 21 (owner's final layout): Chord/Arp rows at the top (5 / 77, 70 px), piano 162..344 dimmed, strip below
         self.assertTrue((px[355:390, 400:455] == 0x62).all())  # exp17 (piano 70 px lower): first white key, idle
         self.assertTrue((px[240:330, 442:474] == 0x12).all())   # first black key
         self.assertEqual(int((px[5, 4:1276] == 0xf2).sum()), 1272)  # Chord row: white line above ...
@@ -684,7 +684,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(p.e.r(POINT), 64)
 
     def test_native_paint_uses_readable_fonts_and_keeps_unrelated_bars_native(self):
-        # Run 18 (OWNER RULE: no normal text below the native 24 px): cells, key line and notes in font 0, the
+        # Run 18 (MAINTAINER RULE: no normal text below the native 24 px): cells, key line and notes in font 0, the
         # chord name in the big native font 2; only the piano's C labels use the small font (as the reference).
         p = Perform()
         p.mapped()

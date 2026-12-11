@@ -25,7 +25,7 @@ from pathlib import Path
 H=Path(__file__).resolve().parent;SRC=H/'m7core'
 BASE=0x08040000
 STOCK171_SHA=None   # writes are guarded per site (exact bytes); the base may already carry other package writes
-RES=0x080df000;RES_END=0x080e0000          # resident code (bank-1 cave, M7 flash region 4 = executable for the M7)
+RES=0x080df000;RES_END=0x080dfd80          # resident code (bank-1 cave, M7 flash region 4 = executable for the M7); exp3m: 3,456 B (uses about 3,340 with the m7bus guard), 080DFD90..080DFFF0 = M4 code (build171 'plugin_m7tail')
 MPU_EN_SITE=0x08050cb2;HAL_MPU_ENABLE=0x08044860;HAL_MPU_CONFIG=0x080447c0;MPU_SETUP=0x08050b20
 POOL_REST=0x080d8264;POOL_NEXT=0x080d8268;LOAD=0xc1000000;REGION=0x20000;POOL_SIZE=0x05000000
 BG=0x08084ce0;BG_CALLER=0x08091ef8
@@ -42,7 +42,11 @@ HEAP_END_LITS=(0x08040588,0x080ab63c,0x080ab9b0);HEAP_END=0x2404aa88;HEAP_END_PG
 # 080920F4) stores 57AC2674 and checks it every pass (mismatch -> deliberate store to DEADBxxx = imprecise bus fault).
 # Lowering them moved the guard to 24040000 = our K16/TF2 RAM -> the first write of ours there crashed the M7.
 STACK_GUARD_LITS=(0x080920f4,0x080ad458)
-RAM_LO=0x2404a000;RAM_HI=0x2404a8a0   # exp3 fix: + 2404A880 overflow-heap flag
+RAM_LO=0x2404a000;RAM_HI=0x2404aa00   # exp3 fix: + 2404A880 overflow-heap flag; m7bus: + bus-fault blocks 2404A900/A980
+# m7bus (8 Dec): M7 bus-fault guard. Stock HardFault entry 0804AE40: `tst.w lr,#4; ite eq; mrseq r0,msp; mrsne r0,psp;
+# mov r1,lr; push.w {r4-r11}; mov r2,sp; bl 0804AE60` (0804AE60 = `push {r3,lr}; movs r3,#1; bl recorder 0804B440`).
+HF_ENTRY=0x0804ae40;HF_SITE=0x0804ae56;HF_STOCK=0x0804ae60
+SAFE_DMA_CALL=0x08058ba6;SAFE_PICK=0x08052e60   # cpu2 audio buffer Safe
 # Hook sites (index = position). kind: 'vt' = a vtable slot word (site) holding the stock target; 'bl' = a `bl stock` at
 # site; ctx = register whose value goes to M7C_CTX+4*ctx_word first (None = plain veneer).
 # Evidence (1.6.8 -> 1.7.1, tools/port171/map168.py + callers): synth filter module process 0805BA00 -> 0805D600
@@ -201,7 +205,7 @@ def build_resident(base=None):
  with tempfile.TemporaryDirectory() as t:
   t=Path(t);(t/'gen.c').write_text(gen_c())
   ld=t/'res.ld'
-  backs={h['back'] for h in HOOKS if h['kind'] in ('adapter','jmp') and h['back']}|{a+len(asm(i,a)) for a,i in REPLAYS.values()}|({RESET+4} if RESET_LITS else set())|({0x080ab91c,0x080ab61e,0x080ab632} if HEAP_FIX else set())
+  backs={h['back'] for h in HOOKS if h['kind'] in ('adapter','jmp') and h['back']}|{a+len(asm(i,a)) for a,i in REPLAYS.values()}|({RESET+4} if RESET_LITS else set())|({0x080ab91c,0x080ab61e,0x080ab632} if HEAP_FIX else set())|{HF_STOCK}
   nats=set()
   for h in HOOKS:
    if h['kind']=='jmp':nats|={int(x,16) for x in re.findall(r'NAT_([0-9a-f]{8})',nat(h['replay']))}
@@ -214,7 +218,7 @@ def build_resident(base=None):
    o=t/(n+'.o');objs.append(str(o))
    subprocess.run([sys.executable,'-m','ziglang','cc',*CFLAGS,'-I',str(SRC),'-c',str(src),'-o',str(o)],check=True)
   e=t/'res.elf'
-  undef=[*sum((['-u',n] for n in REPLAYS),[]),'-u','m7c_boot','-u','m7c_bg','-u','m7c_poll','-u','m7c_nop','-u','m7c_one','-u','m7c_arg1']+sum((['-u',veneer_name(h)] for h in HOOKS),[])+sum((['-u','m7c_r_'+h['name']] for h in HOOKS if h['kind']=='jmp'),[])+(['-u','m7c_reset'] if RESET_LITS else [])+(['-u','m7c_malloc','-u','m7c_free_chk','-u','m7c_malloc_stock'] if HEAP_FIX else [])
+  undef=[*sum((['-u',n] for n in REPLAYS),[]),'-u','m7c_boot','-u','m7c_bg','-u','m7c_poll','-u','m7c_nop','-u','m7c_one','-u','m7c_arg1','-u','m7c_hf','-u','m7c_ring']+sum((['-u',veneer_name(h)] for h in HOOKS),[])+sum((['-u','m7c_r_'+h['name']] for h in HOOKS if h['kind']=='jmp'),[])+(['-u','m7c_reset'] if RESET_LITS else [])+(['-u','m7c_malloc','-u','m7c_free_chk','-u','m7c_malloc_stock'] if HEAP_FIX else [])
   subprocess.run(['ld.lld','--gc-sections','--no-undefined','--entry=m7c_boot',*undef,'--script='+str(ld),*objs,'-o',str(e)],check=True)
   sh=subprocess.run(['llvm-readelf','-S','--wide',str(e)],capture_output=True,text=True,check=True).stdout
   for sec in ('.data','.bss'):
@@ -228,6 +232,28 @@ def build_resident(base=None):
  assert RES+len(code)<=RES_END,('resident too big',len(code))
  return code,sym
 def _w(base,a,n):return bytes(base[a-BASE:a-BASE+n])
+RESIDENT_VARIANTS=(('full',True,(0x080adfbc,0x080ae00c)),('heap',True,None),('plain',False,None))
+def resident_of(image):
+ """(code, symbols, variant) of the resident part that IS in `image` (a patched 1.7.1 image). The resident layout depends
+ on the writes() flags (heap: m7c_malloc*/m7c_free_chk, full: m7c_reset), so its symbols (RES_m7c_eval_original for the
+ modules) must come from the image, not from whatever flags this process last set (p171 synthlock: build_m7core.py ran
+ build_resident with the defaults = 'plain' layout, the full build is 'full' -> RES_m7c_eval_original pointed at the
+ veneer m7c_v42 = p15_prepare instead of the evaluator replay: every P14/P15 evaluated lock, L3 and plock ran the Mixer
+ snapshot adapter + stock 0805D800 instead of the native evaluator). Exactly one variant must match byte for byte; the
+ module flags are restored afterwards."""
+ global RESET_LITS,HEAP_FIX
+ saved=(RESET_LITS,HEAP_FIX);hits=[]
+ try:
+  for name,heap,lits in RESIDENT_VARIANTS:
+   RESET_LITS,HEAP_FIX=lits,heap;code,sym=build_resident(image)
+   if _w(image,RES,len(code))==code:hits.append((code,sym,name))
+ finally:RESET_LITS,HEAP_FIX=saved
+ assert len(hits)==1,('resident part of the image matches %d variants (want exactly 1: patched 1.7.1 image)'%len(hits),[h[2] for h in hits])
+ code,sym,name=hits[0]
+ for n,(a,ins) in REPLAYS.items():   # each replay the modules may call: the replayed stock instruction(s), then b.w back
+  r=sym[n]&~1;rb=asm(ins,r);back=asm('b.w %#x'%(a+len(asm(ins,a))),r+len(rb))
+  assert _w(image,r,len(rb)+len(back))==rb+back,('resident replay %s is not where the image has it'%n,hex(r))
+ return code,sym,name
 def writes(base,heap=False,full=False):
  """[(addr, old, new, note)] in application order; asserts the stock shape of every site first. full: the full build's
  M7 reset init (implies the heap-end lowering)"""
@@ -280,6 +306,44 @@ def writes(base,heap=False,full=False):
  for n,(a,ins) in REPLAYS.items():assert ok(a,ins),('replayed stock entry changed',n,hex(a))
  assert ok(0x08096ca6,'mov r7,r0') and ok(0x08096d3a,'add.w r0,r4,#0xe0'),'postprocess: root in r7, filter at voice+E0'
  assert ok(0x08077622,'mov r6,r0') and ok(0x0809bf22,'mov r6,r0'),'owner in r6 at the other two voice renders'
+ # 4b M7 bus-fault guard (m7bus): HardFault entry -> m7c_hf (resumes only SDRAM bus errors, else stock recorder)
+ assert ok(HF_ENTRY,'tst.w lr,#4') and ok(HF_SITE-8,'mov r1,lr; push.w {r4,r5,r6,r7,r8,r9,r10,r11}; mov r2,sp'),'stock HardFault entry'
+ assert ok(HF_STOCK,'push {r3,lr}; movs r3,#1') and ok(HF_STOCK+4,'bl 0x804b440'),'stock fault recorder call (cause 1)'
+ put(HF_SITE,asm('bl %#x'%sym['m7c_hf'],HF_SITE),'M7 bus-fault guard: HardFault entry -> m7c_hf (diag block 2404A900; resume SDRAM bus errors, else stock recorder)',asm('bl %#x'%HF_STOCK,HF_SITE))
+ # 4c cpu2 (9 Dec 2026): Audio Buffer "Safe +2.7 ms" (1.6.8 exp46/exp47 on 1.7.1; m7c_ring in m7core_res.c).
+ #  08058BA6 bl 08058A20 (DMA start after the audio I/O init) -> bl m7c_ring (Safe = 3-block TX rings at 24050000)
+ #  08058A38 / 08058A5A mov.w r2,#0x800 (the two TX DMA lengths, streams +44C / +448) -> ldr r2,=M7C_TXLEN; ldr r2,[r2]
+ #    (literal in the DMA start's stock zero padding 08058A68)
+ #  08052E60 TX half picker (r0 = stream 1 / 2, stock: wait for the DMA to leave the guard zone, return the free half 0/1):
+ #    entry -> its dead nop padding 08052E6C: TXLEN != 0xC00 -> the stock body (byte for byte); Safe -> NDTR of that stream
+ #    (stock 08058A80 with the stock object literal 08052ED0), slot after the next = table[(0xC00 - ndtr + 0x80) >> 10]
+ #    = {2,0,1,2} (no waiting; the RX ring, still 2 blocks, paces the loop). Caves: 08052E48 (zero padding: TXLEN
+ #    literal), 08052E6C / 08052EAC (dead nop.w padding), 08052ED4 (zero padding).
+ #  080920A8 / 080920B8 it ne; movne rX,r8 (offset = 0 or one block) -> mul rX,rX,r8 (= slot x block; same for 0 / 1)
+ SAFE_TXLEN=0x2404a884
+ assert ok(SAFE_DMA_CALL,'bl 0x08058a20'),'DMA start after the I/O init'
+ assert ok(0x08058a20,'push {r4,lr}; mov r4,r0') and ok(0x08058a24,'ldr.w r1,[r0,#0x444]')
+ for a in (0x08058a28,0x08058a38,0x08058a48,0x08058a5a):assert ok(a,'mov.w r2,#0x800'),hex(a)
+ assert ok(0x08058a34,'ldr.w r1,[r4,#0x44c]') and ok(0x08058a54,'ldr.w r1,[r4,#0x448]') and ok(0x08058a40,'bl 0x08049660') and ok(0x08058a62,'b.w 0x08049660'),'TX DMA starts +44C / +448'
+ assert ok(0x08058a66,'nop') and _w(base,0x08058a68,0x18)==bytes(0x18),'DMA start padding'
+ assert ok(SAFE_PICK,'push {r4,r5,r6,lr}; mov r5,r0') and ok(SAFE_PICK+4,'movw r4,#0xc350; mov r6,r1; b #0x08052e92'),'TX half picker'
+ assert ok(0x08052e92,'mov r1,r5; ldr r0,[pc,#0x38]; bl 0x08058a80') and _w(base,0x08052ed0,4)==struct.pack('<I',0x2401c4dc),'picker: NDTR of its stream object'
+ assert ok(0x08052ea8,'mov r0,r6; pop {r4,r5,r6,pc}') and ok(0x08052eca,'mov r0,r6; pop {r4,r5,r6,pc}')
+ nop5=asm('nop.w',0)*5
+ assert _w(base,0x08052e48,0x18)==bytes(0x18) and _w(base,0x08052e6c,20)==nop5 and _w(base,0x08052eac,20)==nop5 and _w(base,0x08052ed4,12)==bytes(12),'picker caves'
+ assert ok(0x08058a80,'cmp r1,#2'),'NDTR getter'
+ for a,c in ((0x0809209c,'bl 0x08052e60'),(0x080920ac,'bl 0x08052e60'),(0x080920a2,'subs r6,r0,#0'),(0x080920a8,'it ne; movne r6,r8'),(0x080920b0,'cmp r0,#0'),(0x080920b8,'it ne; movne r0,r8')):assert ok(a,c),('loop',hex(a))
+ put(SAFE_DMA_CALL,asm('bl %#x'%sym['m7c_ring'],SAFE_DMA_CALL),'cpu2 audio buffer: DMA start through m7c_ring (Safe = 3-block TX rings 24050000)',asm('bl 0x08058a20',SAFE_DMA_CALL))
+ put(0x08058a68,struct.pack('<I',SAFE_TXLEN),'cpu2 audio buffer: literal = TX ring length word M7C_TXLEN',bytes(4))
+ put(0x08058a38,asm('ldr r2,[pc,#0x2c]; ldr r2,[r2]',0x08058a38),'cpu2 audio buffer: TX DMA length (+44C) = M7C_TXLEN (0x800 stock, 0xC00 Safe)',asm('mov.w r2,#0x800',0))
+ put(0x08058a5a,asm('ldr r2,[pc,#0xc]; ldr r2,[r2]',0x08058a5a),'cpu2 audio buffer: TX DMA length (+448) = M7C_TXLEN',asm('mov.w r2,#0x800',0))
+ put(0x08052e48,struct.pack('<I',SAFE_TXLEN),'cpu2 audio buffer: picker literal M7C_TXLEN (zero padding)',bytes(4))
+ put(SAFE_PICK,asm('b.w 0x08052e6c',SAFE_PICK),'cpu2 audio buffer: TX half picker entry -> Safe test',asm('push {r4,r5,r6,lr}; mov r5,r0',SAFE_PICK))
+ put(0x08052e6c,asm('push {r4,r5,r6,lr}; mov r5,r0; ldr.w r2,[pc,#-0x2c]; ldr r2,[r2]; cmp.w r2,#0xc00; bne #0x08052e64; mov r1,r0; b #0x08052eac',0x08052e6c),'cpu2 audio buffer: picker Safe test (Normal = the stock body)',nop5)
+ put(0x08052eac,asm('ldr r0,[pc,#0x20]; bl #0x08058a80; rsb r0,r0,#0xc00; adds r0,#0x80; lsrs r0,r0,#10; b #0x08052ed4',0x08052eac)+bytes([2,0,1,2]),'cpu2 audio buffer: Safe slot = the one after the next (table 2,0,1,2)',nop5)
+ put(0x08052ed4,bytes.fromhex('aff21c01')+asm('ldrb r0,[r1,r0]; pop {r4,r5,r6,pc}',0x08052ed8),'cpu2 audio buffer: Safe slot lookup + return',bytes(8))
+ put(0x080920a8,asm('mul r6,r6,r8',0x080920a8),'cpu2 audio buffer: TX offset 1 = slot x block (stock: 0 / one block)',asm('it ne; movne r6,r8',0x080920a8))
+ put(0x080920b8,asm('mul r0,r0,r8',0x080920b8),'cpu2 audio buffer: TX offset 2 = slot x block',asm('it ne; movne r0,r8',0x080920b8))
  # 5 resident code
  assert _w(base,RES-0x10,RES_END-RES+0x10)==bytes(RES_END-RES+0x10),'resident cave (with a 16-byte guard below) must be stock zero'
  put(RES,code,'m7core resident: boot, loader, %d veneers'%len(HOOKS),bytes(len(code)))

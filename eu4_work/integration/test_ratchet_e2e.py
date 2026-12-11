@@ -1,6 +1,6 @@
 """R6.16 ratchets end to end: real UI -> real sequencer -> router packets.
 
-One emulator instance on the built image: the one-shot SEQ page as the maintainer
+One emulator instance on the built image: the one-shot SEQ page as the owner
 uses it (fx_dispatch page entry, which here also opens the remembered Euclid
 view, so the pad is a native Euclid pad played by the M7 live scheduler), the
 real Steps view, a step selected, Right through fx_dispatch, the ratchet set

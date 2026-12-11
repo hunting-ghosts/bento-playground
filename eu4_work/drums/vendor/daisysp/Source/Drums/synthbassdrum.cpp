@@ -233,7 +233,7 @@ void SyntheticBassDrum::SetFmEnvelopeDecay(float fm_envelope_decay)
     fm_envelope_decay  = fclamp(fm_envelope_decay, 0.f, 1.f);
     fm_envelope_decay_ = fm_envelope_decay * fm_envelope_decay;
 }
-/* Bento (18 Nov 2026): Process() for a whole block. The per-sample call kept
+/* Bento (18 Nov 2026: "make what we have cheaper"): Process() for a whole block. The per-sample call kept
    every state member in memory (about 60 loads and 25 stores per sample); here the state lives in locals and is
    written back once. Statements and their order are those of Process() with trigger == false, so the output is
    the same; rng is the Kick's noise state (kick.cpp rand()). With punch_env the FM amount follows the Kick's

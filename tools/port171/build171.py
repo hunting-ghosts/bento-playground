@@ -4,7 +4,7 @@
          [--controller BENTO2] [--m7core-tree TREE]
 
 Stages (in this order; every write hash-guarded, recorded with its original bytes, the whole image reverses exactly to
-stock 1.7.1, nothing below 08040000, nothing in 080E0000..080FFFFF outside the maintainer-approved 080F8A00..080FFFFC,
+stock 1.7.1, nothing below 08040000, nothing in 080E0000..080FFFFF outside the approved 080F8A00..080FFFFC,
 application <= 081E0000, controller bento2.bin byte-identical):
   base  (done)  core171: Playground palette + pad colours + identity label; plugin_cut171 (unless --keep-plugins);
                 the dead plugin pieces of layout171 zeroed (unless --keep-plugins: then no piece is used, and the plugin
@@ -112,6 +112,10 @@ def build_base(stock,label,keep_plugins=False,m7core=True):   # m7core=False: di
  # one-shot step grid decides tap vs hold on release in 08166144 (step release, hold table view +0x11460, time 30038458 =
  # frame ms): `cmp r3,#1000; blo tap(08165E04)` else hold(08164F48). 1000 -> 300 ms. Same code serves touch and step key.
  put(0x0816617c,bytes.fromhex('b3f57a7f'),bytes.fromhex('b3f5967f'),'s16 one-shot Steps hold threshold: step release cmp.w r3,#1000 -> cmp.w r3,#300 (tap below, hold/select from 300 ms)')
+ # exp3o (hardware exp3n photo 0027_07: the turned encoder's name and value bold): 1.7.1 makes the turned header cell
+ # bold through 0817B442 (cell font: L_FONT 0818C448 on its labels +A8 / +118 / +3C8, slot r1; 1 = Bold 24 while turning, 0 after).
+ # 1.6.8 had no such highlight - the three calls get slot 0 always (mov r5,r1 / mov r1,r5 x2 -> movs r1,#0; r5 stays unused).
+ for a in (0x0817b446,0x0817b44e,0x0817b458):put(a,bytes.fromhex('0d46' if a==0x0817b446 else '2946'),bytes.fromhex('0021'),'exp3o header cell never bold: cell font slot -> 0 (Medium 24)')
  if not keep_plugins:
   # session 10 (room for the resident chord progression editor): what the cut made dead beyond deadproof171 -
   # the M7 ELF loader/validator (plugin cut item 11), its import table, M7/M4 plugin strings, small M4 helpers
@@ -125,6 +129,14 @@ def build_base(stock,label,keep_plugins=False,m7core=True):   # m7core=False: di
   r=dict(r)
   if r['name']=='append':r['lo']=(end+layout171.GUARD+0xF)&~0xF
   regions.append(r)
+ if m7core:
+  # exp3m (more room): the rest of the bank-1 block above the m7core resident code (m7core171.RES_END lowered to
+  # 080DFB00; the resident code uses 2,460 B) is M4 UI code too - stock zero, below 080E0000, covered by the widened M4
+  # MPU region 1 (08000000/2 MB, BENTO_M4_MPU_WIDE). A pad of the filler like the plugin pieces (build_fx P171_PIECES).
+  lo=m7core171.RES_END+layout171.GUARD;hi=0x080e0000-layout171.GUARD
+  assert stock[lo-BASE-layout171.GUARD:0x080e0000-BASE]==bytes(0x080e0000-lo+layout171.GUARD),'m7 tail not stock zero'
+  assert not any(w['address']<0x080e0000 and w['address']+w['size']>m7core171.RES_END for w in writes),'m7core resident block runs past RES_END'
+  regions.append(dict(name='plugin_m7tail',lo=lo,hi=hi,kind='M4 room above the m7core resident block (exp3m)',dead=(lo,hi)))
  for r in regions:
   if any(r['lo']<w['address']+w['size'] and w['address']<r['hi'] and not w['reason'].startswith('plugin cut: dead') for w in writes):
    raise SystemExit('free region %s overlaps a write'%r['name'])
@@ -192,6 +204,38 @@ def build_ui(stock,img,writes,regions,tree,work,chord_editor='ovl'):
   if r['name']=='append':r['lo']=(endn+layout171.GUARD+0xF)&~0xF
   outr.append(r)
  return new,merged,outr,dict(ui_dropped=out['p171_dropped'],ui_symbols=out['ui_symbols'])
+def thumb_bl(at,to):
+ """BL at `at` to `to` (Thumb-2, both halfwords)."""
+ import struct
+ off=to-(at+4);assert -(1<<24)<=off<(1<<24) and not off&1,(hex(at),hex(to))
+ s=(off>>24)&1;i1=(off>>23)&1;i2=(off>>22)&1;j1=(1-i1)^s;j2=(1-i2)^s
+ return struct.pack('<HH',0xf000|(s<<10)|((off>>12)&0x3ff),0xd000|(j1<<13)|(j2<<11)|((off>>1)&0x7ff))
+def post_ui(stock,img,writes,syms):
+ """exp3p (8 Dec, init wavetable): the only native call of CreateTrack (08141768), in the model message 0x44 case
+ (posted only by the patch browser's New menu, 08157B0A), goes through kick_ui.c wt_new_track (which calls it first).
+ Evidence: emulator trace of New -> Wavetable (CreateTrack(model 30025AE0, type 6, position) from 08145976), docs
+ STATUS exp3p. Guarded by the stock bytes; reversible like every write."""
+ import struct
+ img=bytearray(img);site=0x08145976;old=thumb_bl(site,0x08141768)
+ if bytes(stock[site-BASE:site-BASE+4])!=old or bytes(img[site-BASE:site-BASE+4])!=old:raise SystemExit('guard failed at 08145976 (CreateTrack call)')
+ if any(site<w['address']+w['size'] and w['address']<site+4 for w in writes):raise SystemExit('overlap at 08145976')
+ fn=syms['wt_new_track']&~1;new=thumb_bl(site,fn);img[site-BASE:site-BASE+4]=new
+ writes=writes+[dict(address=site,size=4,original_hex=old.hex(),replacement_hex=new.hex(),reason='exp3p init wavetable: CreateTrack call -> wt_new_track (New -> Wavetable loads \\Playground\\Init\\Wavetable.wav into WT1/WT2)')]
+ # exp3t (coordinator, maintainer: the Wavetable picture follows every Position): A) the pane's position function 08190400
+ # (leaf, 0x2E B, stock bytes guarded) -> b.w kick_ui.c wt_pane_pos (its own logic + the exact frame of the shown row);
+ # B) the row loader's retry count 0819005A movs r3,#15 -> #2 (a frame that is not ready yet is retried 2x, not 15x)
+ def guard_put(site,old,new,reason):
+  nonlocal img,writes
+  if bytes(stock[site-BASE:site-BASE+len(old)])!=old or bytes(img[site-BASE:site-BASE+len(old)])!=old:raise SystemExit('guard failed at %08X'%site)
+  if any(site<w['address']+w['size'] and w['address']<site+len(old) for w in writes):raise SystemExit('overlap at %08X'%site)
+  img[site-BASE:site-BASE+len(new)]=new;writes=writes+[dict(address=site,size=len(new),original_hex=old.hex(),replacement_hex=new.hex(),reason=reason)]
+ site=0x08190400;fn=syms['wt_pane_pos']&~1;off=fn-(site+4)
+ assert -(1<<24)<=off<(1<<24)
+ s_=(off>>24)&1;i1=(off>>23)&1;i2=(off>>22)&1;j1=(1-i1)^s_;j2=(1-i2)^s_
+ bw=struct.pack('<HH',0xf000|(s_<<10)|((off>>12)&0x3ff),0x9000|(j1<<13)|(j2<<11)|((off>>1)&0x7ff))
+ guard_put(site,bytes.fromhex('11f10f0f'),bw,'exp3t Wavetable pane position 08190400 -> b.w wt_pane_pos (exact frame of the shown row)')
+ guard_put(0x0819005a,bytes.fromhex('0f23'),bytes.fromhex('0223'),'exp3t Wavetable row loader retries 15 -> 2')
+ return bytes(img),writes
 def check(stock,img,writes):
  if len(img)%4 or BASE+len(img)>layout171.END:raise SystemExit('bound/alignment')
  for w in writes:
@@ -227,6 +271,7 @@ def main():
  if a.stage=='ui':
   if not a.work:raise SystemExit('--stage ui needs --work')
   img,writes,regions,x=build_ui(stock,img,writes,regions,a.tree,a.work,a.chord_editor);extra.update(x);check(stock,img,writes)
+ if a.stage=='ui':img,writes=post_ui(stock,img,writes,extra['ui_symbols']);check(stock,img,writes)
  final_check(img,writes,regions)
  (a.out/'bento1.bin').write_bytes(img)
  if a.controller:

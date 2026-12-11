@@ -105,7 +105,7 @@ int diag_summary(u32 *a,u32 *ring){
    (bb_card after stock's own card work) are unchanged. */
 int diag_flush_due(void){void **slot=diag_state_slot();Diag *d=slot?*slot:0;return d&&d->pn&&!d->playing&&B((void*)0x30001109u,0)&&(d->stopped||NOW-d->flushed>=60000u);}
 void diag_transport(u32 on){Diag *d=diag();if(!d)return;on=on!=0;if(d->playing&&!on)d->stopped=1;d->playing=on;} /* card manager ok (300010F4+15): stock has mounted the card */
-/* exp24 item 1 (exp23). Stock 1.6.8 Settings (GenericProperties event 081479FC):
+/* exp24 item 1 (exp23: "Set Time does nothing at all"). Stock 1.6.8 Settings (GenericProperties event 081479FC):
  * message CD enables the footer action 36 only on the global node (view+93BC == FFFFFFFE) with the second strip active
  * (+93B4 == 1), and action 36 reads Year/Month/Day/Hour/Minute from encoder cells 0/1/2/6/7 of the SHOWN strip (cell
  * value +C4, Year + 2000, Month and Day + 1). Our Settings runs on the project node (+93BC = project) with Hour/Minute

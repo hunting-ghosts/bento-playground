@@ -34,7 +34,7 @@ static KIT_CONTEXT KitSeq *state(int create){
 u32 nav_track_index(void);void *step_current_view(void);
 static __attribute__((noinline,section(".text.r62"))) u32 track_bit(void){return 1u<<(nav_track_index()&7u);}
 __attribute__((used,retain)) int kit_seq_track_mode(void){KitSeq *s=state(0);return s&&(s->tracks&track_bit());}
-static __attribute__((noinline,section(".text.r62"))) int seq_view_mode(KitSeq *s);static __attribute__((noinline,section(".text.r62"))) int seq_mode_toggle(KitSeq *s);static __attribute__((noinline,section(".text.r62"))) void inst_follow(KitSeq *s);
+static __attribute__((noinline,section(".text.r62"))) void pads_gate(KitSeq *s,int seq);static __attribute__((noinline,section(".text.r62"))) int seq_view_mode(KitSeq *s);static __attribute__((noinline,section(".text.r62"))) int seq_mode_toggle(KitSeq *s);static __attribute__((noinline,section(".text.r62"))) void inst_follow(KitSeq *s);
 static KIT_CONTEXT int editor(KitSeq *s){
  void *v=s?(void*)s->view:0;
  return v&&B(MODEL,0x12c)==8&&W(v,0)==0x0819e624u&&!B(v,0x30)&&
@@ -247,8 +247,8 @@ static __attribute__((noinline,section(".text.r62"))) int pads_lights(KitSeq *s,
  for(u32 i=0;i<16;i++){u32 c=i==sel?more:(s->sounds>>i&1u)?dim:0;W(pads,i*16)=c;W(pads,i*16+4)=c;W(pads,i*16+8)=c;}
  return 1;
 }
-/* exp23 (23 Nov).
-    Off the one-shot page the native pad binding
+/* exp23 (23 Nov: "the selected pad on a one-shot track should not be white but just brighter; we did that on
+   the one-shot page, but it turns white once I go into other pages"). Off the one-shot page the native pad binding
    (1.6.8 0813A880) gives every pad three colours: A idle, B = the track's bright colour (08140EF0), C = the constant
    0x64FFFF from 08140FB4, and the selected pad (flag +13) shows C - the white. That constant is also the third colour of
    pitched tracks and of the Launch / Scene pads (nine native callers), so the function itself stays as it is: only
@@ -265,8 +265,10 @@ static __attribute__((noinline)) int seq_page(u32 code,u32 index,const u32 *reco
  KitSeq *s=state(B(MODEL,0x12c)==0x27);if(!s)return 0;
  void *v=seq_view(s);
  if(!v){if(B(MODEL,0x12c)==0x27&&!s->on)B(INPUT,14)=0;return 0;}
- if(!B(INPUT,14)){gate(s,0);B(INPUT,14)=1;}
- int seq=(s->tracks&track_bit())!=0;
+ int seq=(s->tracks&track_bit())!=0;pads_gate(s,seq);
+ /* exp3t (9 Dec): Pads mode = the pads play (native press: M7 audition with the pad's velocity) and select the sound
+    here; the native step view's own press (a step toggle) does not run */
+ if(!seq&&(code==0xac||code==0xad)&&index<16&&B(MODEL,0x12c)==0x27){if(code==0xac)pads_select(v,index);return 1;}
  if(code==0xfe&&record&&record[2]==KIT_SEQ_CONTEXT){
   if(record[0]==0xfe&&record[1]==0x314d5442u&&index<16&&record[3]==index&&record[5]==(0x31525400u|s->epoch)&&record[4]==12){
    if(!seq)pads_select(v,index);
@@ -291,7 +293,12 @@ static __attribute__((noinline)) int seq_page(u32 code,u32 index,const u32 *reco
  }
  return 0;
 }
-static __attribute__((noinline,section(".text.r62"))) int seq_mode_toggle(KitSeq *s){u32 page=B(MODEL,0x12c);if(page!=0x27&&page!=0x17)return 0;s->tracks^=track_bit();s->page=0;return 1;}
+/* exp3t: the M7 Kit/Seq gate (+14 = 1, silent pads to us) only in Steps mode; Pads mode = 0 (native: the pads sound). A nav2
+   level (2) is left alone. */
+static __attribute__((noinline,section(".text.r62"))) void pads_gate(KitSeq *s,int seq){
+ if(seq){if(!B(INPUT,14)){gate(s,0);B(INPUT,14)=1;}}else if(B(INPUT,14)==1)B(INPUT,14)=0;
+}
+static __attribute__((noinline,section(".text.r62"))) int seq_mode_toggle(KitSeq *s){u32 page=B(MODEL,0x12c);if(page!=0x27&&page!=0x17)return 0;s->tracks^=track_bit();s->page=0;if(page==0x27&&!s->on)pads_gate(s,(s->tracks&track_bit())!=0);return 1;}
 static __attribute__((noinline,section(".text.r62"))) void inst_follow(KitSeq *s){if(!s->on&&(s->tracks&track_bit())&&context(s))gate(s,1);}
 /* R6.3 (7 Nov): Left+Right together toggles Pads/Steps on the one-shot
  * INST page and SEQ page. Alone, an arrow acts on release, and only if the
@@ -317,7 +324,7 @@ static __attribute__((noinline,section(".text.r62"))) int kit_seq_arrows(u32 cod
  u32 bit=index==0?1u:2u;
  if(code==0xaf){
 #if BENTO_FW==171 && !defined(KIT_SEQ_ARROW_TOGGLE)
-  /* 7 Dec: off for now, a replacement follows. On 1.7.1 Left+Right no longer toggles Pads/Steps: the pair is the
+  /* Maintainer 07.12.: vorerst aus, Ersatz folgt. On 1.7.1 Left+Right no longer toggles Pads/Steps: the pair is the
      Testmodus photo key (hold RIGHT, press LEFT; docs/port-1.7.1/TESTMODUS.md). The combo bit stays, so neither arrow
      acts on its release and the pair still moves nothing. Back: build with -DKIT_SEQ_ARROW_TOGGLE. */
   if(ARROWS&(bit^3u)){ARROWS|=bit|4u;return 1;}
@@ -462,8 +469,9 @@ int kit_seq_lights(void *pads){
     are the sounds there whatever the Steps/Pads mode), state created on demand there (not on 17: bank lights). */
  {extern int play_mute_bank(int);u32 page=pg;if(!s->on&&(page==0x17||page==8||page==7)&&!play_mute_bank(-1)){u32 t=0; /* P168 exp3 (still white): page 7 is an Instrument page of a one-shot track too (pad presses are taken there, kit_seq_dispatch) and was never covered */ /* a held PLAY bank keeps its mute lights */
   if(ui_owner(&t)&&t&&ui_type(&t)==14)return pads_lights(s,0,pads);}}
- if(!s->on&&!(s->tracks&track_bit())){void *v=seq_view(s);return v?pads_lights(s,v,pads):0;} /* R6.3: Pads mode */
+ if(!s->on&&!(s->tracks&track_bit())){void *v=seq_view(s);if(v)pads_gate(s,0);return v?pads_lights(s,v,pads):0;} /* R6.3: Pads mode (exp3t: the gate follows) */
  if(!(s->on?editor(s):seq_view_mode(s)))return 0;
+ if(!s->on)pads_gate(s,1);   /* exp3t: Steps mode = the silent gate */
  u32 lit=0,e[6];void *c=notes(s);
  if(c&&W(c,0x3000)<=511)for(u32 i=0;i<W(c,0x3000);i++){
   if(!NFN(0x0810d2c0,int(*)(void*,u32,void*))(c,i,e))break;int at=step(e);
@@ -481,9 +489,9 @@ int kit_seq_lights(void *pads){
   u32 on=lit&(1u<<i);
   W(pads,i*16)=on?dim:0;
   W(pads,i*16+4)=bright;
-  W(pads,i*16+8)=on?bright:0;
+  W(pads,i*16+8)=bright; /* exp3r (exp3q hardware: no running light on the one-shot pads-as-steps; melodic has one): the playhead lights empty steps too */
   if(s->held&(1u<<i))B(pads,i*16+12)=1;
-  if(pos>=0&&row==(int)cliprow&&(u32)pos==at)B(pads,i*16+13)=1;
+  if(pos>=0&&row==(int)cliprow&&s->length&&(u32)pos%s->length==at)B(pads,i*16+13)=1; /* exp3r: the position modulo the clip length (as nav2's melodic pads) */
  }
  return 1;
 }

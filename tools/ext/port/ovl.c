@@ -20,7 +20,7 @@
 #define F_WRITE NFN(0x08120970,u32(*)(void*,const void*,u32,u32*))
 #define F_CLOSE NFN(0x08120ce0,u32(*)(void*))
 #define SNPRINTF NFN(0x081890fa,int(*)(char*,u32,const char*,...))
-#define OVL_CAP 0x16000u   /* exp54: + the Track FX page and the drum synth edit page (0x10000 -> 0x16000); exp52d: + Euclid freeze in the Steps / Seq / Euclid views (0xF000 -> 0x10000); exp51: + the Multisample dashboard graphs (0xE000 -> 0xF000, SDRAM .bss); exp43: + the Euclid rows overlay; exp44: + the melodic Steps cells; exp45: + the Seq view header; exp48: + the Arrange view */
+#define OVL_CAP 0x1a000u   /* exp3m: 0x18000 -> 0x1A000 (nav2 overlay, SDRAM .bss 256 KB); exp3l: Testmodus ext_ovl.bin 91,628 B with nav2 + Ladder (0x16000 -> 0x18000, SDRAM .bss); exp54: + the Track FX page and the drum synth edit page (0x10000 -> 0x16000); exp52d: + Euclid freeze in the Steps / Seq / Euclid views (0xF000 -> 0x10000); exp51: + the Multisample dashboard graphs (0xE000 -> 0xF000, SDRAM .bss); exp43: + the Euclid rows overlay; exp44: + the melodic Steps cells; exp45: + the Seq view header; exp48: + the Arrange view */
 extern u8 __slot[],__slot_end[];
 u32 pg_crc32(const u8 *p,u32 n);int pg_playing(void);
 static u8 buf[OVL_CAP] __attribute__((aligned(8)));   /* SDRAM (.bss) */
@@ -34,24 +34,21 @@ int ovl_have(u32 id){return id<OVL_N&&ovl_len[id];}
    swap while code of the slot is on the call stack (a Thumb return address into the slot in the 1 KB above sp) */
 static int ovl_busy(void){u32 *sp;__asm__ volatile("mov %0,sp":"=r"(sp));u32 a=(u32)__slot,b=(u32)__slot_end;
  for(u32 i=0;i<256;i++){u32 w=sp[i];if((w&1u)&&w>a&&w<b)return 1;}return 0;}
-int ovl_use(u32 id){
- if(id==ovl_cur&&id)return 1;if(!ovl_have(id))return 0;if(ovl_cur&&ovl_busy())return 0;
+extern u8 n2_busy;   /* nav2.c: its overlay code is running - no other overlay takes the slot */
+/* scan = 0: ovl_use_top - without the stack scan, for callers never reached from overlay code (p171 Testmodus: the
+   recorder's per-frame call, whose stale stack words gave false positives; nav2: nav2.c's hook 6 calls) */
+static __attribute__((noinline)) int swap(u32 id,u32 scan){
+ if(id==ovl_cur&&id)return 1;if(!ovl_have(id)||n2_busy)return 0;if(scan&&ovl_cur&&ovl_busy())return 0;
+ u32 mq_t(void);void mq_add(u32,u32);u32 t0=mq_t();   /* exp3o: timed (Q_OVL) */
  ovl_cur=0;const u32 *s=(const u32*)ovl_img[id];u32 *d=(u32*)__slot,n=(ovl_len[id]+3u)/4u;
- for(u32 i=0;i<n;i++)d[i]=s[i];
+ u32 q=n>>2;n&=3u;   /* exp3o (emulator: the overlay copies were most of our per-frame M4 work on the SEQ pages, nav2 and the page's
+    overlay take turns): four words per ldm / stm, then the rest word by word - never past the slot end */
+ if(q)__asm__ volatile("1: ldmia %1!,{r3,r4,r5,r6}\n stmia %0!,{r3,r4,r5,r6}\n subs %2,%2,#1\n bne 1b":"+r"(d),"+r"(s),"+r"(q)::"r3","r4","r5","r6","memory","cc");
+ for(u32 i=0;i<n;i++)d[i]=s[i];mq_add(4,t0);
  __asm__ volatile("dsb\n isb":::"memory");ovl_cur=id;return 1;
 }
-#ifdef TESTMODUS
-/* p171 Testmodus: ovl_use without the stack scan, for a caller that is never reached from overlay code: the recorder's
-   per-frame call (firmware header snapshot device_header_prepare -> seq_toolbar -> ext_drum(1) -> session_tick ->
-   tst_frame; no overlay entry calls into the header snapshot). The scan gives false positives there: an uninitialised
-   local of drum() kept an old FX-overlay return address for seconds (emulator, 7 Dec), and the recorder missed 5 s. */
-int ovl_use_top(u32 id){
- if(id==ovl_cur&&id)return 1;if(!ovl_have(id))return 0;
- ovl_cur=0;const u32 *s=(const u32*)ovl_img[id];u32 *d=(u32*)__slot,n=(ovl_len[id]+3u)/4u;
- for(u32 i=0;i<n;i++)d[i]=s[i];
- __asm__ volatile("dsb\n isb":::"memory");ovl_cur=id;return 1;
-}
-#endif
+int ovl_use(u32 id){return swap(id,1);}
+int ovl_use_top(u32 id){return swap(id,0);}
 static const char ovl_path[]="\\Playground\\ext_ovl.bin",ovl_log[]="\\BENTO_DIAG.log";
 static u32 load(void){
  u32 fil[22],got=0;for(u32 i=0;i<22;i++)fil[i]=0;
@@ -82,10 +79,11 @@ void ovl_fx_picture(void *g,void *ctx,u32 mod){if(ovl_use(OVL_FX))fx_picture(g,c
 /* exp54: hook 8 (port/ext_ui.c ext_pg): the Track FX page (ops 1..31, overlay OVL_TFX) and the drum synth edit page (ops 32..,
    OVL_DSY), moved out of the firmware image (6 Dec). Op 0: is the Track FX overlay there (no swap; fx_open asks). Every
    op answers 0 when its overlay is not available, which the firmware treats as "page not offered". */
-__attribute__((noinline)) int tfx_o(u32,u32,u32,u32,u32);__attribute__((noinline)) int dsy_o(u32,u32,u32,u32,u32);
+__attribute__((noinline)) int tfx_o(u32,u32,u32,u32,u32);int nav2_o(u32,u32,u32,u32,u32);__attribute__((noinline)) int dsy_o(u32,u32,u32,u32,u32);
 int pages(u32 op,u32 a,u32 b,u32 c,u32 d){
  if(!op)return ovl_have(OVL_TFX);
- if(op<32)return ovl_use(OVL_TFX)?tfx_o(op,a,b,c,d):0;
+ if(op>=6&&op<32)return ovl_use(OVL_NAV)?nav2_o(op,a,b,c,d):0;   /* exp3m: nav2 has its own overlay (OVL_NAV) */
+ if(op<32)return ovl_use(OVL_TFX)?tfx_o(op,a,b,c,d):0;   /* ops 1..5 Track FX (4/5 Ladder: EQ-point hit, registry), 6.. nav2 state (tests); nav2's own ops 4/5 call nav2_o directly */
 #ifdef EXT_CHORD_OVL
  /* p171 session 9: ops 64..79 = the chord editor (chordedit.c, in the Chord overlay); 0 when it cannot be swapped in
     (the firmware then answers like the switched-off editor) */

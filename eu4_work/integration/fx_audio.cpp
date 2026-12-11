@@ -74,22 +74,99 @@ static void sync(){
  A->serial=serial;
  if(request_changed)publish_meter(FX_METER_TRACKS,0);
 }
+#if defined(TF_LADDER)&&defined(M7C_HOOK) /* only in the m7core module (tf2.cpp): the old flash audio cave has no room */
+#define TF_LADDER_DSP 1
+/* Playground 1.1 Ladder (fx_shared.h): state in the m7core module's .bss (SDRAM, M7 only); values from LdMail. */
+#include "../track_fx/ladder.h"
+#ifndef LOCK_M7
+#define LOCK_M7
+#endif
+#include "step_lock_shared.h"   /* exp3n: the note lock codec (Ladder targets 32..34) */
+static LdTrack ld[8];static u32 ld_serial,ld_handle[8];static int ld_vals[8][LD_N];static u8 ld_locked[8];   /* exp3n: the tracks' own values (a note's Ladder lock replaces them until a note without one) */
+static void ld_sync(){
+ invalidate(LD_MAIL_ADDR,LD_MAIL_ADDR+((sizeof(LdMail)+31u)&~31u));
+ u32 serial=LDMAIL->serial;if(LDMAIL->magic!=LD_MAIL_MAGIC||!serial||(serial&1)||serial==ld_serial)return;
+ int v[8][LD_N];
+ for(int t=0;t<8;t++)for(int i=0;i<LD_N;i++){int x=LDMAIL->v[t][i];if(x<ld_lo_ui[i]||x>ld_hi_ui[i])return;v[t][i]=x;}
+ __asm__ volatile("dmb" ::: "memory");invalidate(LD_MAIL_ADDR,LD_MAIL_ADDR+32);
+ if(serial!=LDMAIL->serial)return;
+ for(int t=0;t<8;t++){ld_configure(&ld[t],v[t]);for(int i=0;i<LD_N;i++)ld_vals[t][i]=v[t][i];ld_locked[t]=0;}
+ ld_serial=serial;
+}
+static int ld_wants(u32 t){if(ld_handle[t]!=A->handles[t]){ld_handle[t]=A->handles[t];ld[t].awake=0;ld[t].mix=0;}return ld[t].v[LD_ON]||ld[t].mix!=0.f;}
+/* note-on of a sequence (native 08061920 entry, the transpose adapter passes the pitch that sounds): the track whose
+   handle owns the sequence (+12, as seqfx_audio.cpp) restarts its Ladder envelope. */
+/* exp3n: Ladder Cutoff / Env / Decay as note locks (kinds 32..34, step_lock_shared.h): the lock word of the note now
+   starting (melodic_lock_audio.cpp mel_ladder_word: set by mel_pending right before this note-on, for every track) sets
+   the track's Ladder from this note on; the next note without such a lock gives the track's own values back. Values
+   glide like a knob turn (ladder.c smoothing, ~10 ms). */
+extern "C" u32 mel_ladder_word(void*) __attribute__((weak));
+static void ld_lock(u32 t,u32 w){
+ u32 a=0,b=0;if(w)lock_slots(w,&a,&b);int v[LD_N];u32 any=0;for(int i=0;i<LD_N;i++)v[i]=ld_vals[t][i];
+ for(u32 j=0;j<2;j++){u32 x=j?b:a,k=lock_kind(x);if(k<32||k>34)continue;any=1;int d=decode_value(x);v[k==32?1:k==33?4:5]=d;}
+ if(!any&&!ld_locked[t])return;ld_configure(&ld[t],v);ld_locked[t]=(u8)any;
+}
+extern "C" __attribute__((used)) void tf_ladder_note(void *s,u32 pitch){
+ if(!s||pitch>127||A->magic!=0x32415846u)return;u32 owner=W(s,12);if(!owner)return;u32 w=mel_ladder_word?mel_ladder_word(s):0;
+ for(u32 t=0;t<8;t++)if(A->handles[t]==owner){ld_lock(t,w);ld_note(&ld[t],pitch);}
+}
+/* exp3o: the arpeggiator's notes (arp_audio.cpp send: a native note post to the track handle, no sequence) restart
+   the track's Ladder envelope too; an arp note carries no lock (the track's own values) */
+extern "C" __attribute__((used)) void tf_ladder_key(u32 handle,u32 pitch){
+ if(!handle||pitch>127||A->magic!=0x32415846u)return;
+ for(u32 t=0;t<8;t++)if(A->handles[t]==handle){ld_lock(t,0);ld_note(&ld[t],pitch);}
+}
+#endif
 extern "C" __attribute__((used)) void fx_audio(void *mixer,void *buffer,u32 track,void *strip){
  // Native 080A04C0 is called once per track; hook AFTER input gain copied to
  // the track-owned scratch, before pan, ducking, sends and dry-bus combination.
  if(track>=8||W(mixer,0)!=0x080aca1cu||W(mixer,0x860)>8||(u32)strip!=(u32)mixer+0x18+track*0x108||(u32)buffer!=(u32)strip+12)return;
  sync();if(A->magic!=0x32415846u)return;
+#ifdef TF_LADDER_DSP
+ ld_sync();int lad=ld_wants(track),tfx=A->ready&&A->active[track];
+ if(!lad&&!tfx){
+  if(track==A->requested_track)publish_meter(track,0);
+  return;
+ }
+#else
  if(!A->ready||!A->active[track]){
   if(track==A->requested_track)publish_meter(track,0);
   return;
  }
+#endif
  u32 n=W(buffer,4);if(!n)n=W(buffer,0);u32 left=W(buffer,8),right=B(buffer,0x11)?W(buffer,12):0;
  if(!n||n>1024||W(buffer,0)<n||!memory(left,n*4)||(right&&!memory(right,n*4))||(right&&(left>right?left-right<n*4:right-left<n*4))){A->bad++;if(track==A->requested_track)publish_meter(FX_METER_TRACKS,0);return;}
  /* perf1 silence gate: a silent native block on a strip whose output has died out and whose controls have settled
     is left silent (flag kept), so neither the DSP nor the native mixer works on it; the strip's state is kept. */
+#ifdef TF_LADDER_DSP
+ /* cpu1 (9 Dec, crackles; hardware log: Ladder ~2 % with the transport stopped): synth strips that fall silent do
+    not always set the native silence flag. With every stage rung out, a block whose input stays below -140 dBFS is left as
+    it is (the stages would only pass that silence on); the first audible sample runs everything again. */
+ if((!tfx||tf_quiet((void*)DSP_ADDR,track))&&(!lad||ld_quiet(&ld[track]))){
+  int silent=B(buffer,0x10);
+  if(!silent){u32 m=0;const u32 *L=(const u32*)left,*R=(const u32*)right?(const u32*)right:(const u32*)left;   /* |x| as bits: NaN / Inf are large too */
+   for(u32 i=0;i<n;i++){u32 a=L[i]&0x7fffffffu,b=R[i]&0x7fffffffu;m=a>m?a:m;m=b>m?b:m;}
+   silent=m<0x33d6bf95u;}   /* 1e-7f = -140 dBFS */
+  if(silent){if(track==A->requested_track)publish_meter(track,0);return;}
+ }
+#else
  if(B(buffer,0x10)&&tf_quiet((void*)DSP_ADDR,track)){if(track==A->requested_track)publish_meter(track,0);return;}
+#endif
  if(B(buffer,0x10)){for(u32 i=0;i<n;i++){((float*)left)[i]=0;if(right)((float*)right)[i]=0;}B(buffer,0x10)=0;W(buffer,4)=n;}
- int processed=tf_process((void*)DSP_ADDR,track,(float*)left,(float*)right,n);
+#ifdef TF_LADDER_DSP
+#ifdef M7C_MPROF
+ if(lad)MP_WRAP(MP_LADDER,ld_process(&ld[track],(float*)left,(float*)right,n,48000.f)); /* exp3o: timed (m7core mprof) */
+#else
+ if(lad)ld_process(&ld[track],(float*)left,(float*)right,n,48000.f);
+#endif /* Ladder -> EQ -> Compressor -> Saturator */
+ if(!tfx){if(track==A->requested_track)publish_meter(track,0);return;}
+#endif
+ int processed;
+#ifdef M7C_MPROF
+ MP_WRAP(MP_TF,processed=tf_process((void*)DSP_ADDR,track,(float*)left,(float*)right,n));
+#else
+ processed=tf_process((void*)DSP_ADDR,track,(float*)left,(float*)right,n);
+#endif
  if(processed)A->calls[track]++;
  if(track==A->requested_track){
   TfMeters meters={};float reduction=0;

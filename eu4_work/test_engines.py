@@ -127,7 +127,7 @@ class Tests(unittest.TestCase):
   self.assertGreater(energy(punch,480,4800),energy(plain,480,4800)*1.3) # fuller body
   self.assertLessEqual(max(abs(x) for x in punch),.93) # saturates, never clips (R6.3 level: .61*.906/.6)
  def test_snare_is_a_909_two_shells_and_snappy_noise(self):
-  # P10: shells at f and 1.62 f, noise set by Snappy and Tone.
+  # P10 ("a 909 type snare"): shells at f and 1.62 f, noise set by Snappy and Tone.
   import math
   def power(o,f,a=0,b=4800):
    c=s_=0

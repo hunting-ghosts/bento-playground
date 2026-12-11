@@ -96,6 +96,6 @@ class Nav(unittest.TestCase):
   s.assertTrue(all(hs) and hs[0]!=hs[1],[hex(h) for h in hs])
   s.assertEqual(d.r(v+0x34+0x7fc),d.r(v+0x34),'column 2 is not the same class as column 1')
  def test_fx_footer_like_168(s):
-  """no 1.7.1 FX footer entries (X/Y Grid, FX Settings); the 1.6.8 line shows Mod FX | Send FX | XY Pads"""
+  """maintainer: no 1.7.1 FX footer entries (X/Y Grid, FX Settings); the 1.6.8 line shows Mod FX | Send FX | XY Pads"""
   d=s.fresh();d.press(D.FX);d.run(15);s.assertEqual([f[0] for f in d.footer()],['Mod FX','Send FX','XY Pads'])
 if __name__=='__main__':unittest.main()

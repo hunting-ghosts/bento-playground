@@ -952,7 +952,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(p.e.r(MODEL+0x144), 999)
 
     def test_exp3_one_shot_instrument_pages_send_track_colours_not_the_native_white(self):
-        # P168 exp3 (for a while: on the INST page of a one-shot track the selected pad is bright
+        # P168 exp3 (owner, for a while: on the INST page of a one-shot track the selected pad is bright
         # white). Oracle: what reaches the native pad-light flush body (081257F8) through our flush hook.
         # The native painter marks the selected pad in white (00888888, native 081258E0); on both
         # Instrument pages of a one-shot track (7 and 8) the flush must send the track's own colours.

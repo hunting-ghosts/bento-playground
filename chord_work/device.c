@@ -57,7 +57,7 @@ static const uint16_t keys[16]={NKEY(0x196),NKEY(0x197),NKEY(0x19a),NKEY(0x19b),
 static const char *const labels[16]={"Chord type","Voicing","Inversion","Rhythm","Position","Length","Velocity","Grid","Progression","Preset","Root","Key","Scale","New chord len" /* exp23: it sets the length of the NEXT chord added, not of a chord; "Chord length" read like encoder 6 */,"Edit chord","Auto voicing"};
 static const char *const type_names[]={"Major","Minor","Dim","Aug","Sus2","Sus4","Maj7","Min7","7","Add9","Half-dim7","MinMaj7","Quartal","Dim7","AugMaj7","Diatonic","Diatonic 7"};
 static const char *const voice_names[]={"Close","Open","Drop 2"};
-/* CH7 Rhythm (replaces Strum): the chord repeats inside its length. */
+/* CH7 Rhythm (choice, replaces Strum): the chord repeats inside its length. */
 static const char *const rhythm_names[]={"Hold","2 hits","3 hits","4 hits","8ths","16ths","Offbeat","Tresillo"};
 enum {RHYTHMS=8};
 static const char *const grid_names[]={"1/4","1/8","1/16","1/32","1/64"};
@@ -143,7 +143,7 @@ static void texts(Device *s){
 }
 static int registry(Device *s){
  uint32_t r=W((void*)0x30031484u,0);if(!r)return 0;
- for(unsigned i=0;i<16;i++){void *d=(void*)(r+keys[i]*32);uint32_t t=W(d,4);if(H(d,0)&&i!=7&&t!=(uint32_t)LABEL(i)&&!(i>=10&&(t<0x08100000u||t>=0x081b3f3cu)))return 0;} /* exp16: 128..12A shared with Track FX's saturator; exp37 (since exp34): key 7 (Bars) is shared with bars_ui.c, whose merged Seq view titles it "Seq Len" - that made this check fail and the Chord view kept the native Event row */
+ for(unsigned i=0;i<16;i++){void *d=(void*)(r+keys[i]*32);uint32_t t=W(d,4);if(H(d,0)&&i!=7&&t!=(uint32_t)LABEL(i)&&!(i>=10&&(t<0x08100000u||t>=0x081b3f3cu)))return 0;} /* exp16: 128..12A shared with Track FX's saturator; exp37 ("in the chord mode I am missing quite a lot of encoders", since exp34): key 7 (Bars) is shared with bars_ui.c, whose merged Seq view titles it "Seq Len" - that made this check fail and the Chord view kept the native Event row */
  int lo[16]={0,0,0,0,0,1,1,0,0,0,0,0,0,1,1,0};texts(s);unsigned nbars=s->piano?bars_count((void*)(uintptr_t)s->piano):9; /* P10: whole bars */
  int hi[16]={CH_TYPES+1,2,3,RHYTHMS-1,(int)s->pos_max,(int)s->len_max,127,(int)nbars-1,1,11,127,11,4,256,(int)(s->phrase.count?s->phrase.count:1),1};
  int pitches[CH_MAX_VOICES];Chord plain=s->phrase.chords[s->selected];plain.inversion=0;plain.voicing=0;int count=chord_notes(&plain,pitches);hi[2]=count>0?count-1:2;
@@ -319,7 +319,7 @@ static void publish(Device *s){
 }
 /* CH5 navigation: Left/Right walk the chords already in the clip; Right past the
    last one opens an empty chord that starts where the previous one ends and is
-   written only when an encoder is turned. */
+   written only when an encoder is turned (choices). */
 static unsigned chord_start(Device *s){return s->phrase.count?s->phrase.chords[0].start:0;}
 static void single(Device *s,uint32_t start,uint32_t length){
  s->mode=0;s->selected=0;Chord c=s->phrase.count?s->phrase.chords[0]:(Chord){0};
@@ -420,7 +420,7 @@ void chord_live_header(void *v){
 }
 /* Piano view hardware events (vtable slot 13, 0815B548): 0xAE = arrows with the
    button index at +8 (0 Left, 9 Right); native calls 0815B3EC(-1/+1). In live
-   chord mode Left/Right walk chords instead. */
+   chord mode Left/Right walk chords instead (request). */
 int chord_live_hw(void *v,void *e){
  Device *s=state(0);if(!s||!s->live||s->piano!=(uint32_t)v||!valid_context(s))return 0;
  /* CH6: pad press (0xB0, pad at +8). M7 already played the chord on the pad's

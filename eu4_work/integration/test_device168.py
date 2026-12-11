@@ -1,4 +1,4 @@
-"""P168 run 19: the pages of the device, entered the way the maintainer enters them, on the whole emulated M4 UI. 1.6.8 only.
+"""P168 run 19: the pages of the device, entered the way the owner enters them, on the whole emulated M4 UI. 1.6.8 only.
 
 Emulator evidence, not hardware evidence. port/device168.py starts the image as the device does (native reset,
 the steps of main, the UI task loop, the file worker, native FatFs on an emulated card) and loads a project with
@@ -98,7 +98,7 @@ class Exp8CrashPagesAfterBoot(Booted):
 
 @unittest.skipUnless(N.BENTO_FW>=168,'1.6.8 build')
 class Exp8CrashPagesAfterProjectLoad(Booted):
- """Two projects on the card. The boot loads the first ("Aaa"); "Demo" is then loaded the way the maintainer loads a
+ """Two projects on the card. The boot loads the first ("Aaa"); "Demo" is then loaded the way the owner loads a
  project: PROJ, footer Projects, the list row, footer Load."""
  @classmethod
  def setUpClass(cls):
@@ -118,8 +118,8 @@ class Exp8CrashPagesAfterProjectLoad(Booted):
 
 @unittest.skipUnless(N.BENTO_FW>=168,'1.6.8 build')
 class HoldReturn(Booted):
- """exp8:
- The K16 hold controls return to the page NUMBER they saved; Perform, Macro, Settings, Projects and Track FX
+ """Maintainer, exp8: "mixer hold + pad for soloing a track did solo but also left me stranded on an old weird settings
+ page". The K16 hold controls return to the page NUMBER they saved; Perform, Macro, Settings, Projects and Track FX
  are views of ours over pages 1A/13, so the return showed the bare native Project Settings page (no footer)."""
  def pad(self,pad,action):   # the record our M7 pad hook posts while a hold is active (5 solo, 6 mute; 3/4 launch)
   self.d.event(0xfe,pad,0xfffffffe,0x314d5442,action,0x31525442);self.d.run(4)
@@ -155,7 +155,7 @@ class Pages(Booted):
   # found by this harness: the tap arrives as a model event, the Tracks view's event slot never sees it
   d=self.d;self.assertEqual(state(d),(0x02,['Tracks','Track FX']));d.footer_tap('Track FX')
   self.assertEqual(state(d),(0x1a,['Tracks','Track FX']));d.footer_tap('Tracks');self.assertEqual(d.page(),0x02)
- # Run 21 (exp8b): every selection frame is a thin WHITE line above and below the selected row or
+ # Run 21 (decision, exp8b): every selection frame is a thin WHITE line above and below the selected row or
  # section, open sides (the footer toggle language). frame A (A6) is gone.
  def test_no_row_lines_around_the_only_row_of_track_fx(self):
   # maintainer rule: the row frame only shows when there are several rows to choose from
@@ -282,7 +282,7 @@ class Repaint(Booted):
 
 @unittest.skipUnless(N.BENTO_FW>=168,'1.6.8 build')
 class Run22(Booted):
- """Run 22 (P168 exp8e, 14/15 Nov, docs/STATUS.md): the Motion button on the synth pages, the
+ """Run 22 (P168 exp8e, maintainer decisions 14/15 Nov, docs/STATUS.md): the Motion button on the synth pages, the
  truncated "Motio" readout, and the CPU Log (Settings switch, \\BENTO_DIAG.log). Emulator evidence only: there is no
  M7 here, so the native load history is written by the test (the figure the Tracks footer shows)."""
  def synth_page(self,x):
@@ -425,7 +425,7 @@ class Exp10DoubleSeq(Booted):
 
 
 class Exp25NewClip(Booted):
- """exp25 item 8 (24 Nov): Settings, row Project, "New Clip" = the length of newly made clips
+ """exp25 item 8 (24 Nov: "yes definitly"): Settings, row Project, "New Clip" = the length of newly made clips
  (1, 2, 4, 8, 16, 32, 64 bars; 4 = the stock 16 steps with Snap Mode On). The new clips are made by the native slot
  tap of the Launch page (native 08138168, constructor call 08138278 through new_clip_create)."""
  FILES={'Projects/Demo/project.xml':D.project([('wttrack','Wave'),('samtrack','Kit')])} if N.BENTO_FW>=168 else None
@@ -466,7 +466,7 @@ class Exp25NewClip(Booted):
 
 
 class Exp27RecordIntoEmptySlot(Booted):
- """exp27 (on exp25 9dafc779:suspected
+ """exp27 (on exp25 9dafc779: "Record and Play ... no clip is created and the metronome isn't playing"; suspected
  New Clip). The record path as far as the M4 goes, from the M7's own ring records (the M7 is not emulated):
    - cue: a pad on an empty Launch slot = ring record A3 {track, row} (M7 pad module 08085552) -> 08140494 -> 08138168
      with create=1 -> constructor 0812F878 (through new_clip_create);
@@ -555,7 +555,7 @@ class Exp27RecordIntoEmptySlot(Booted):
 class InstTrackArrows(Booted):
  """Maintainer (18 Nov): on INST, Left/Right select the previous/next track (as on Tracks and the Mixer) and INST stays
  open on it. A one-shot track keeps them for its pads; on pad 1 / pad 16 they continue to the neighbouring track
-. Stock exp12, checked here: Right did nothing on a Wavetable INST page, Left opened Tracks."""
+ (owner's choice). Stock exp12, checked here: Right did nothing on a Wavetable INST page, Left opened Tracks."""
  FILES={'Projects/Demo/project.xml':D.project([('samtrack','Kit'),('wttrack','Bass'),('wttrack','Keys'),('wttrack','Lead')])} if N.BENTO_FW>=168 else None # (an empty Multisample would open its browser, page 14, where the arrows browse natively)
  @classmethod
  def prepare(cls,d):d.press(D.RIGHT);d.run(4);d.press(D.INST);d.run(10)   # Bass, INST
@@ -576,7 +576,7 @@ class InstTrackArrows(Booted):
 
 
 class Exp12Mixer(Booted):
- """exp12 (17 Nov): Right/Left on the Mixer step through
+ """exp12 (17 Nov: "left right to switch between tracks in the mixer view"): Right/Left on the Mixer step through
  the strips. Before, the current strip was looked up at MODEL+13C, which is not the selection on 1.6.8, so Right always
  picked track 2."""
  FILES={'Projects/Demo/project.xml':D.project([('samtrack','A'),('wttrack','B'),('samtrack','C')])} if N.BENTO_FW>=168 else None
@@ -603,7 +603,7 @@ class Exp13FxTracks(Booted):
 
 @unittest.skipUnless(N.BENTO_FW>=168,'1.6.8 build')
 class Exp14DoubleCycle(Booted):
- """exp14 (exp13 hardware): on a one-shot track the Seq view's Step Count is the selected pad's
+ """exp14 (exp13 hardware: "a very big bug"): on a one-shot track the Seq view's Step Count is the selected pad's
  own cycle. Double Seq doubled only the sequence, so the encoder showed 32 while the pad kept and played its 10/11
  steps. Now the pad's cycle follows (its steps repeated into the new half) and the Step Count shows the cycle."""
  FILES={'Projects/Demo/project.xml':D.project([('samtrack','Kit'),('wttrack','Bass')])} if N.BENTO_FW>=168 else None
@@ -704,7 +704,7 @@ class Exp26LaunchWindow(Booted):
 
 @unittest.skipUnless(N.BENTO_FW>=168,'1.6.8 build')
 class Exp26RepaintCap(Booted):
- """exp26: outside the sequencer pages at most 25 full repaints per second (one per 40 ms); requests in
+ """exp26 (approved): outside the sequencer pages at most 25 full repaints per second (one per 40 ms); requests in
  between are kept and drawn later, never dropped; sequencer pages repaint on every request. Measured: the Wavetable
  INST page repaints on every frame by itself in the emulator (60 of 60 frames before exp26)."""
  FILES={'Projects/Demo/project.xml':D.project([('wttrack','Bass'),('samtrack','Kit')])} if N.BENTO_FW>=168 else None

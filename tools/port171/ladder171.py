@@ -1,5 +1,5 @@
 """p171 diagnostic ladder (7 Dec 2026, exp3 on hardware: black display + clicks, no log line): numbered images that add
-one layer of the full build at a time, so the maintainer finds the first step that fails in one session.
+one layer of the full build at a time, so the owner finds the first step that fails in one session.
 
   python3 tools/port171/ladder171.py --full FULL_DIR --k16 K16_DIR --out DIR
 

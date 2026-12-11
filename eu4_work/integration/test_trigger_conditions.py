@@ -93,7 +93,7 @@ class TriggerConditions(unittest.TestCase):
                 self.assertEqual(p.u.mem_read(sp + 0x31, 1)[0], want, (raw, target))
 
     def test_exp5_the_notes_own_condition_plays_1st_and_not_1st(self):
-        # 1ST/!1ST/PRE/!PRE on the note itself too (the note's condition byte, native note path)
+        # maintainer: 1ST/!1ST/PRE/!PRE "especially on the note itself" (the note's condition byte, native note path)
         for loop in range(4):
             for c, want in ((FIRST, loop == 0), (NOT_FIRST, loop != 0)):
                 with self.subTest(loop=loop, cond=c):

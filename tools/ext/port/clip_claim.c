@@ -36,7 +36,7 @@ int claim_check(u32 count,u32 mine,u32 sum,u32 now){
  if(!mine)return CLAIM_TAKE;
  return now==sum?CLAIM_GO:CLAIM_REWRITE;
 }
-/* exp41: the
+/* exp41 ("the stepper notes don't even reach the clip. Since we managed to do this with the drummer..."): the
    write step of both generating views, the Drummer's hardware-proven order (exp33): new notes first (ids from the
    native allocator 0812EF64, which also inserts them into the model), one native bulk add 08137ADC (one M4 -> M7 note
    record each), then the old notes in one native bulk delete 081386B0 - except when both do not fit in the container

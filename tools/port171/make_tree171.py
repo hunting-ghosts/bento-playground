@@ -107,6 +107,10 @@ def main():
     def csub(m):
      k='%#x'%int(m[1],16);kl='%s@%d'%(k,text.count('\n',0,m.start())+1)   # session 10: per-line keys win (one file, two views)
      if kl in cm:used.add(kl);rewrites['const']+=1;n=int(cm[kl],16);return '0x%x'%n+m[2]
+     # exp3v: tagged keys '0xNNN@tag' match a token on a line that carries the comment /*@tag*/ (survive code moving)
+     ls=text.rfind('\n',0,m.start())+1;le=text.find('\n',m.end());line=text[ls:le if le>=0 else len(text)]
+     for kk in cm:
+      if kk.startswith(k+'@') and not kk[len(k)+1:].isdigit() and '/*@%s*/'%kk[len(k)+1:] in line:used.add(kk);rewrites['const']+=1;return '0x%x'%int(cm[kk],16)+m[2]
      if k in cm:rewrites['const']+=1;n=int(cm[k],16);return '0x%x'%n+m[2]
      return m[0]
     text=CTOK.sub(csub,text)

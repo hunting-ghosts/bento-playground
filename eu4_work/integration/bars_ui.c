@@ -4,14 +4,14 @@
  * Step Len (property 60) decides the steps per bar. The value shows the bar
  * count at or below the clip, with "+" or "-" when the clip is not exactly that.
  *
- * P10: Step Len is an index
+ * P10 ("set to one bar it's actually four bars"): Step Len is an index
  * into table 081A01F4, which holds the step length in quarter notes; the
  * firmware's own names for it (descriptor 60) are 8 bars, 4 bars, 2 bars,
  * 1 bar, 1/2, 1/2T, 1/4, 1/4T, 1/8, 1/8T, 1/16, 1/16T, 1/32, 1/32T, 1/64, so
  * 1/16 is index 10 (0.25 quarter). unit_q = quarters x 960, so a bar (4
  * quarters) is 3840 of these units: 16 steps at 1/16. CH8 had this right;
  * CH10 multiplied the bar by 4 on a wrong reading of the table, which made
- * "1 bar" four bars. Also the encoder now
+ * "1 bar" four bars. Also ("not the right resolution") the encoder now
  * steps in whole bars, 1, 2, 3 ... up to what 256 steps allow (64 at most),
  * instead of 1, 2, 4, 8 ...
  * Registry key 177 was empty in the stock registry; preflight like other keys. */
@@ -28,10 +28,10 @@ static const u16 unit_q[15]={30720,15360,7680,3840,1920,1280,960,640,480,320,240
 const char *bars_title(void){return bars_title_text;}
 const char *const *bars_names(void){return names+1;}
 /* exp25 item 8: steps for a new clip of `bars` bars on the units the Bars encoder uses (Snap Mode on: 960 a step). */
-/* exp33 (item 16): with Snap Mode On (the default) a step was counted as
+/* exp33 (item 16: "shortening 4 -> 2 bars drops some notes"): with Snap Mode On (the default) a step was counted as
    960 units (a quarter note), so a 16-step clip at 1/16 read as "4" bars and every Length / New Clip value was 4x too
    short. Stock draws 16 steps at Step Len 1/16 as ONE bar with Snap Mode On (emulator screen of the stock image, 28 Nov),
-   and lanes_ui.c (CH8 fix) already counts a step as the Step Len with Snap Mode On and 960 with it Off:
+   and lanes_ui.c (confirmed CH8 fix) already counts a step as the Step Len with Snap Mode On and 960 with it Off:
    the two cases were swapped here. */
 /* exp34 (item 2: "1" shown while the piano roll showed 4 bars): the length is Step Count x Step Len in BOTH Snap
    Modes. Stock 1.6.8 (emulator screens of the stock image, 28 Nov) draws Step Count columns of one Step Len each with Snap
@@ -107,7 +107,12 @@ void bars_turn(void *v,int want){
  if(want<1)want=1;if((u32)want>m)want=(int)m;
  if(W(v,0x11cd18)&&!rel&&w&&((u32)want!=cur||open)){
   u32 up=(u32)want>cur;
-  if(bars_stop(cur)){
+  /* exp3m (hardware exp3l2: "back to 1 bar stays at 2 bars"): the stops hold only on the way UP (and at 1 bar on
+     the way down, before Open); turning down goes straight through 2, 4, 8 ... */
+  /* exp3n (hardware exp3m: "1 -> 2 bars twitches back to 1 bar twice before 2 stays"): the held detents showed the
+     slot's own next value and the 10 Hz tick put the old one back - no hold on the way up any more (a fast turn still
+     lands on the next stop, below); the only hold left is at 1 bar on the way down, before Open */
+  if(bars_stop(cur)&&!up&&cur==1u){
    u32 key=cur<<8|up<<7,n=(*w&0x7fffff80u)==key?(*w&0x7fu)+1u:1u;
    if(n<3u){*w=key|n|0x80000000u;return;} /* held; bit 31: put the clip's value back on the encoder (bars_tick) */
    if(open){*w=0;bars_open_set(v,0);return;}
