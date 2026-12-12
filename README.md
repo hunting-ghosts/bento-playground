@@ -31,7 +31,7 @@ An unofficial community mod for the **1010music Bento**. The idea is to make mor
 
 ## Get involved
 
-Bento Playground is my personal take on what Bento could be. Bug reports, findings, kicking ideas around and sharing enthusiasm for Bento or the mod are all very welcome, and so is feedback from experienced programmers on performance and code quality.
+Bento Playground is my personal take on what the Bento could be. Bug reports, findings, kicking ideas around and sharing enthusiasm for the Bento and/or the mod are all very welcome, and so is feedback from experienced programmers on performance and code quality.
 
 If you’d like to take it in a different direction, please fork it – that’s what the license is for. Just give your fork its own name and keep the credits. [bento-community-lab](https://github.com/hunting-ghosts/bento-community-lab) is the shared, open-ended space for research anyone can build on.
 
