@@ -31,9 +31,9 @@ An unofficial community mod for the **1010music Bento**. The idea is to make mor
 
 ## Get involved
 
-I’d love for other developers to fork the project, take it in their own direction and share what they come up with. My preferences are just one possible starting point. It would be great to see a community grow around exploring what this hardware can do.
+Bento Playground is my personal take on what Bento could be. Bug reports, findings, kicking ideas around and sharing enthusiasm for Bento or the mod are all very welcome, and so is feedback from experienced programmers on performance and code quality.
 
-Feedback from more experienced programmers would be especially welcome. There’s likely room to improve the code, particularly its performance and efficiency, and I’d love help finding those opportunities.
+If you’d like to take it in a different direction, please fork it – that’s what the license is for. Just give your fork its own name and keep the credits. [bento-community-lab](https://github.com/hunting-ghosts/bento-community-lab) is the shared, open-ended space for research anyone can build on.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and the [developer guide](docs/DEVELOPER_GUIDE.md) for a starting point. The [porting notes and hook finder](https://github.com/hunting-ghosts/bento-community-lab/tree/main/research/porting) show how Playground moved from 1.6.1 to 1.6.8; the move to 1.7.1 uses the same method.
 
