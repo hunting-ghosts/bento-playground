@@ -2,9 +2,9 @@
 
 ![Bento Playground: Tracks, Euclidean sequencer, Launcher, Mixer, Track FX and Perform](docs/assets/playground-showcase.gif)
 
-An unofficial community mod for the **1010music Bento**. The idea is to make more of Bento’s lovely hardware without losing the direct, hands-on feel that makes it enjoyable to use.
 
-**Bento Playground** is currently moving to the official **1.7.1** application firmware (until now it ran on 1.6.8). This repository holds its current source and an in-depth guide to how the controls fit together. It’s still in development: it runs on my own Bento, but there’s no release and no download at the moment.
+An unofficial mod for the 1010music Bento. Playground hooks into the original firmware to expand its possibilities: It adds many new features (listed below) while taking care to reshape design and navigation, so that everything feels cohesive, immediate and fun to play.
+
 
 ## What it adds
 
