@@ -2,7 +2,7 @@
 
 An unofficial mod for the 1010music Bento. Playground hooks into the original firmware to expand its possibilities: It adds many new features (listed below) while taking care to reshape design and navigation, so that everything feels cohesive, immediate and fun to play.
 
-![Bento Playground: Tracks, Euclidean sequencer, Launcher, Mixer, Track FX and Perform](docs/assets/playground-showcase.gif)
+[![Bento Playground: Tracks, Euclidean sequencer, Launcher, Mixer, Track FX and Perform. Click to play the tour.](docs/assets/playground-showcase-still.png)](docs/assets/playground-showcase.gif)
 
 
 ## What it adds
