@@ -47,5 +47,5 @@ them locally.
 Firmware images you build contain 1010music's code as well as ours: keep them
 for your own device and do not redistribute them.
 
-Bento is a product and trademark of 1010music. This is an unofficial community
+Bento is a product of 1010music. This is an unofficial community
 project and is not affiliated with or endorsed by 1010music.
