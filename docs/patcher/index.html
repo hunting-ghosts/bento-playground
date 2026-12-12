@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bento Playground – patcher</title>
+<style>
+:root{--bg:#0b0c0c;--text:#E9EEEA;--dim:#A0AAA9;--line:#3B4142;--accent:#81C5E8;--bad:#F27979}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Inter","Segoe UI",sans-serif}
+main{max-width:640px;margin:0 auto;padding:48px 24px 64px}
+h1{font-weight:500;font-size:22px;letter-spacing:.02em;margin:0 0 4px}
+.sub{color:var(--dim);margin:0 0 32px}
+ol{padding-left:20px;margin:0 0 28px}
+li{margin:0 0 10px}
+li span{color:var(--dim)}
+#drop{border:1px solid var(--line);padding:36px 20px;text-align:center;color:var(--dim);cursor:pointer;transition:border-color .15s}
+#drop.over,#drop:hover{border-color:var(--accent);color:var(--text)}
+#log{margin:24px 0 0;padding:0;list-style:none;font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace}
+#log li{margin:0;padding:2px 0;color:var(--dim)}
+#log li.ok{color:var(--text)}#log li.ok:before{content:"✓  ";color:var(--accent)}
+#log li.bad{color:var(--bad)}#log li.bad:before{content:"✕  "}
+#get{display:none;margin-top:24px;background:none;color:var(--text);border:1px solid var(--accent);padding:10px 18px;font:inherit;cursor:pointer}
+#get:hover{background:#12191d}
+.facts{margin:0 0 28px;border-left:2px solid var(--accent);padding:2px 0 2px 16px}
+.facts p{margin:0 0 10px}.facts p:last-child{margin:0}
+.facts b{font-weight:600}
+.risk{border-left-color:var(--bad)}
+.note{margin-top:36px;padding-top:16px;border-top:1px solid var(--line);color:var(--dim);font-size:13px}
+a{color:var(--accent)}
+code{font-size:13px}
+</style>
+</head>
+<body>
+<main>
+<h1>Bento Playground</h1>
+<p class="sub">Builds Playground from your own copy of the official Bento firmware 1.7.1, here in your browser. Nothing is uploaded.</p>
+<ol>
+<li>Get the official <b>bento 1.7.1</b> firmware from the bento firmware channel of the 1010music Discord. <span>The ZIP is fine as it is.</span></li>
+<li>Drop the ZIP here, or <code>bento1.bin</code> and <code>bento2.bin</code> together.</li>
+<li>Save the result and copy its contents to the root of your SD card. Then install as usual for a firmware update.</li>
+</ol>
+<div class="facts">
+<p><b>Your way back stays open.</b> Playground never touches the Bento’s bootloader – the part that installs firmware. Installing the official 1.7.1 again at any time brings your Bento back to stock.</p>
+</div>
+<div class="facts risk">
+<p><b>Unofficial, at your own risk.</b> Bento Playground is a community mod, not made, tested or supported by 1010music. Installing firmware always carries some risk. Back up your SD card first.</p>
+</div>
+<input id="pick" type="file" multiple accept=".zip,.bin" hidden>
+<div id="drop">Drop the 1.7.1 firmware here or click to choose</div>
+<ul id="log"></ul>
+<button id="get">Save Bento_Playground.zip</button>
+<p class="note">Only the exact official 1.7.1 files are accepted; anything else is refused before a single byte is changed. <code>bento2.bin</code> stays unchanged – Playground changes only <code>bento1.bin</code> and adds its own files in the folder <code>Playground</code>. <a href="https://github.com/hunting-ghosts/bento-playground">Source, guide and status</a>.</p>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+const STOCK1="565ae12695299089b9fadf97dc0a43d63b9f583ed4db52c6d7978a685d7d1576";
+const STOCK2="8100906327093463fb58f531ee28583423a9881ea3a7d5b77874a7700735e99d";
+const OUT1="c548354ef0bd4527a9f4ebe8d7157554996838bfe0187774b6a16d7978665f29";
+const FILES={"Playground/ext.bin": "7d6eaaf1ea5c779a61f4875e383598a4221fbddafbffdac094b24b4347fa60b8", "Playground/ext_ovl.bin": "4d16c09243acb4097781f588d3f2c3beb670b864896206b18192db6376b8f952", "Playground/m7core.bin": "ced40f89a5e1be940a873d770bb45c583bcccac2bf2c2cb54bf4df95735324f7", "Playground/Init/Wavetable.wav": "3909896d4f8422b4326af2dfd40b0b857777550e34c3379a462ae97daf355894", "Playground/fonts/Barlow.pgf": "92c3ef3a1d0c36060997a667e6381dde77304362d6bdb16df871d9a804d870ed", "Playground/fonts/Geist.pgf": "63aea17100ad048e5f867d81efab2e043a426f478c843d751c726f41627099da", "Playground/fonts/Inter.pgf": "c4fa6363abbb75774bbd4767bcaefe4a4141a18500f769c2d089d44803125213", "Playground/fonts/OFL_barlow.txt": "186d750eb496a4c17a76385f82be6aea2ac1cf2de074a811d63786cf374ea73f", "Playground/fonts/OFL_geist.txt": "1781d2806a07d91c4edf4740b88449fab7d0eadad53f7c351b94cd4d4eb8c00f", "Playground/fonts/OFL_inter.txt": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a", "Playground/fonts/README.txt": "8aba926fab48473cf5041ecd2b4aa56f5cf8252b28dad4f6be5bb384c157c903", "Playground/Drummer/01_Rock.bdg": "fe2f1d2fe0c3ffa75b279b584fc054241e3070efb273d6dd3a00e1b261314048", "Playground/Drummer/02_Funk.bdg": "35204078205c8c1d5d2ecbf50a48c811a66ad92ffe0c75ba6617f59b3e94e861", "Playground/Drummer/03_Pop.bdg": "24e89bb25637b33a081ec7892e7632dc4319bcd5c38aef1fc42690b0efe0e00e", "Playground/Drummer/04_Hip-hop.bdg": "a8978ca118b21eb5e56841d96c15b5d1a74787c0553be85a28e04e7d25e19525", "Playground/Drummer/05_Soul.bdg": "3c524587c63de8f2db5ef83fe369703a713d56689715fa2653ae93502e463feb", "Playground/Drummer/CREDITS.txt": "eddf8abff2343b607bc131c1f70ac4d064508fac92e635315065950e6fa61fbd"};
+const log=document.getElementById("log"),drop=document.getElementById("drop"),pick=document.getElementById("pick"),get=document.getElementById("get");
+let result=null;
+function say(t,c){const li=document.createElement("li");li.textContent=t;if(c)li.className=c;log.appendChild(li);}
+async function sha(buf){const h=await crypto.subtle.digest("SHA-256",buf);return [...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,"0")).join("");}
+function eq(a,b){return a===b;}
+async function collect(files){
+ let b1=null,b2=null;
+ for(const f of files){
+  const n=f.name.toLowerCase();
+  if(n.endsWith(".zip")){
+   const z=await JSZip.loadAsync(f);
+   for(const p of Object.keys(z.files)){const q=p.toLowerCase();if(z.files[p].dir||q.includes("__macosx"))continue;
+    if(q.endsWith("bento1.bin"))b1=await z.files[p].async("uint8array");
+    if(q.endsWith("bento2.bin"))b2=await z.files[p].async("uint8array");}
+  }else if(n.endsWith("bento1.bin"))b1=new Uint8Array(await f.arrayBuffer());
+  else if(n.endsWith("bento2.bin"))b2=new Uint8Array(await f.arrayBuffer());
+ }
+ return [b1,b2];
+}
+function patch(stock,p){
+ const dv=new DataView(p.buffer,p.byteOffset,p.byteLength);
+ if(String.fromCharCode(p[0],p[1],p[2],p[3])!=="PGP1")throw new Error("patch file damaged");
+ const slen=dv.getUint32(68,true),olen=dv.getUint32(72,true),n=dv.getUint32(76,true);
+ if(stock.length!==slen)throw new Error("unexpected bento1.bin size");
+ const out=new Uint8Array(olen);out.set(stock);
+ let o=80;for(let i=0;i<n;i++){const off=dv.getUint32(o,true),len=dv.getUint32(o+4,true);o+=8;out.set(p.subarray(o,o+len),off);o+=len;}
+ return out;
+}
+async function run(files){
+ log.innerHTML="";get.style.display="none";result=null;
+ try{
+  const [b1,b2]=await collect(files);
+  if(!b1){say("No bento1.bin found. Drop the official 1.7.1 ZIP, or bento1.bin and bento2.bin.","bad");return;}
+  if(!b2){say("No bento2.bin found. Drop it together with bento1.bin, or drop the whole ZIP.","bad");return;}
+  if(!eq(await sha(b1),STOCK1)){say("This bento1.bin is not the official 1.7.1. Playground needs exactly that version.","bad");return;}
+  say("bento1.bin is the official 1.7.1","ok");
+  if(!eq(await sha(b2),STOCK2)){say("This bento2.bin is not the official 1.7.1. Playground needs exactly that version.","bad");return;}
+  say("bento2.bin is the official 1.7.1 (stays unchanged)","ok");
+  const p=new Uint8Array(await (await fetch("playground.patch")).arrayBuffer());
+  const out=patch(b1,p);
+  if(!eq(await sha(out),OUT1)){say("The patched bento1.bin does not match. Nothing was saved – please report this.","bad");return;}
+  say("bento1.bin patched and checked","ok");
+  const z=new JSZip();z.file("bento1.bin",out);z.file("bento2.bin",b2);
+  for(const [path,h] of Object.entries(FILES)){
+   const d=new Uint8Array(await (await fetch("files/"+path)).arrayBuffer());
+   if(!eq(await sha(d),h)){say(path+" is damaged. Nothing was saved – please reload the page.","bad");return;}
+   z.file(path,d);
+  }
+  say("Playground files checked ("+Object.keys(FILES).length+")","ok");
+  result=await z.generateAsync({type:"blob",compression:"DEFLATE"});
+  say("Ready. Copy the contents of the ZIP to the root of the SD card.","ok");
+  get.style.display="inline-block";
+ }catch(e){say("Something went wrong: "+e.message+". Nothing was saved.","bad");}
+}
+get.onclick=()=>{if(!result)return;const a=document.createElement("a");a.href=URL.createObjectURL(result);a.download="Bento_Playground.zip";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);};
+drop.onclick=()=>pick.click();
+pick.onchange=()=>run([...pick.files]);
+["dragenter","dragover"].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.add("over");}));
+["dragleave","drop"].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.remove("over");}));
+drop.addEventListener("drop",ev=>run([...ev.dataTransfer.files]));
+</script>
+</body>
+</html>

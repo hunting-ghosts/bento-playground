@@ -1,0 +1,5 @@
+Grooves derived from the Groove MIDI Dataset v1.0.0 by Google LLC (Magenta),
+licensed CC BY 4.0: https://magenta.tensorflow.org/datasets/groove
+Converted (bar-cut, quantized with micro offsets, velocities normalised per recording, re-tagged) for Bento Playground Drummer.
+Changes: bars that are fills or do not belong to the groove were cut; simpler variants of a groove's own bars
+(ghost notes, offbeat hats and extra kicks removed; nothing added) were derived to give Complex a real range.

@@ -1,0 +1,297 @@
+{
+ "13_tracks_square": [
+  "xy:84:374",
+  "xy:84:374",
+  "xy:244:374"
+ ],
+ "14_tracks_bpm_tap": [
+  "xy:880:44",
+  "turn:5:1",
+  "xy:880:44"
+ ],
+ "11_tracks_column_tap": [
+  "xy:244:200",
+  "xy:84:200"
+ ],
+ "A_tracks_arrows": [
+  "RIGHT",
+  "RIGHT",
+  "LEFT",
+  "UP",
+  "DOWN"
+ ],
+ "15_trackfx_arrows": [
+  "TRACKS",
+  "RIGHT",
+  "RIGHT",
+  "RIGHT",
+  "LEFT",
+  "UP",
+  "DOWN"
+ ],
+ "16_launch_arrows": [
+  "LAUNCH",
+  "RIGHT",
+  "DOWN",
+  "DOWN",
+  "LEFT",
+  "UP"
+ ],
+ "17_launch_footer": [
+  "LAUNCH",
+  "RIGHT",
+  "tap:Select",
+  "tap:Play",
+  "tap:Stop",
+  "tap:Song"
+ ],
+ "18_arranger_arrows": [
+  "SONG",
+  "RIGHT",
+  "RIGHT",
+  "DOWN",
+  "UP",
+  "LEFT",
+  "turn:0:1",
+  "turn:1:1"
+ ],
+ "18b_song_switch": [
+  "SONG",
+  "tap:Scenes",
+  "tap:Arranger",
+  "tap:Scenes",
+  "tap:Arranger",
+  "SONG",
+  "SONG",
+  "SONG"
+ ],
+ "18c_scenes_arrows": [
+  "SONG",
+  "tap:Scenes",
+  "RIGHT",
+  "LEFT",
+  "DOWN",
+  "UP"
+ ],
+ "A_mixer_arrows": [
+  "MIXER",
+  "RIGHT",
+  "LEFT",
+  "UP",
+  "DOWN",
+  "MIXER",
+  "MIXER"
+ ],
+ "19_modfx": [
+  "FX",
+  "tap:Mod FX",
+  "DOWN",
+  "DOWN",
+  "UP",
+  "RIGHT",
+  "LEFT",
+  "xy:80:358",
+  "xy:80:358"
+ ],
+ "20_sendfx": [
+  "FX",
+  "tap:Send FX",
+  "DOWN",
+  "DOWN",
+  "UP",
+  "UP",
+  "RIGHT",
+  "LEFT"
+ ],
+ "A_xypads": [
+  "FX",
+  "tap:XY Pads",
+  "RIGHT",
+  "LEFT",
+  "UP",
+  "DOWN"
+ ],
+ "21_perform": [
+  "PROJ",
+  "tap:Perform",
+  "DOWN",
+  "UP",
+  "RIGHT",
+  "LEFT",
+  "xy:84:120"
+ ],
+ "22_macro": [
+  "PROJ",
+  "tap:Macro",
+  "xy:84:76",
+  "turn:0:2",
+  "RIGHT",
+  "LEFT",
+  "DOWN",
+  "UP"
+ ],
+ "23_settings": [
+  "PROJ",
+  "tap:Settings",
+  "DOWN",
+  "DOWN",
+  "UP",
+  "xy:440:400"
+ ],
+ "24_projects": [
+  "PROJ",
+  "tap:Projects",
+  "DOWN",
+  "UP",
+  "burger"
+ ],
+ "25_kit": [
+  "INST",
+  "RIGHT",
+  "RIGHT",
+  "LEFT",
+  "DOWN",
+  "UP",
+  "INST",
+  "INST"
+ ],
+ "27_synth": [
+  "RIGHT",
+  "INST",
+  "RIGHT",
+  "LEFT",
+  "UP",
+  "DOWN"
+ ],
+ "8_steps_oneshot": [
+  "SEQ",
+  "xy:320:160",
+  "xy:320:160",
+  "xy:480:160",
+  "hx:480:160:20",
+  "wait:40",
+  "hx:480:160:8"
+ ],
+ "29_steps_oneshot_select": [
+  "SEQ",
+  "xy:320:160",
+  "tap:Select",
+  "xy:320:160",
+  "xy:640:160",
+  "turn:1:1",
+  "RIGHT",
+  "LEFT"
+ ],
+ "29b_steps_oneshot_swipe": [
+  "SEQ",
+  "swipe:160:160:800:160"
+ ],
+ "30_seq_lane": [
+  "SEQ",
+  "SEQ",
+  "xy:1200:40",
+  "turn:7:1",
+  "xy:720:40",
+  "turn:4:1"
+ ],
+ "31_euclid_oneshot": [
+  "SEQ",
+  "SEQ",
+  "SEQ",
+  "turn:2:3",
+  "turn:3:1",
+  "RIGHT",
+  "LEFT",
+  "UP",
+  "DOWN"
+ ],
+ "32_drummer": [
+  "SEQ",
+  "tap:Drummer",
+  "DOWN",
+  "UP",
+  "turn:1:1",
+  "tap:Store",
+  "burger"
+ ],
+ "33_seq_cycle_melodic": [
+  "RIGHT",
+  "SEQ",
+  "SEQ",
+  "SEQ",
+  "SEQ",
+  "SEQ",
+  "SEQ"
+ ],
+ "34_steps_melodic": [
+  "RIGHT",
+  "SEQ",
+  "xy:320:160",
+  "xy:320:160",
+  "xy:480:160",
+  "hx:480:160:20",
+  "wait:40",
+  "swipe:640:160:1100:160"
+ ],
+ "35_chord": [
+  "RIGHT",
+  "SEQ",
+  "tap:Chord",
+  "RIGHT",
+  "LEFT",
+  "xy:300:560",
+  "xy:300:150"
+ ],
+ "36_euclid_melodic": [
+  "RIGHT",
+  "SEQ",
+  "tap:Euclid",
+  "DOWN",
+  "DOWN",
+  "UP",
+  "turn:3:2"
+ ],
+ "37_stepper": [
+  "RIGHT",
+  "SEQ",
+  "tap:Stepper",
+  "turn:0:1",
+  "RIGHT",
+  "LEFT",
+  "DOWN",
+  "UP",
+  "burger"
+ ],
+ "38_burger_tracks": [
+  "burger"
+ ],
+ "38b_burger_steps": [
+  "SEQ",
+  "burger"
+ ],
+ "38c_burger_inst": [
+  "INST",
+  "burger"
+ ],
+ "38d_burger_mixer": [
+  "MIXER",
+  "burger"
+ ],
+ "38e_burger_seq": [
+  "SEQ",
+  "SEQ",
+  "burger"
+ ],
+ "38f_burger_proj": [
+  "PROJ",
+  "tap:Projects",
+  "burger"
+ ],
+ "58_euclid_enter_keeps_steps": [
+  "SEQ",
+  "xy:320:160",
+  "xy:480:160",
+  "SEQ",
+  "SEQ"
+ ]
+}
