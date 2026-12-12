@@ -56,7 +56,7 @@ Bento Playground is my personal take on what the Bento could be. Bug reports, fi
 
 If you’d like to take it in a different direction, feel free to fork it. Just give your fork its own name and keep the credits. [bento-community-lab](https://github.com/hunting-ghosts/bento-community-lab) is the shared, open-ended space for research anyone can build on.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) and the [developer guide](docs/DEVELOPER_GUIDE.md) for a starting point. The [porting notes and hook finder](https://github.com/hunting-ghosts/bento-community-lab/tree/main/research/porting) show how Playground moved from 1.6.1 to 1.6.8; the move to 1.7.1 uses the same method.
+See the [developer guide](docs/DEVELOPER_GUIDE.md) for a starting point. The [porting notes and hook finder](https://github.com/hunting-ghosts/bento-community-lab/tree/main/research/porting) show how Playground moved from 1.6.1 to 1.6.8; the move to 1.7.1 uses the same method.
 
 ## Related projects
 

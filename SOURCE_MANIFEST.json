@@ -6,7 +6,6 @@
   "files": {
     ".github/ISSUE_TEMPLATE/bug_report.md": "5a132c5189cee9e659e4dcd1c9d3b1736dcc3a554069933c07028fc6af9dadc3",
     ".gitignore": "d5085e20f3e431b2f4f251995f16514ced7cb05bfd87ebe1af768d76c0ddc8a9",
-    "CONTRIBUTING.md": "49a9fc34621ff1b2bcde675160d322569520576902729de488b8a99c85946cb2",
     "LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
     "README.md": "10958b6f355b6dc97dccb85b82f6a38b6c5c2599d2c3b92d477219c83ee86e23",
     "THIRD_PARTY_NOTICES.md": "eb0fa2522bb6bc4feb1645891748cce225296c3a459099d0ffc5cbf2b8d8cf08",
