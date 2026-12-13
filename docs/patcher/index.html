@@ -52,8 +52,10 @@ code{font-size:13px}
 <button id="get">Save Bento_Playground.zip</button>
 <p class="note">Only the exact official 1.7.1 files are accepted; anything else is refused before a single byte is changed. <code>bento2.bin</code> stays unchanged – Playground changes only <code>bento1.bin</code> and adds its own files in the folder <code>Playground</code>. <a href="https://github.com/hunting-ghosts/bento-playground">Source, guide and status</a>.</p>
 </main>
+<script data-goatcounter="https://playground.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
+function track(name){try{if(window.goatcounter&&window.goatcounter.count)window.goatcounter.count({path:name,title:name,event:true});}catch(e){}}
 const STOCK1="565ae12695299089b9fadf97dc0a43d63b9f583ed4db52c6d7978a685d7d1576";
 const STOCK2="8100906327093463fb58f531ee28583423a9881ea3a7d5b77874a7700735e99d";
 const OUT1="c548354ef0bd4527a9f4ebe8d7157554996838bfe0187774b6a16d7978665f29";
@@ -109,10 +111,11 @@ async function run(files){
   say("Playground files checked ("+Object.keys(FILES).length+")","ok");
   result=await z.generateAsync({type:"blob",compression:"DEFLATE"});
   say("Ready. Copy the contents of the ZIP to the root of the SD card.","ok");
+  track("patch-built");
   get.style.display="inline-block";
  }catch(e){say("Something went wrong: "+e.message+". Nothing was saved.","bad");}
 }
-get.onclick=()=>{if(!result)return;const a=document.createElement("a");a.href=URL.createObjectURL(result);a.download="Bento_Playground.zip";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);};
+get.onclick=()=>{if(!result)return;track("zip-downloaded");const a=document.createElement("a");a.href=URL.createObjectURL(result);a.download="Bento_Playground.zip";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);};
 drop.onclick=()=>pick.click();
 pick.onchange=()=>run([...pick.files]);
 ["dragenter","dragover"].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.add("over");}));
