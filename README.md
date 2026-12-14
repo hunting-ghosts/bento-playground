@@ -38,6 +38,8 @@ An unofficial mod for the 1010music Bento. Playground hooks into the original fi
 - Eight macros, each controlling up to three parameters with their own ranges.
 - Choose which tracks go through the XY performance effects.
 
+**[Watch the release trailer on YouTube](https://www.youtube.com/watch?v=TX-pNortp8c)**
+
 **[Install with the patcher](https://hunting-ghosts.github.io/bento-playground/patcher/)** – it builds Playground in your browser from your own copy of the official 1.7.1 firmware.
 
 [**Illustrated user guide**](docs/USER_GUIDE.md) — it starts with [the basics](docs/USER_GUIDE.md#the-basics) on half a page, then page explanations, controls and limitations. [Status](docs/STATUS.md) says what’s still in progress.
